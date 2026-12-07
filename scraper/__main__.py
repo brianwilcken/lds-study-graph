@@ -129,10 +129,10 @@ def cmd_topics(args):
     model_path = (
         Path(args.model_output)
         if args.model_output
-        else paths[0].with_suffix(".model")
+        else paths[0].with_suffix("")
     )
     save_model(result, model_path)
-    print(f"Saved trained LDA model to {model_path}")
+    print(f"Saved trained LDA model and feature dictionary to {model_path}")
 
     if args.output:
         save_results(result, Path(args.output))
@@ -198,7 +198,7 @@ def main(argv=None):
     p_topics.add_argument("-o", "--output", help="Save results to JSON file")
     p_topics.add_argument(
         "--model-output",
-        help="Save trained Gensim model (default: first input path with .model suffix)",
+        help="Directory for trained Gensim model (default: first input path without extension)",
     )
     p_topics.add_argument("--viz", help="Save pyLDAvis HTML visualization to this path")
     p_topics.set_defaults(func=cmd_topics)

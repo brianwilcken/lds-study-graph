@@ -375,8 +375,16 @@ def save_results(result: TopicResult, path: Path) -> None:
 
 
 def save_model(result: TopicResult, path: Path) -> None:
-    """Save the trained Gensim model for later loading or inference."""
+    """Save the model and its feature dictionary inside a directory."""
     if result.model is None:
         raise ValueError("TopicResult has no trained model (keep_model=False?)")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    result.model.save(str(path))
+    if result.dictionary is None:
+        raise ValueError("TopicResult has no feature dictionary (keep_model=False?)")
+    if path.exists() and not path.is_dir():
+        raise ValueError(
+            f"Model output path must be a directory, but a file exists at {path}. "
+            "Move the existing Gensim model prefix and its sidecar files first."
+        )
+    path.mkdir(parents=True, exist_ok=True)
+    result.model.save(str(path / "model"))
+    result.dictionary.save(str(path / "dictionary"))

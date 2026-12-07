@@ -86,9 +86,13 @@ combined corpus. `--fits N` trains N independent single-core models in parallel
 and keeps the best coherence score. For one fit, `--workers N` trains a single
 model with Gensim's `LdaMulticore`; it defaults to 1 and changes `alpha=auto` to
 `symmetric`. `--workers` is ignored when `--fits` is greater than 1.
-The trained Gensim model is saved automatically beside the first input file,
-using the same name with a `.model` suffix; pass `--model-output PATH` to choose
-a different path.
+The trained Gensim model is saved automatically in a directory beside the first
+input file, using the input filename without its extension; pass
+`--model-output PATH` to choose a different directory. Gensim's model and
+feature dictionary are saved inside it. Load them with
+`LdaModel.load("models/all-2026/model")` and
+`Dictionary.load("models/all-2026/dictionary")`; use the dictionary's
+`doc2bow()` method to create model input vectors.
 
 Open the `--viz` HTML file in a browser to explore topics interactively (term
 relevance, topic proximity, and document distribution). Requires `pyLDAvis`,
