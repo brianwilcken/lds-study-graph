@@ -82,7 +82,7 @@ def cmd_scrape_all(args):
 
 def cmd_topics(args):
     from pathlib import Path
-    from scraper.topics import load_talks, run_lda, save_results, summarize
+    from scraper.topics import load_talks, run_lda, save_model, save_results, summarize
 
     paths = sorted(Path(p) for p in args.input)
     missing = [p for p in paths if not p.exists()]
@@ -93,15 +93,46 @@ def cmd_topics(args):
     talks = load_talks(paths)
     print(f"Loaded {len(talks)} talks from {len(paths)} file(s)", file=sys.stderr)
 
+    def progress(current, total, stage):
+        if stage == "tokenize":
+            label = f"tokenizing [{current}/{total}]"
+        elif stage == "dictionary":
+            label = "building dictionary"
+        elif stage == "coherence":
+            label = "computing coherence"
+        elif stage == "infer":
+            label = f"inferring topics [{current}/{total}]"
+        elif stage == "done":
+            label = "done"
+        else:
+            label = stage
+        print(f"\r{label}", end="", flush=True, file=sys.stderr)
+
+    alpha = args.alpha
+    if alpha not in ("auto", "symmetric", "asymmetric"):
+        alpha = float(alpha)
+
     result = run_lda(
         talks,
         num_topics=args.num_topics,
         passes=args.passes,
+        alpha=alpha,
         random_state=args.seed,
         keep_model=True,
+        progress=progress,
+        n_fits=args.fits,
+        workers=args.workers,
     )
 
     print(summarize(result, top_n=args.top_n))
+
+    model_path = (
+        Path(args.model_output)
+        if args.model_output
+        else paths[0].with_suffix(".model")
+    )
+    save_model(result, model_path)
+    print(f"Saved trained LDA model to {model_path}")
 
     if args.output:
         save_results(result, Path(args.output))
@@ -155,9 +186,20 @@ def main(argv=None):
                           help="Corpus passes during training (default: 20)")
     p_topics.add_argument("--seed", type=int, default=42,
                           help="Random seed for reproducibility (default: 42)")
+    p_topics.add_argument("--fits", type=int, default=1,
+                          help="Fit N independent single-core LDA models in parallel and keep the best (default: 1)")
+    p_topics.add_argument("--workers", type=int, default=None,
+                          help="Worker processes for one LdaMulticore fit; only used when --fits=1 (default: 1)")
+    p_topics.add_argument("--alpha", default="auto",
+                          help="LDA alpha prior: 'auto', 'symmetric', or a float "
+                               "(uses 'symmetric' with --workers > 1)")
     p_topics.add_argument("--top-n", type=int, default=10,
                           help="Top terms to show per topic (default: 10)")
     p_topics.add_argument("-o", "--output", help="Save results to JSON file")
+    p_topics.add_argument(
+        "--model-output",
+        help="Save trained Gensim model (default: first input path with .model suffix)",
+    )
     p_topics.add_argument("--viz", help="Save pyLDAvis HTML visualization to this path")
     p_topics.set_defaults(func=cmd_topics)
 

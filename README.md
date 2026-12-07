@@ -82,7 +82,13 @@ Options: `-k/--num-topics` (default 8), `--passes` (default 20), `--seed`
 results, `--viz` to save an interactive pyLDAvis HTML file. The output JSON
 contains per-topic term weights, per-document dominant topics and full
 distributions, plus c_v coherence. You can pass multiple files to model over a
-combined corpus.
+combined corpus. `--fits N` trains N independent single-core models in parallel
+and keeps the best coherence score. For one fit, `--workers N` trains a single
+model with Gensim's `LdaMulticore`; it defaults to 1 and changes `alpha=auto` to
+`symmetric`. `--workers` is ignored when `--fits` is greater than 1.
+The trained Gensim model is saved automatically beside the first input file,
+using the same name with a `.model` suffix; pass `--model-output PATH` to choose
+a different path.
 
 Open the `--viz` HTML file in a browser to explore topics interactively (term
 relevance, topic proximity, and document distribution). Requires `pyLDAvis`,
