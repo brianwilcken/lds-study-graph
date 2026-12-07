@@ -1,0 +1,66 @@
+# LDS Conference Scraper
+
+Scrapes General Conference talks from [The Church of Jesus Christ of Latter-day Saints](https://www.churchofjesuschrist.org/study/general-conference).
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+## Usage
+
+```bash
+# List all available conferences
+.venv/bin/python -m scraper list-conferences
+
+# List talks in a specific conference
+.venv/bin/python -m scraper list-talks 2026/04
+
+# Scrape all talks and save to JSON
+.venv/bin/python -m scraper scrape 2026/04 -o data/2026-04.json
+
+# Scrape every talk across all years (1971-present)
+.venv/bin/python -m scraper scrape-all -o data/all-talks.json
+
+# Scrape only specific years
+.venv/bin/python -m scraper scrape-all --years 2020,2021,2022 -o data/2020s.json
+
+# Adjust request delay (default 1 second)
+.venv/bin/python -m scraper --delay 2.0 scrape 2026/04 -o data/2026-04.json
+```
+
+> **Note:** Scraping all ~112 conferences (1971–2026) makes ~5,000+ requests.
+> At the default 1-second delay that's roughly 1.5–2 hours. Be polite — consider
+> a larger `--delay` and run it overnight.
+
+## Output Format
+
+Each conference is saved as a JSON array where each object contains:
+
+```json
+{
+  "title": "Introduction",
+  "author": "",
+  "session": "",
+  "conference": "2026/04",
+  "url": "https://www.churchofjesuschrist.org/study/general-conference/2026/04/11oaks?lang=eng",
+  "body": "..."
+}
+```
+
+## Structure
+
+- `scraper/client.py` — HTTP client with rate limiting
+- `scraper/models.py` — Data classes (`Talk`, `Conference`)
+- `scraper/parser.py` — HTML parsing logic
+- `scraper/scraper.py` — Main orchestration
+- `scraper/__main__.py` — CLI entry point
+- `tests/` — Unit tests
+
+## Notes
+
+- The site uses ISO-8859-1 encoding; the client forces UTF-8.
+- Talk pages are React-rendered but include useful `<meta>` and `<article>` tags server-side.
+- Rate limiting is built in to avoid overwhelming the server.
