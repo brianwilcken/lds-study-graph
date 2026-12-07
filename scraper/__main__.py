@@ -80,6 +80,39 @@ def cmd_scrape_all(args):
         print(f"Scraped {len(talks)} talks (use -o to save).", file=sys.stderr)
 
 
+def cmd_topics(args):
+    from pathlib import Path
+    from scraper.topics import load_talks, run_lda, save_results, summarize
+
+    paths = sorted(Path(p) for p in args.input)
+    missing = [p for p in paths if not p.exists()]
+    if missing:
+        print(f"Files not found: {', '.join(map(str, missing))}", file=sys.stderr)
+        sys.exit(1)
+
+    talks = load_talks(paths)
+    print(f"Loaded {len(talks)} talks from {len(paths)} file(s)", file=sys.stderr)
+
+    result = run_lda(
+        talks,
+        num_topics=args.num_topics,
+        passes=args.passes,
+        random_state=args.seed,
+        keep_model=True,
+    )
+
+    print(summarize(result, top_n=args.top_n))
+
+    if args.output:
+        save_results(result, Path(args.output))
+        print(f"Saved topic results to {args.output}")
+
+    if args.viz:
+        from scraper.topics import save_visualization
+        save_visualization(result, Path(args.viz))
+        print(f"Saved pyLDAvis visualization to {args.viz}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="scraper",
@@ -110,6 +143,23 @@ def main(argv=None):
         help="Comma-separated years to limit scraping, e.g. 2020,2021,2022",
     )
     p_all.set_defaults(func=cmd_scrape_all)
+
+    p_topics = sub.add_parser("topics", help="Run LDA topic modeling on scraped talks")
+    p_topics.add_argument(
+        "input", nargs="+",
+        help="JSON file(s) with talk data, e.g. data/all-2026.json",
+    )
+    p_topics.add_argument("-k", "--num-topics", type=int, default=8,
+                          help="Number of topics (default: 8)")
+    p_topics.add_argument("--passes", type=int, default=20,
+                          help="Corpus passes during training (default: 20)")
+    p_topics.add_argument("--seed", type=int, default=42,
+                          help="Random seed for reproducibility (default: 42)")
+    p_topics.add_argument("--top-n", type=int, default=10,
+                          help="Top terms to show per topic (default: 10)")
+    p_topics.add_argument("-o", "--output", help="Save results to JSON file")
+    p_topics.add_argument("--viz", help="Save pyLDAvis HTML visualization to this path")
+    p_topics.set_defaults(func=cmd_topics)
 
     args = parser.parse_args(argv)
     args.func(args)

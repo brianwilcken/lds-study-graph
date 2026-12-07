@@ -29,6 +29,15 @@ python3 -m venv .venv
 
 # Adjust request delay (default 1 second)
 .venv/bin/python -m scraper --delay 2.0 scrape 2026/04 -o data/2026-04.json
+
+# Run LDA topic modeling over scraped talks
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topics-2026.json
+
+# Also generate an interactive pyLDAvis HTML visualization
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 --viz data/topics-2026.html
+
+# Combine multiple corpora and tune topic count / seed
+.venv/bin/python -m scraper topics data/all-2026.json data/2026-04.json -k 15 --seed 7
 ```
 
 > **Note:** Scraping all ~112 conferences (1971–2026) makes ~5,000+ requests.
@@ -56,8 +65,28 @@ Each conference is saved as a JSON array where each object contains:
 - `scraper/models.py` — Data classes (`Talk`, `Conference`)
 - `scraper/parser.py` — HTML parsing logic
 - `scraper/scraper.py` — Main orchestration
+- `scraper/topics.py` — LDA topic modeling (gensim)
 - `scraper/__main__.py` — CLI entry point
 - `tests/` — Unit tests
+
+## Topic Modeling
+
+The `topics` command runs unsupervised LDA over scraped talk bodies:
+
+```bash
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topics-2026.json
+```
+
+Options: `-k/--num-topics` (default 8), `--passes` (default 20), `--seed`
+(default 42 for reproducibility), `--top-n` terms shown per topic, `-o` to save
+results, `--viz` to save an interactive pyLDAvis HTML file. The output JSON
+contains per-topic term weights, per-document dominant topics and full
+distributions, plus c_v coherence. You can pass multiple files to model over a
+combined corpus.
+
+Open the `--viz` HTML file in a browser to explore topics interactively (term
+relevance, topic proximity, and document distribution). Requires `pyLDAvis`,
+which is installed via `requirements.txt`.
 
 ## Notes
 
