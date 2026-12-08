@@ -103,6 +103,8 @@ def cmd_topics(args):
     def progress(current, total, stage):
         if stage == "tokenize":
             label = f"tokenizing [{current}/{total}]"
+        elif stage == "phrase_generation":
+            label = "generated bigrams and trigrams"
         elif stage == "dictionary":
             label = "building dictionary"
         elif stage == "train":
@@ -111,7 +113,7 @@ def cmd_topics(args):
             else:
                 label = f"training LDA ({total} passes)"
         elif stage == "model_saved":
-            label = f"Saved trained LDA model and feature dictionary to {model_path}"
+            label = f"Saved trained LDA model, feature dictionary, and phrasers to {model_path}"
         elif stage == "coherence":
             label = "computing coherence"
         elif stage == "infer":

@@ -19,10 +19,10 @@ import numpy as np
 from gensim import corpora
 from gensim.models import LdaModel
 
-from scraper.topics import load_talks, tokenize
+from scraper.topics import Phrasers, load_phrasers, load_talks, tokenize
 
 
-def _load_model(model_dir: Path) -> tuple[LdaModel, corpora.Dictionary]:
+def _load_model(model_dir: Path) -> tuple[LdaModel, corpora.Dictionary, Phrasers | None]:
     model_path = model_dir / "model"
     dictionary_path = model_dir / "dictionary"
     if not model_path.exists():
@@ -32,7 +32,7 @@ def _load_model(model_dir: Path) -> tuple[LdaModel, corpora.Dictionary]:
 
     model = LdaModel.load(str(model_path))
     dictionary = corpora.Dictionary.load(str(dictionary_path))
-    return model, dictionary
+    return model, dictionary, load_phrasers(model_dir, dictionary)
 
 
 def _topic_shares(model: LdaModel, bow: list[tuple[int, int]]) -> np.ndarray:
@@ -67,7 +67,7 @@ def analyze_conference(
     """Write talk and conference breakdowns and return the two topic CSV paths."""
     if top_words < 1:
         raise ValueError("top_words must be at least 1")
-    model, dictionary = _load_model(model_dir)
+    model, dictionary, phrasers = _load_model(model_dir)
     talks = [
         talk for talk in load_talks(input_paths)
         if talk.get("conference") == conference
@@ -107,7 +107,7 @@ def analyze_conference(
         ])
 
         for talk in talks:
-            bow = dictionary.doc2bow(tokenize(talk.get("body", "")))
+            bow = dictionary.doc2bow(tokenize(talk.get("body", ""), phrasers=phrasers))
             in_vocabulary_tokens = sum(count for _, count in bow)
             if not bow:
                 writer.writerow([
@@ -183,6 +183,17 @@ def analyze_conference(
     return per_talk_path, summary_path
 
 
+def _group_talks_by_conference(input_paths: list[Path]) -> dict[str, list[dict]]:
+    talks_by_conference = defaultdict(list)
+    for talk in load_talks(input_paths):
+        conference = talk.get("conference")
+        if conference:
+            talks_by_conference[conference].append(talk)
+    if not talks_by_conference:
+        raise ValueError("No talks with a conference code found")
+    return talks_by_conference
+
+
 def analyze_all_conferences(
     input_paths: list[Path],
     model_dir: Path,
@@ -192,22 +203,16 @@ def analyze_all_conferences(
     """Write one row of ranked words per conference in the input files."""
     if top_words < 1:
         raise ValueError("top_words must be at least 1")
-    model, dictionary = _load_model(model_dir)
+    model, dictionary, phrasers = _load_model(model_dir)
     topic_word_probabilities = model.get_topics()
-    talks_by_conference = defaultdict(list)
-    for talk in load_talks(input_paths):
-        conference = talk.get("conference")
-        if conference:
-            talks_by_conference[conference].append(talk)
-    if not talks_by_conference:
-        raise ValueError("No talks with a conference code found")
+    talks_by_conference = _group_talks_by_conference(input_paths)
 
     rows = []
     for conference, talks in sorted(talks_by_conference.items()):
         totals = np.zeros(model.num_topics)
         scored_talks = 0
         for talk in talks:
-            bow = dictionary.doc2bow(tokenize(talk.get("body", "")))
+            bow = dictionary.doc2bow(tokenize(talk.get("body", ""), phrasers=phrasers))
             if bow:
                 totals += _topic_shares(model, bow)
                 scored_talks += 1
@@ -233,6 +238,62 @@ def analyze_all_conferences(
     return output_path
 
 
+def sum_top_word_probabilities(
+    input_paths: list[Path],
+    model_dir: Path,
+    output_dir: Path,
+    top_words: int = 10,
+) -> tuple[Path, Path]:
+    """Export per-talk top words and sum their probabilities by conference."""
+    if top_words < 1:
+        raise ValueError("top_words must be at least 1")
+    model, dictionary, phrasers = _load_model(model_dir)
+    topic_word_probabilities = model.get_topics()
+    talks_by_conference = _group_talks_by_conference(input_paths)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    per_talk_path = output_dir / "all-conferences-talk-top-words.csv"
+    summary_path = output_dir / "all-conferences-word-probability-sums.csv"
+    with (
+        per_talk_path.open("w", encoding="utf-8", newline="") as talk_file,
+        summary_path.open("w", encoding="utf-8", newline="") as summary_file,
+    ):
+        talk_writer = csv.writer(talk_file)
+        summary_writer = csv.writer(summary_file)
+        talk_writer.writerow(["conference", "title", "author", "url", "rank", "word", "probability"])
+        summary_writer.writerow([
+            "conference", "talks_in_conference", "talks_scored", "rank", "word", "probability_sum",
+        ])
+        for conference, talks in sorted(talks_by_conference.items()):
+            probability_sums: dict[str, float] = defaultdict(float)
+            scored_talks = 0
+            for talk in talks:
+                talk_fields = [
+                    conference, talk.get("title", ""), talk.get("author", ""), talk.get("url", ""),
+                ]
+                bow = dictionary.doc2bow(tokenize(talk.get("body", ""), phrasers=phrasers))
+                if not bow:
+                    talk_writer.writerow([*talk_fields, "", "", ""])
+                    continue
+
+                scored_talks += 1
+                ranked_words = _rank_words(
+                    _topic_shares(model, bow), topic_word_probabilities, dictionary, top_words
+                )
+                for rank, (word, probability) in enumerate(ranked_words, 1):
+                    talk_writer.writerow([*talk_fields, rank, word, probability])
+                    probability_sums[word] += probability
+
+            conference_fields = [conference, len(talks), scored_talks]
+            if not probability_sums:
+                summary_writer.writerow([*conference_fields, "", "", ""])
+            ranked_sums = sorted(probability_sums.items(), key=lambda item: (-item[1], item[0]))
+            for rank, (word, probability_sum) in enumerate(ranked_sums, 1):
+                summary_writer.writerow([*conference_fields, rank, word, probability_sum])
+
+    return per_talk_path, summary_path
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Apply a saved LDA model to conference talks."
@@ -253,11 +314,16 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Write a single CSV with ranked words for every conference in the input files",
     )
+    mode.add_argument(
+        "--sum-top-word-probabilities",
+        action="store_true",
+        help="Rank words per talk and sum their top-word probabilities by conference",
+    )
     parser.add_argument(
         "--model-dir",
         type=Path,
         default=Path("models/all-talks"),
-        help="Directory containing the saved model and dictionary (default: models/all-talks)",
+        help="Directory containing the saved model files (default: models/all-talks)",
     )
     parser.add_argument(
         "--output-dir",
@@ -284,6 +350,14 @@ def main(argv: list[str] | None = None) -> None:
             args.input, args.model_dir, args.output_dir, top_words=args.top_words
         )
         print(f"Saved conference word rankings to {output_path}")
+        return
+
+    if args.sum_top_word_probabilities:
+        per_talk_path, summary_path = sum_top_word_probabilities(
+            args.input, args.model_dir, args.output_dir, top_words=args.top_words
+        )
+        print(f"Saved per-talk word probabilities to {per_talk_path}")
+        print(f"Saved conference word probability sums to {summary_path}")
         return
 
     per_talk_path, summary_path = analyze_conference(

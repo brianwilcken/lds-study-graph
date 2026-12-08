@@ -13,6 +13,7 @@ from typing import Iterable
 
 from gensim import corpora
 from gensim.models import CoherenceModel, LdaModel, LdaMulticore
+from gensim.models.phrases import Phrases, Phraser
 
 # Small, general English stopword list (avoids an nltk download at runtime).
 STOPWORDS = frozenset("""
@@ -32,6 +33,23 @@ thou thy shalt thee hath
 """.split())
 
 _TOKEN_RE = re.compile(r"[a-z]+")
+_BIGRAM_FILE = "bigram.phraser"
+_TRIGRAM_FILE = "trigram.phraser"
+
+
+@dataclass(frozen=True)
+class Phrasers:
+    """The two phrase transforms fitted on the training corpus."""
+
+    bigram: Phraser
+    trigram: Phraser
+
+    def apply(self, tokens: list[str]) -> list[str]:
+        return self.trigram[self.bigram[tokens]]
+
+    def save(self, path: Path) -> None:
+        self.bigram.save(str(path / _BIGRAM_FILE))
+        self.trigram.save(str(path / _TRIGRAM_FILE))
 
 
 @dataclass
@@ -43,10 +61,11 @@ class TopicResult:
     num_topics: int = 0
     num_docs: int = 0
     vocab_size: int = 0
-    # Set when the run should support visualization:
+    # Set when the run should retain the trained model:
     model: object = None  # gensim LdaModel
     dictionary: object = None  # gensim corpora.Dictionary
     corpus: list = field(default_factory=list)
+    phrasers: Phrasers | None = None
 
 
 def load_talks(paths: Iterable[Path]) -> list[dict]:
@@ -58,31 +77,63 @@ def load_talks(paths: Iterable[Path]) -> list[dict]:
     return talks
 
 
-def tokenize(text: str) -> list[str]:
-    """Lowercase, split on non-letters, drop stopwords and very short tokens."""
+def tokenize(text: str, *, phrasers: Phrasers | None = None) -> list[str]:
+    """Extract words and apply the training phrasers when provided."""
     tokens = _TOKEN_RE.findall(text.lower())
-    return [t for t in tokens if t not in STOPWORDS and len(t) > 2]
+    tokens = [t for t in tokens if t not in STOPWORDS and len(t) > 2]
+    return phrasers.apply(tokens) if phrasers is not None else tokens
+
+
+def load_phrasers(path: Path, dictionary: corpora.Dictionary) -> Phrasers | None:
+    """Load both phrasers, with unigram fallback for older model directories."""
+    bigram_path = path / _BIGRAM_FILE
+    trigram_path = path / _TRIGRAM_FILE
+    missing = [file.name for file in (bigram_path, trigram_path) if not file.is_file()]
+    if not missing:
+        return Phrasers(Phraser.load(str(bigram_path)), Phraser.load(str(trigram_path)))
+    if len(missing) == 2 and not _has_phrase_tokens(dictionary):
+        return None
+    raise FileNotFoundError(
+        f"Missing phrase models in {path}: {', '.join(missing)}. "
+        "Restore both phrasers from training or retrain with the topics command."
+    )
+
+
+def _has_phrase_tokens(dictionary: corpora.Dictionary) -> bool:
+    return any("_" in token for token in dictionary.token2id)
 
 
 def build_corpus(talks: list[dict], progress=None):
-    """Return (dictionary, bow corpus, filtered token lists).
+    """Return the dictionary, bag-of-words corpus, and filtered token lists."""
+    dictionary, corpus, docs, _ = _build_corpus(talks, progress=progress)
+    return dictionary, corpus, docs
 
-    progress: optional callback ``progress(current, total, stage)`` invoked
-    as tokenization advances and when dictionary building starts.
-    """
+
+def _build_corpus(talks: list[dict], progress=None):
     total = len(talks)
     docs = []
     for i, talk in enumerate(talks, 1):
-        docs.append(tokenize(talk.get("body", "")))
+        tokens = tokenize(talk.get("body", ""))
+        if tokens:
+            docs.append(tokens)
         if progress:
             progress(i, total, "tokenize")
+    if not docs:
+        return corpora.Dictionary([]), [], [], None
+
+    bigram = Phraser(Phrases(docs, min_count=2, threshold=10))
+    docs_bigram = [bigram[doc] for doc in docs]
+    trigram = Phraser(Phrases(docs_bigram, min_count=2, threshold=10))
+    docs_phrased = [trigram[doc] for doc in docs_bigram]
+
     if progress:
+        progress(total, total, "phrase_generation")
         progress(total, total, "dictionary")
-    docs = [d for d in docs if d]
-    dictionary = corpora.Dictionary(docs)
-    dictionary.filter_extremes(no_below=2, no_above=0.5)
-    corpus = [dictionary.doc2bow(doc) for doc in docs]
-    return dictionary, corpus, docs
+
+    dictionary = corpora.Dictionary(docs_phrased)
+    dictionary.filter_extremes(no_below=2, no_above=0.9)
+    corpus = [dictionary.doc2bow(doc) for doc in docs_phrased]
+    return dictionary, corpus, docs_phrased, Phrasers(bigram, trigram)
 
 
 def train_lda(
@@ -97,6 +148,17 @@ def train_lda(
 ) -> tuple[LdaModel, corpora.Dictionary, list[list[str]]]:
     """Train an LDA model over the talk bodies."""
     dictionary, corpus, docs = build_corpus(talks, progress=progress)
+    model = _train_model(
+        dictionary, corpus, num_topics, passes, alpha, random_state,
+        progress=progress, workers=workers,
+    )
+    return model, dictionary, docs
+
+
+def _train_model(
+    dictionary, corpus, num_topics, passes, alpha, random_state,
+    *, progress=None, workers=None,
+) -> LdaModel:
     # LdaModel is single-threaded. LdaMulticore trains a single model across
     # multiple worker processes, each handling corpus chunks.
     if workers is None:
@@ -114,7 +176,7 @@ def train_lda(
     chunksize = min(2000, max(1, (len(corpus) + workers - 1) // workers))
     if progress:
         progress(0, passes, "train")
-    model = model_cls(
+    return model_cls(
         corpus=corpus,
         id2word=dictionary,
         num_topics=num_topics,
@@ -125,7 +187,6 @@ def train_lda(
         per_word_topics=True,
         **({"workers": workers, "chunksize": chunksize} if workers > 1 else {}),
     )
-    return model, dictionary, docs
 
 
 def _fit_one_seed(args):
@@ -134,20 +195,19 @@ def _fit_one_seed(args):
     Uses LdaModel (workers=1) inside each pool process so the pool itself
     provides the parallelism without oversubscribing cores.
     """
-    talks, num_topics, passes, alpha, seed, compute_coherence = args
-    model, dictionary, docs = train_lda(
-        talks, num_topics=num_topics, passes=passes,
-        alpha=alpha, random_state=seed, workers=1,
-    )
+    dictionary, corpus, docs, num_topics, passes, alpha, seed, compute_coherence = args
+    model = _train_model(dictionary, corpus, num_topics, passes, alpha, seed, workers=1)
     coherence = None
     if compute_coherence:
         # This fit is already running in a pool worker and cannot start children.
         coherence = coherence_for(model, docs, dictionary, num_topics, processes=1)
-    return seed, model, dictionary, docs, coherence
+    return seed, model, coherence
 
 
 def _fit_best_of(
-    talks: list[dict],
+    dictionary: corpora.Dictionary,
+    corpus: list,
+    docs: list[list[str]],
     num_topics: int = 8,
     passes: int = 20,
     alpha: str = "auto",
@@ -161,25 +221,23 @@ def _fit_best_of(
 
     LDA is stochastic, so different seeds converge to different local optima;
     picking the highest-coherence fit is a cheap way to exploit multiple CPU
-    cores by running single-core fits in parallel processes. When n_fits > 1,
-    workers is ignored because the fits themselves provide the parallelism.
+    cores by running single-core fits in parallel processes on the same corpus.
+    When n_fits > 1, workers is ignored because the fits provide the parallelism.
     With one fit, coherence is left for the caller to compute.
 
-    Note: the worker closure must be a module-level function so that spawn
-    can pickle it; talk data is passed via arguments instead.
+    The worker is a module-level function so that spawn can pickle it.
     """
     if n_fits <= 1:
-        model, dictionary, docs = train_lda(
-            talks, num_topics=num_topics, passes=passes,
-            alpha=alpha, random_state=random_state, progress=progress,
-            workers=workers,
+        model = _train_model(
+            dictionary, corpus, num_topics, passes, alpha, random_state,
+            progress=progress, workers=workers,
         )
-        return model, dictionary, docs, None
+        return model, None
 
     import multiprocessing as mp
 
     seeds = [random_state + i for i in range(n_fits)]
-    worker_args = [(talks, num_topics, passes, alpha, seed, compute_coherence)
+    worker_args = [(dictionary, corpus, docs, num_topics, passes, alpha, seed, compute_coherence)
                    for seed in seeds]
     if progress:
         progress(0, passes, "train")
@@ -187,14 +245,14 @@ def _fit_best_of(
         results = pool.map(_fit_one_seed, worker_args)
 
     if compute_coherence:
-        best = max(results, key=lambda r: (r[4] is not None, r[4]))
+        best = max(results, key=lambda r: (r[2] is not None, r[2]))
     else:
         best = results[0]
 
-    seed, model, dictionary, docs, coherence = best
+    seed, model, coherence = best
     if progress:
         print(f"best fit from seed {seed}", file=sys.stderr)
-    return model, dictionary, docs, coherence
+    return model, coherence
 
 
 def fit_best_of(
@@ -209,8 +267,9 @@ def fit_best_of(
     workers: int | None = None,
 ):
     """Return the best fitted model, its dictionary, and the tokenized documents."""
-    model, dictionary, docs, _ = _fit_best_of(
-        talks, num_topics=num_topics, passes=passes, alpha=alpha,
+    dictionary, corpus, docs, _ = _build_corpus(talks, progress=progress)
+    model, _ = _fit_best_of(
+        dictionary, corpus, docs, num_topics=num_topics, passes=passes, alpha=alpha,
         random_state=random_state, n_fits=n_fits, compute_coherence=compute_coherence,
         progress=progress, workers=workers,
     )
@@ -250,20 +309,21 @@ def run_lda(
 ) -> TopicResult:
     """Full pipeline: tokenize, build dictionary, train LDA, summarize.
 
-    If model_output is provided, save the selected model and dictionary before
-    document inference and any coherence scoring still needed for the report.
+    If model_output is provided, save the selected model, dictionary, and
+    phrasers before inference and any remaining coherence scoring.
 
     The optional ``progress(current, total, stage)`` callback receives updates
-    during ``tokenize`` and ``infer``, at the start of ``dictionary``, ``train``
-    and ``coherence``, when the ``model_saved`` event occurs, and when the
-    pipeline is ``done``. At the start of training, ``total`` is the number of
-    passes per fit.
+    during ``tokenize`` and ``infer``, after ``phrase_generation``, at the start
+    of ``dictionary``, ``train`` and ``coherence``, when the ``model_saved``
+    event occurs, and when the pipeline is ``done``. At the start of training,
+    ``total`` is the number of passes per fit.
     """
     if not talks:
         raise ValueError("No talks provided")
 
-    model, dictionary, docs, coherence = _fit_best_of(
-        talks,
+    dictionary, corpus, docs, phrasers = _build_corpus(talks, progress=progress)
+    model, coherence = _fit_best_of(
+        dictionary, corpus, docs,
         num_topics=num_topics,
         passes=passes,
         alpha=alpha,
@@ -276,7 +336,7 @@ def run_lda(
 
     total_docs = len(talks)
     if model_output is not None:
-        _save_model_files(model, dictionary, model_output)
+        _save_model_files(model, dictionary, model_output, phrasers)
         if progress:
             progress(total_docs, total_docs, "model_saved")
 
@@ -289,7 +349,7 @@ def run_lda(
 
     doc_topics = []
     for i, talk in enumerate(talks, 1):
-        bow = dictionary.doc2bow(tokenize(talk.get("body", "")))
+        bow = dictionary.doc2bow(tokenize(talk.get("body", ""), phrasers=phrasers))
         if progress:
             progress(i, total_docs, "infer")
         if not bow:
@@ -313,10 +373,10 @@ def run_lda(
         vocab_size=len(dictionary),
     )
     if keep_model:
-        _, corpus, _ = build_corpus(talks)
         result.model = model
         result.dictionary = dictionary
         result.corpus = corpus
+        result.phrasers = phrasers
     if progress:
         progress(total_docs, total_docs, "done")
     return result
@@ -408,20 +468,32 @@ def save_results(result: TopicResult, path: Path) -> None:
 
 
 def save_model(result: TopicResult, path: Path) -> None:
-    """Save the model and its feature dictionary inside a directory."""
+    """Save the model, feature dictionary, and fitted phrasers in a directory."""
     if result.model is None:
         raise ValueError("TopicResult has no trained model (keep_model=False?)")
     if result.dictionary is None:
         raise ValueError("TopicResult has no feature dictionary (keep_model=False?)")
-    _save_model_files(result.model, result.dictionary, path)
+    _save_model_files(result.model, result.dictionary, path, result.phrasers)
 
 
-def _save_model_files(model: LdaModel, dictionary: corpora.Dictionary, path: Path) -> None:
+def _save_model_files(
+    model: LdaModel,
+    dictionary: corpora.Dictionary,
+    path: Path,
+    phrasers: Phrasers | None,
+) -> None:
     if path.exists() and not path.is_dir():
         raise ValueError(
             f"Model output path must be a directory, but a file exists at {path}. "
             "Move the existing Gensim model prefix and its sidecar files first."
         )
+    if phrasers is None and _has_phrase_tokens(dictionary):
+        raise ValueError("The trained phrasers are required to save a phrase-based model")
     path.mkdir(parents=True, exist_ok=True)
     model.save(str(path / "model"))
     dictionary.save(str(path / "dictionary"))
+    if phrasers is not None:
+        phrasers.save(path)
+    else:
+        (path / _BIGRAM_FILE).unlink(missing_ok=True)
+        (path / _TRIGRAM_FILE).unlink(missing_ok=True)

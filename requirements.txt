@@ -3,3 +3,5 @@ beautifulsoup4>=4.12
 lxml>=5.0
 gensim>=4.3
 pyLDAvis>=3.4
+matplotlib>=3.6
+seaborn>=0.13.2
