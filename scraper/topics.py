@@ -28,6 +28,7 @@ until up very was wasn't we were weren't what when where which while who whom
 why won't would wouldn't you your yours yourself yourselves also may might
 upon whence whether would one two three four five many much thing things get
 got would could said say says one's lot like still even back well made find
+thou thy shalt thee hath
 """.split())
 
 _TOKEN_RE = re.compile(r"[a-z]+")
@@ -57,13 +58,6 @@ def load_talks(paths: Iterable[Path]) -> list[dict]:
     return talks
 
 
-def _progress(current: int, total: int, stage: str) -> None:
-    """Print a progress line to stderr (no-op when total <= 0)."""
-    if total <= 0:
-        return
-    print(f"\r[{current}/{total}] {stage}", end="", flush=True, file=sys.stderr)
-
-
 def tokenize(text: str) -> list[str]:
     """Lowercase, split on non-letters, drop stopwords and very short tokens."""
     tokens = _TOKEN_RE.findall(text.lower())
@@ -74,7 +68,7 @@ def build_corpus(talks: list[dict], progress=None):
     """Return (dictionary, bow corpus, filtered token lists).
 
     progress: optional callback ``progress(current, total, stage)`` invoked
-    as tokenization advances through the talk list.
+    as tokenization advances and when dictionary building starts.
     """
     total = len(talks)
     docs = []
@@ -88,9 +82,6 @@ def build_corpus(talks: list[dict], progress=None):
     dictionary = corpora.Dictionary(docs)
     dictionary.filter_extremes(no_below=2, no_above=0.5)
     corpus = [dictionary.doc2bow(doc) for doc in docs]
-    if progress:
-        progress(total, total, "done")
-        print(file=sys.stderr)
     return dictionary, corpus, docs
 
 
@@ -121,6 +112,8 @@ def train_lda(
     # Ensure the corpus is divided into chunks small enough to give each
     # worker work on small corpora, while retaining Gensim's 2000-doc cap.
     chunksize = min(2000, max(1, (len(corpus) + workers - 1) // workers))
+    if progress:
+        progress(0, passes, "train")
     model = model_cls(
         corpus=corpus,
         id2word=dictionary,
@@ -146,11 +139,14 @@ def _fit_one_seed(args):
         talks, num_topics=num_topics, passes=passes,
         alpha=alpha, random_state=seed, workers=1,
     )
-    coherence = coherence_for(model, docs, dictionary, num_topics) if compute_coherence else None
+    coherence = None
+    if compute_coherence:
+        # This fit is already running in a pool worker and cannot start children.
+        coherence = coherence_for(model, docs, dictionary, num_topics, processes=1)
     return seed, model, dictionary, docs, coherence
 
 
-def fit_best_of(
+def _fit_best_of(
     talks: list[dict],
     num_topics: int = 8,
     passes: int = 20,
@@ -167,23 +163,26 @@ def fit_best_of(
     picking the highest-coherence fit is a cheap way to exploit multiple CPU
     cores by running single-core fits in parallel processes. When n_fits > 1,
     workers is ignored because the fits themselves provide the parallelism.
-    With n_fits == 1 it behaves like train_lda.
+    With one fit, coherence is left for the caller to compute.
 
     Note: the worker closure must be a module-level function so that spawn
     can pickle it; talk data is passed via arguments instead.
     """
     if n_fits <= 1:
-        return train_lda(
+        model, dictionary, docs = train_lda(
             talks, num_topics=num_topics, passes=passes,
             alpha=alpha, random_state=random_state, progress=progress,
             workers=workers,
         )
+        return model, dictionary, docs, None
 
     import multiprocessing as mp
 
     seeds = [random_state + i for i in range(n_fits)]
     worker_args = [(talks, num_topics, passes, alpha, seed, compute_coherence)
                    for seed in seeds]
+    if progress:
+        progress(0, passes, "train")
     with mp.get_context("spawn").Pool(processes=n_fits) as pool:
         results = pool.map(_fit_one_seed, worker_args)
 
@@ -192,18 +191,42 @@ def fit_best_of(
     else:
         best = results[0]
 
-    seed, model, dictionary, docs = best[:4]
+    seed, model, dictionary, docs, coherence = best
     if progress:
         print(f"best fit from seed {seed}", file=sys.stderr)
+    return model, dictionary, docs, coherence
+
+
+def fit_best_of(
+    talks: list[dict],
+    num_topics: int = 8,
+    passes: int = 20,
+    alpha: str = "auto",
+    random_state: int = 42,
+    n_fits: int = 1,
+    compute_coherence: bool = True,
+    progress=None,
+    workers: int | None = None,
+):
+    """Return the best fitted model, its dictionary, and the tokenized documents."""
+    model, dictionary, docs, _ = _fit_best_of(
+        talks, num_topics=num_topics, passes=passes, alpha=alpha,
+        random_state=random_state, n_fits=n_fits, compute_coherence=compute_coherence,
+        progress=progress, workers=workers,
+    )
     return model, dictionary, docs
 
 
-def coherence_for(model: LdaModel, docs: list[list[str]], dictionary, num_topics: int):
+def coherence_for(
+    model: LdaModel, docs: list[list[str]], dictionary, num_topics: int, *, processes: int = -1
+):
     """Compute c_v coherence for a trained model (returns None on failure)."""
     try:
-        texts = [[w for w in doc if w in set(dictionary.token2id)] for doc in docs]
+        vocabulary = dictionary.token2id
+        texts = [[w for w in doc if w in vocabulary] for doc in docs]
         cm = CoherenceModel(
-            model=model, texts=texts, dictionary=dictionary, coherence="c_v"
+            model=model, texts=texts, dictionary=dictionary, coherence="c_v",
+            processes=processes,
         )
         return float(cm.get_coherence())
     except Exception:
@@ -222,17 +245,24 @@ def run_lda(
     progress=None,
     n_fits: int = 1,
     workers: int | None = None,
+    *,
+    model_output: Path | None = None,
 ) -> TopicResult:
     """Full pipeline: tokenize, build dictionary, train LDA, summarize.
 
-    progress: optional callback ``progress(current, total, stage)`` receiving
-    ("tokenize",) while tokenizing, ("train", 1, passes) per LDA pass,
-    ("infer",) per document topic inference, and ("done",) at completion.
+    If model_output is provided, save the selected model and dictionary before
+    document inference and any coherence scoring still needed for the report.
+
+    The optional ``progress(current, total, stage)`` callback receives updates
+    during ``tokenize`` and ``infer``, at the start of ``dictionary``, ``train``
+    and ``coherence``, when the ``model_saved`` event occurs, and when the
+    pipeline is ``done``. At the start of training, ``total`` is the number of
+    passes per fit.
     """
     if not talks:
         raise ValueError("No talks provided")
 
-    model, dictionary, docs = fit_best_of(
+    model, dictionary, docs, coherence = _fit_best_of(
         talks,
         num_topics=num_topics,
         passes=passes,
@@ -244,16 +274,20 @@ def run_lda(
         workers=workers,
     )
 
+    total_docs = len(talks)
+    if model_output is not None:
+        _save_model_files(model, dictionary, model_output)
+        if progress:
+            progress(total_docs, total_docs, "model_saved")
+
     topics = [model.show_topic(i, topn=top_n) for i in range(num_topics)]
 
-    coherence = None
-    if compute_coherence:
+    if compute_coherence and n_fits <= 1:
         if progress:
-            progress(len(talks), len(talks), "coherence")
+            progress(total_docs, total_docs, "coherence")
         coherence = coherence_for(model, docs, dictionary, num_topics)
 
     doc_topics = []
-    total_docs = len(talks)
     for i, talk in enumerate(talks, 1):
         bow = dictionary.doc2bow(tokenize(talk.get("body", "")))
         if progress:
@@ -269,9 +303,6 @@ def run_lda(
             "dominant_topic": dominant,
             "distribution": {str(t): round(p, 4) for t, p in dist},
         })
-    if progress:
-        progress(total_docs, total_docs, "done")
-        print(file=sys.stderr)
 
     result = TopicResult(
         topics=topics,
@@ -286,6 +317,8 @@ def run_lda(
         result.model = model
         result.dictionary = dictionary
         result.corpus = corpus
+    if progress:
+        progress(total_docs, total_docs, "done")
     return result
 
 
@@ -380,11 +413,15 @@ def save_model(result: TopicResult, path: Path) -> None:
         raise ValueError("TopicResult has no trained model (keep_model=False?)")
     if result.dictionary is None:
         raise ValueError("TopicResult has no feature dictionary (keep_model=False?)")
+    _save_model_files(result.model, result.dictionary, path)
+
+
+def _save_model_files(model: LdaModel, dictionary: corpora.Dictionary, path: Path) -> None:
     if path.exists() and not path.is_dir():
         raise ValueError(
             f"Model output path must be a directory, but a file exists at {path}. "
             "Move the existing Gensim model prefix and its sidecar files first."
         )
     path.mkdir(parents=True, exist_ok=True)
-    result.model.save(str(path / "model"))
-    result.dictionary.save(str(path / "dictionary"))
+    model.save(str(path / "model"))
+    dictionary.save(str(path / "dictionary"))

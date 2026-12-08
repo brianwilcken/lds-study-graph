@@ -88,11 +88,43 @@ model with Gensim's `LdaMulticore`; it defaults to 1 and changes `alpha=auto` to
 `symmetric`. `--workers` is ignored when `--fits` is greater than 1.
 The trained Gensim model is saved automatically in a directory beside the first
 input file, using the input filename without its extension; pass
-`--model-output PATH` to choose a different directory. Gensim's model and
-feature dictionary are saved inside it. Load them with
+`--model-output PATH` to choose a different directory. With one fit, the model
+and feature dictionary are saved as soon as training finishes, before coherence
+scoring. Use `--no-coherence` to skip that score. With multiple fits, coherence
+is used to select the model before saving it. Load the saved files with
 `LdaModel.load("models/all-2026/model")` and
 `Dictionary.load("models/all-2026/dictionary")`; use the dictionary's
 `doc2bow()` method to create model input vectors.
+
+To analyze one conference with a model trained on the full corpus, run:
+
+```bash
+.venv/bin/python -m scraper.analyze_topics data/all-talks.json \
+  --conference 2026/04 --model-dir models/all-talks --top-words 15
+```
+
+This writes `2026-04-talks.csv` with topic shares and ranked words for each talk,
+`2026-04-topics.csv` with average topic shares and dominant-talk counts, and
+`2026-04-words.csv` with each top word's rank and probability for the conference.
+`--top-words` defaults to 10. For each word, the script weights its probability
+in every topic by that topic's share of the talk, then adds those contributions.
+The conference ranking gives each scored talk equal weight. The rankings use the
+model's full vocabulary, so they can include words absent from the talk.
+
+To export the ranked words for every conference in one CSV, run:
+
+```bash
+.venv/bin/python -m scraper.analyze_topics data/all-talks.json \
+  --all-conferences --model-dir models/all-talks --top-words 15
+```
+
+The file `data/conference-analysis/all-conferences-words.csv` has one row per
+conference, sorted by conference code. It includes talk counts and columns
+`word_1` through `word_15`, with the highest ranked word first. Conferences with
+no scored talks have blank word columns.
+
+Use a single model trained over all years when comparing conference breakdowns
+so topic IDs and meanings stay aligned.
 
 Open the `--viz` HTML file in a browser to explore topics interactively (term
 relevance, topic proximity, and document distribution). Requires `pyLDAvis`,

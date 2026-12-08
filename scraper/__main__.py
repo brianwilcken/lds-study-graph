@@ -82,7 +82,7 @@ def cmd_scrape_all(args):
 
 def cmd_topics(args):
     from pathlib import Path
-    from scraper.topics import load_talks, run_lda, save_model, save_results, summarize
+    from scraper.topics import load_talks, run_lda, save_results, summarize
 
     paths = sorted(Path(p) for p in args.input)
     missing = [p for p in paths if not p.exists()]
@@ -90,23 +90,43 @@ def cmd_topics(args):
         print(f"Files not found: {', '.join(map(str, missing))}", file=sys.stderr)
         sys.exit(1)
 
+    model_path = (
+        Path(args.model_output)
+        if args.model_output
+        else paths[0].with_suffix("")
+    )
     talks = load_talks(paths)
     print(f"Loaded {len(talks)} talks from {len(paths)} file(s)", file=sys.stderr)
+
+    interactive = sys.stderr.isatty()
 
     def progress(current, total, stage):
         if stage == "tokenize":
             label = f"tokenizing [{current}/{total}]"
         elif stage == "dictionary":
             label = "building dictionary"
+        elif stage == "train":
+            if args.fits > 1:
+                label = f"training and scoring {args.fits} LDA fits ({total} passes each)"
+            else:
+                label = f"training LDA ({total} passes)"
+        elif stage == "model_saved":
+            label = f"Saved trained LDA model and feature dictionary to {model_path}"
         elif stage == "coherence":
             label = "computing coherence"
         elif stage == "infer":
             label = f"inferring topics [{current}/{total}]"
-        elif stage == "done":
-            label = "done"
         else:
             label = stage
-        print(f"\r{label}", end="", flush=True, file=sys.stderr)
+
+        if stage in ("tokenize", "infer"):
+            if interactive:
+                end = "\n" if current == total else ""
+                print(f"\r{label}\x1b[K", end=end, flush=True, file=sys.stderr)
+            elif current in (1, total):
+                print(label, flush=True, file=sys.stderr)
+        else:
+            print(label, flush=True, file=sys.stderr)
 
     alpha = args.alpha
     if alpha not in ("auto", "symmetric", "asymmetric"):
@@ -118,21 +138,15 @@ def cmd_topics(args):
         passes=args.passes,
         alpha=alpha,
         random_state=args.seed,
-        keep_model=True,
+        compute_coherence=args.compute_coherence,
+        keep_model=bool(args.viz),
         progress=progress,
         n_fits=args.fits,
         workers=args.workers,
+        model_output=model_path,
     )
 
     print(summarize(result, top_n=args.top_n))
-
-    model_path = (
-        Path(args.model_output)
-        if args.model_output
-        else paths[0].with_suffix("")
-    )
-    save_model(result, model_path)
-    print(f"Saved trained LDA model and feature dictionary to {model_path}")
 
     if args.output:
         save_results(result, Path(args.output))
@@ -188,6 +202,10 @@ def main(argv=None):
                           help="Random seed for reproducibility (default: 42)")
     p_topics.add_argument("--fits", type=int, default=1,
                           help="Fit N independent single-core LDA models in parallel and keep the best (default: 1)")
+    p_topics.add_argument(
+        "--no-coherence", dest="compute_coherence", action="store_false",
+        help="Skip coherence scoring for a single fit",
+    )
     p_topics.add_argument("--workers", type=int, default=None,
                           help="Worker processes for one LdaMulticore fit; only used when --fits=1 (default: 1)")
     p_topics.add_argument("--alpha", default="auto",
@@ -204,6 +222,8 @@ def main(argv=None):
     p_topics.set_defaults(func=cmd_topics)
 
     args = parser.parse_args(argv)
+    if args.command == "topics" and args.fits > 1 and not args.compute_coherence:
+        p_topics.error("--no-coherence requires a single fit because --fits ranks models by coherence")
     args.func(args)
 
 
