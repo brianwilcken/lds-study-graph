@@ -13,13 +13,18 @@ Talk pages are React-rendered, but the server includes useful content:
 """
 
 import re
-from typing import Optional
+from collections import defaultdict
+from os.path import commonprefix
 
 from bs4 import BeautifulSoup
 
 TALK_HREF_RE = re.compile(
     r"/study/general-conference/(\d{4}/\d{2})/([^/?#]+)"
 )
+_NAVIGATION = re.compile(r"(?mi)^[^\n]{1,60}\bsession[ \t]*$")
+_BYLINE = re.compile(r"^(?:(?:presented|read|delivered|given|spoken)\s+)?by\s+", re.IGNORECASE)
+_HONORIFIC = re.compile(r"^(?:President|Elder|Sister|Bishop|Brother)\s+")
+_NAME_PARTICLES = {"da", "de", "del", "der", "di", "do", "dos", "du", "la", "van", "von"}
 
 
 def parse_session_listing(html: str) -> list[tuple[str, str]]:
@@ -63,12 +68,12 @@ def parse_decade_page(html: str) -> list[str]:
 
 
 def parse_talk_page(html: str) -> dict:
-    """Extract title, description, and body text from a talk page.
+    """Extract title, author, description, and body text from a talk page.
 
-    Returns a dict with keys: title, description, body.
+    Returns a dict with keys: title, author, description, body.
     """
     soup = BeautifulSoup(html, "lxml")
-    result = {"title": "", "description": "", "body": ""}
+    result = {"title": "", "author": "", "description": "", "body": ""}
 
     # Title from <title> or og:title meta.
     title_tag = soup.find("title")
@@ -86,6 +91,8 @@ def parse_talk_page(html: str) -> dict:
 
     # Body: paragraphs inside the main content area.
     main = soup.find("main") or soup
+    if byline := main.select_one("article header .author-name"):
+        result["author"] = _clean_author(byline.get_text(" ", strip=True))
     paragraphs = main.find_all("p")
     body_parts = []
     for p in paragraphs:
@@ -98,14 +105,37 @@ def parse_talk_page(html: str) -> dict:
     return result
 
 
-def extract_author_from_body(body: str) -> Optional[str]:
-    """Try to pull the speaker name out of the talk body text.
+def _clean_author(text: str) -> str:
+    line = " ".join(text.split())
+    return _HONORIFIC.sub("", _BYLINE.sub("", line)).rstrip(":").strip()
 
-    The body typically begins with a pattern like:
-      "2:40 Introduction By President Dallin H. Oaks President of ..."
-    This is best-effort; callers should fall back to the session listing.
-    """
-    m = re.search(r"\d+:\d+\s+.+?\s+By\s+(?:President\s+|Elder\s+|Sister\s+)?([A-Z][A-Za-z.'\-\s]+?)(?:\s+(?:President|of|is|-|—)|$)", body)
-    if m:
-        return m.group(1).strip()
+
+def extract_author_from_body(body: str) -> str | None:
+    """Read a standalone byline near the start of a talk after shared navigation."""
+    for index, part in enumerate(body.strip().split("\n\n", 2)[:2]):
+        line = " ".join(part.split())
+        if not (_BYLINE.match(line) or (index == 0 and _HONORIFIC.match(line))):
+            continue
+        name = _clean_author(line)
+        words = [word.strip("()") for word in name.split()]
+        if (2 <= len(words) <= 8
+                and all(word and (word[0].isupper() or word in _NAME_PARTICLES) for word in words)
+                and all(char.isalpha() or char in " ()-’'.,‑" for char in name)):
+            return name
     return None
+
+
+def conference_navigation_ends(talks: list[dict]) -> dict[str, int]:
+    """Return the end offsets of menus shared by talks in the same conference."""
+    bodies_by_conference = defaultdict(set)
+    for talk in talks:
+        if talk.get("conference") and talk.get("body"):
+            bodies_by_conference[talk["conference"]].add(talk["body"])
+    navigation_ends = {}
+    for code, bodies in bodies_by_conference.items():
+        if len(bodies) < 2:
+            continue
+        prefix = commonprefix(list(bodies))
+        if prefix.count("\n\n") >= 4 and _NAVIGATION.search(prefix[:250]):
+            navigation_ends[code] = prefix.rfind("\n\n") + 2
+    return navigation_ends

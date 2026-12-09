@@ -88,7 +88,7 @@ class ConferenceScraper:
         parsed = parse_talk_page(html)
         return Talk(
             title=parsed["title"],
-            author="",
+            author=parsed["author"],
             session=session,
             conference=conference,
             url=url,

@@ -51,7 +51,7 @@ Each conference is saved as a JSON array where each object contains:
 ```json
 {
   "title": "Introduction",
-  "author": "",
+  "author": "Dallin H. Oaks",
   "session": "",
   "conference": "2026/04",
   "url": "https://www.churchofjesuschrist.org/study/general-conference/2026/04/11oaks?lang=eng",
@@ -209,6 +209,206 @@ Successful chunks are checkpointed in `extractions.sqlite3`. Rerun with the
 same output directory, model, and chunk settings to reuse completed
 extractions. The JSON report records how many chunks were processed and how
 many were in the selected conference or corpus.
+
+### Backfill from the newest conference
+
+Run from the repository root with the same Ollama model and output directory
+as the earlier extraction. Use the Ollama host's reachable address in the
+command. The lock below is shared with the earlier 2026 run.
+
+```bash
+mkdir -p data/knowledge-graph
+setsid -f flock --verbose -n -F data/knowledge-graph/2026-run.lock \
+  bash -c 'printf "%s\n" "$$" > data/knowledge-graph/backfill.pid
+    exec .venv/bin/python -u -m scraper.knowledge_graph data/all-talks.json \
+      --newest-first --ollama-url http://jupiter:11434 --model gemma4:31b \
+      --output-dir data/knowledge-graph' \
+  >> data/knowledge-graph/backfill.log 2>&1 </dev/null
+```
+
+`--newest-first` runs conferences in descending date order and publishes
+`knowledge-graph-backfill.json` after each completed conference. The file
+includes all conferences processed so far. Each successful chunk is saved
+to `extractions.sqlite3`, including chunks from a conference in progress.
+The extractor adjusts sampling when Ollama reports a repeated-token error.
+After retries, it logs and defers isolated extraction failures, records them
+in `failed_chunks` in the next graph export, and tries them again on restart.
+Server connectivity errors or three consecutive failed chunks stop the run
+with the checkpoint intact.
+To see progress, run `tail -f data/knowledge-graph/backfill.log`. To stop
+the job, verify the PID in `data/knowledge-graph/backfill.pid` belongs to
+the running extractor, then send it `kill`. Rerun the same command to
+continue using the saved extractions.
+If the log reports that the launcher could not get the lock, check the
+existing worker with `ps -p "$(cat data/knowledge-graph/backfill.pid)" -o pid,etime,args`.
+
+When switching models mid-backfill, use `--model` for the new model and add
+`--reuse-checkpoint MODEL DIGEST` with the previous model and its full digest
+from the backfill graph. The run uses that model's saved results for chunks
+missing from the new model's cache. The export records the reused chunk IDs
+in `reused_checkpoint`. Include both options on later restarts.
+
+### Import into Neo4j
+
+To run Neo4j locally with Docker Compose, create a password file and start
+the service. The database uses a named volume and the password stays under
+the Git-ignored `data/` directory. [Neo4j Docker Compose documentation](https://neo4j.com/docs/operations-manual/current/docker/docker-compose-standalone/)
+
+```bash
+(
+  umask 077
+  mkdir -p data/neo4j
+  chmod 0700 data/neo4j
+  if [ ! -e data/neo4j/auth.txt ]; then
+    set -C
+    python3 -c 'import secrets; print("neo4j/" + secrets.token_hex(24))' > data/neo4j/auth.txt
+  fi
+  chmod 0444 data/neo4j/auth.txt
+)
+docker compose up -d --wait
+```
+
+The directory limits access to the local owner. The file is readable by
+Neo4j's container user through the Compose secret mount.
+
+Open [Neo4j Browser](http://localhost:7474/) and sign in as `neo4j` with the
+password after the slash in `data/neo4j/auth.txt`. The local Bolt address is
+`bolt://localhost:7687`.
+
+#### Update Neo4j from the latest backfill
+
+From the repository root, generate the Cypher file from the latest published
+snapshot and apply it to the running Neo4j service.
+
+```bash
+.venv/bin/python -m scraper.export_neo4j data/knowledge-graph/knowledge-graph-backfill.json \
+  --talk-source data/all-talks.json &&
+docker compose exec -T neo4j sh -c \
+  'NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")" cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j' \
+  < data/knowledge-graph/neo4j-import.cypher
+```
+
+Rerun this command as the backfill publishes more conferences. The import
+uses stable IDs and `MERGE` to add or update records without duplicating them.
+For a standalone extraction, pass `data/knowledge-graph/knowledge-graph.json`.
+
+`--talk-source` recovers missing author metadata from the original talk text
+while preserving the talk IDs used by the extraction checkpoint. Repeat it
+with a JSON array of verified `url` and `author` pairs for bylines missing
+from the archived text. If available, pass
+`--talk-source data/knowledge-graph/talk-authors-verified.json` to include
+locally verified bylines. Blank authors in an import preserve existing
+author values in Neo4j.
+
+You can also use a local Cypher Shell to connect to your Neo4j instance
+with its address and database name. [Cypher Shell documentation](https://neo4j.com/docs/operations-manual/current/cypher-shell/)
+
+```bash
+cypher-shell -a neo4j://localhost:7687 -u neo4j -d neo4j \
+  -f data/knowledge-graph/neo4j-import.cypher
+```
+
+The exporter uses stable IDs and reconciles known type conflicts before
+writing the import. For example, it maps a `concept` named Jesus Christ to
+the `person` entity and a `work` named John 3:16 to `scripture`. It combines
+their mentions and supporting quotes. Ambiguous names such as the person
+John and the book of John keep their separate identities.
+
+Add `--reconciliation-report data/knowledge-graph/neo4j-reconciliation.json`
+to see confirmed redirects and other names shared by multiple types. For a
+database imported before reconciliation, add `--reconcile-existing` when
+exporting a cumulative snapshot that covers the existing conference data.
+The import writes the canonical graph first, then moves superseded nodes to
+`:ConferenceEntityAlias` and links them with `:RECONCILED_INTO`. This keeps
+their original IDs, types, and relationships available for audit.
+
+Each `ConferenceEvidence` node links to its source talk and directly to the
+subject and object of the supported claim. Its `predicate` describes the
+relationship between those entities. The graph links alone can retrieve a
+claim and its evidence.
+
+```cypher
+MATCH (talk:ConferenceTalk)<-[:FROM_CONFERENCE_TALK]-(evidence:ConferenceEvidence)
+MATCH (subject:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)-[:EVIDENCE_OBJECT]->(object:ConferenceEntity)
+RETURN subject.name, evidence.predicate, object.name, evidence.text, talk.title, talk.url
+LIMIT 25;
+```
+
+### FastEmbed sparse embeddings
+
+Start the local SPLADE++ service with Docker Compose. The first start
+downloads the model into the `fastembed-cache` volume.
+
+```bash
+docker compose up -d --wait fastembed
+```
+
+The endpoint accepts a batch of texts and returns sparse `indices` and
+`values` in `data`. Set `input_type` to `passage` when indexing and `query`
+when searching. Ollama serves BGE-M3 for dense embeddings. [SPLADE guide](https://qdrant.tech/documentation/fastembed/fastembed-splade/)
+
+```bash
+curl --fail-with-body -sS http://127.0.0.1:8001/v1/sparse-embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{"input":["general conference and scripture study"],"input_type":"query"}'
+```
+
+#### Run FastEmbed on Saturn
+
+Copy `compose.fastembed-saturn.yaml` to Saturn. With Docker Desktop running
+in Linux containers mode, run this from the folder containing the file in
+an Administrator PowerShell. The firewall rule allows Ceres to reach the
+published FastEmbed port on Saturn's Wi-Fi address.
+
+```powershell
+New-NetFirewallRule -Name 'FastEmbed-from-Ceres' -DisplayName 'FastEmbed from Ceres' `
+  -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8001 `
+  -LocalAddress 192.168.68.71 -RemoteAddress 192.168.68.69
+docker compose -f .\compose.fastembed-saturn.yaml up -d --wait --wait-timeout 600
+```
+
+From Ceres, check Saturn's health and test an embedding request.
+
+```bash
+curl -fsS --connect-timeout 5 http://192.168.68.71:8001/health
+curl -fsS --connect-timeout 5 http://192.168.68.71:8001/v1/sparse-embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{"input":["general conference and scripture study"],"input_type":"passage"}'
+```
+
+After the test passes, stop the existing indexer on Ceres and rerun it with
+`--fastembed-url http://192.168.68.71:8001`. The indexer reuses the existing
+Qdrant collection and its completed points.
+
+### Index text and embeddings in Qdrant
+
+Run the indexer from the repository root on Ceres. The pilot indexes four
+conference chunks and four prepared corpus chunks in `lds_passages`.
+
+```bash
+docker compose up -d --wait qdrant fastembed
+.venv/bin/python -m scraper.index_qdrant \
+  --talks data/all-talks.json --corpus data/retrieval/corpus.json \
+  --ollama-via-windows --limit-per-source 4
+```
+
+Drop `--limit-per-source 4` to index all the supplied passages. Supply only
+`--talks` or `--corpus` to index one input. To regenerate `corpus.json` from
+the staged scripture and book sources, run `.venv/bin/python -m scraper.build_corpus`.
+On a machine that can reach Ollama directly from Python, omit
+`--ollama-via-windows` and set `--ollama-url` if needed.
+
+Each point stores the original text and source metadata with a 1,024-value
+BGE-M3 `dense` vector and a SPLADE++ `sparse` vector. For long passages the
+indexer combines the maximum weight for each term across smaller windows.
+The `chunk_id` and `talk_id` payload fields let conference results link to
+Neo4j. FastEmbed processes the sparse windows in small batches to limit
+memory use. Rerunning skips points whose text and metadata already match.
+Use a new `--collection` name if you change embedding models.
+
+```bash
+curl --fail-with-body -sS http://127.0.0.1:6333/collections/lds_passages
+```
 
 ## Notes
 

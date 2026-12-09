@@ -1,0 +1,31 @@
+name: saturn-fastembed
+
+services:
+  fastembed:
+    image: nxtgencat/fastembed@sha256:dab734a07e7eb48287ac53552199689de676488a3d24854b73438d847944cba9
+    restart: unless-stopped
+    ports:
+      - "192.168.68.71:8001:8000"
+    environment:
+      FASTEMBED_MODEL: ""
+      FASTEMBED_SPARSE_MODEL: prithivida/Splade_PP_en_v1
+      FASTEMBED_CACHE_DIR: /app/model_cache
+      FASTEMBED_BATCH_SIZE: "8"
+    volumes:
+      - fastembed-cache:/app/model_cache
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, os, urllib.request;
+          health = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3));
+          assert health['status'] == 'ok' and health['models']['sparse'] == os.environ['FASTEMBED_SPARSE_MODEL']
+      interval: 15s
+      timeout: 5s
+      start_period: 120s
+      retries: 4
+
+volumes:
+  fastembed-cache:
