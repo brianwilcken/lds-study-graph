@@ -355,19 +355,21 @@ curl --fail-with-body -sS http://127.0.0.1:8001/v1/sparse-embeddings \
 
 #### Run FastEmbed on Saturn
 
-Copy `compose.fastembed-saturn.yaml` to Saturn. With Docker Desktop running
-in Linux containers mode, run this from the folder containing the file in
-an Administrator PowerShell. The firewall rule allows Ceres to reach the
-published FastEmbed port on Saturn's Wi-Fi address.
+Copy `compose.fastembed-saturn.yaml` to Saturn. It builds a CUDA-enabled
+FastEmbed image and requests one NVIDIA GPU. Docker Desktop needs its WSL 2
+backend and an NVIDIA driver with CUDA support. From the folder containing
+the file, run the firewall command in Administrator PowerShell and start
+the service. [Docker Desktop GPU setup](https://docs.docker.com/desktop/features/gpu/)
 
 ```powershell
 New-NetFirewallRule -Name 'FastEmbed-from-Ceres' -DisplayName 'FastEmbed from Ceres' `
   -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8001 `
   -LocalAddress 192.168.68.71 -RemoteAddress 192.168.68.69
-docker compose -f .\compose.fastembed-saturn.yaml up -d --wait --wait-timeout 600
+docker compose -f .\compose.fastembed-saturn.yaml up -d --build --wait --wait-timeout 600
 ```
 
-From Ceres, check Saturn's health and test an embedding request.
+From Ceres, confirm the health response shows `CUDAExecutionProvider` in
+`sparse_provider` and test an embedding request.
 
 ```bash
 curl -fsS --connect-timeout 5 http://192.168.68.71:8001/health

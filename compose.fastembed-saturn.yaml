@@ -2,7 +2,44 @@ name: saturn-fastembed
 
 services:
   fastembed:
-    image: nxtgencat/fastembed@sha256:dab734a07e7eb48287ac53552199689de676488a3d24854b73438d847944cba9
+    build:
+      context: .
+      dockerfile_inline: |
+        # syntax=docker/dockerfile:1
+        FROM nxtgencat/fastembed@sha256:dab734a07e7eb48287ac53552199689de676488a3d24854b73438d847944cba9
+        RUN python -m pip uninstall -y fastembed onnxruntime \
+            && python -m pip install --no-cache-dir 'fastembed-gpu==0.8.0' 'onnxruntime-gpu[cuda,cudnn]==1.26.0' \
+            && python -m pip check
+        RUN python - <<'PY'
+        from pathlib import Path
+
+        path = Path('/app/main.py')
+        source = path.read_text(encoding='utf-8')
+        cpu_startup = (
+            '            sparse = SparseTextEmbedding(\n'
+            '                model_name=SPARSE_MODEL, cache_dir=CACHE_DIR, threads=THREADS,\n'
+            '            )'
+        )
+        cuda_startup = (
+            '            import onnxruntime as ort\n'
+            '            ort.preload_dlls(directory="")\n'
+            '            candidate = SparseTextEmbedding(\n'
+            '                model_name=SPARSE_MODEL, cache_dir=CACHE_DIR, threads=THREADS,\n'
+            '                providers=["CUDAExecutionProvider"],\n'
+            '            )\n'
+            '            session = candidate.model.model\n'
+            '            if session is None or session.get_providers()[0] != "CUDAExecutionProvider":\n'
+            '                raise RuntimeError("SPLADE++ could not start with the CUDA execution provider")\n'
+            '            session.disable_fallback()\n'
+            '            next(candidate.embed(["SPLADE++ startup check"]))\n'
+            '            sparse = candidate'
+        )
+        status = '        "status": "ok",\n        "models": {'
+        cuda_status = '        "sparse_provider": sparse.model.model.get_providers()[0] if sparse else None,\n' + status
+        if source.count(cpu_startup) != 1 or source.count(status) != 1:
+            raise RuntimeError('Unexpected FastEmbed server source in the pinned base image')
+        path.write_text(source.replace(cpu_startup, cuda_startup).replace(status, cuda_status), encoding='utf-8')
+        PY
     restart: unless-stopped
     ports:
       - "192.168.68.71:8001:8000"
@@ -13,6 +50,13 @@ services:
       FASTEMBED_BATCH_SIZE: "8"
     volumes:
       - fastembed-cache:/app/model_cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     healthcheck:
       test:
         - CMD
@@ -22,6 +66,7 @@ services:
           import json, os, urllib.request;
           health = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3));
           assert health['status'] == 'ok' and health['models']['sparse'] == os.environ['FASTEMBED_SPARSE_MODEL']
+          and health['sparse_provider'] == 'CUDAExecutionProvider'
       interval: 15s
       timeout: 5s
       start_period: 120s
