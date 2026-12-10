@@ -2,8 +2,9 @@
 
 const byId = (id) => document.getElementById(id);
 const graphs = { ask: null, editor: null };
-let sample;
-let selectedId = "nephi";
+let mode;
+let editorResult;
+let selectedId;
 
 function element(tag, text, className) {
   const item = document.createElement(tag);
@@ -12,7 +13,16 @@ function element(tag, text, className) {
   return item;
 }
 
-async function request(path, body) {
+function sourceLink(passage) {
+  if (!passage.url) return element("span", passage.title);
+  const link = element("a", passage.title + " ↗");
+  link.href = passage.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+async function send(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
@@ -20,7 +30,35 @@ async function request(path, body) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "The workspace could not complete the request.");
   }
-  return response.json();
+  return response;
+}
+
+async function request(path, body) {
+  return (await send(path, body)).json();
+}
+
+async function* searchUpdates(body) {
+  const response = await send("/api/search/stream", body);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (line) yield JSON.parse(line);
+      }
+      if (done) {
+        if (buffer.trim()) yield JSON.parse(buffer);
+        return;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function showError(id, message = "") {
@@ -42,13 +80,15 @@ const graphStyles = [
     style: {
       shape: "round-rectangle", width: 114, height: 38, label: "data(label)",
       "font-size": 12, "font-weight": 600, "font-family": "system-ui, sans-serif",
+      "text-wrap": "ellipsis", "text-max-width": "104px",
       "text-valign": "center", "text-halign": "center", color: "#233a31",
       "background-color": "#e9f0e9", "border-color": "#aabdb0", "border-width": 1.5,
     },
   },
   { selector: 'node[kind = "scripture"]', style: { "background-color": "#286347", "border-color": "#215339", color: "#fff" } },
   { selector: 'node[kind = "talk"]', style: { "background-color": "#f8edcf", "border-color": "#d8b77a" } },
-  { selector: 'node[kind = "topic"]', style: { "background-color": "#e6ecf6", "border-color": "#a6b7cf", width: 96 } },
+  { selector: 'node[kind = "book"]', style: { "background-color": "#eee2f4", "border-color": "#bf9ccc" } },
+  { selector: 'node[kind = "topic"], node[kind = "entity"]', style: { "background-color": "#e6ecf6", "border-color": "#a6b7cf", width: 96, "text-max-width": "86px" } },
   {
     selector: "edge",
     style: {
@@ -88,13 +128,15 @@ function renderGraph(which, data) {
   const graph = window.cytoscape({
     container: canvas,
     elements: [
-      ...data.nodes.map((node) => ({ data: node, position: { x: node.x, y: node.y } })),
+      ...data.nodes.map((node) => mode === "sample"
+        ? { data: node, position: { x: node.x, y: node.y } } : { data: node }),
       ...data.edges.map((edge) => ({ data: edge })),
     ],
     style: graphStyles,
-    layout: { name: "preset", fit: false },
+    layout: mode === "sample" ? { name: "preset", fit: false }
+      : { name: "cose", animate: false, fit: false, nodeDimensionsIncludeLabels: true },
     selectionType: "single",
-    minZoom: .3,
+    minZoom: .12,
     maxZoom: 2.5,
     boxSelectionEnabled: false,
   });
@@ -103,21 +145,13 @@ function renderGraph(which, data) {
   fitGraph(which);
 }
 
-function renderResult(result) {
-  const passages = byId("passages");
+function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
   const explanation = byId("explanation");
-  passages.replaceChildren();
   explanation.replaceChildren();
-  const numbers = new Map(result.passages.map((passage, index) => [passage.id, index + 1]));
-  const resultTotal = result.passages.length;
-  byId("result-count").textContent = resultTotal ? `${resultTotal} supporting passage${resultTotal === 1 ? "" : "s"}` : "";
-  byId("search-status").textContent = `Found ${resultTotal} supporting passages.`;
-  byId("graph-count").textContent = `${result.graph.nodes.length} nodes · ${result.graph.edges.length} relationships`;
-  byId("ask-graph-empty").hidden = result.graph.nodes.length > 0;
-  if (!result.explanation.length) {
-    explanation.append(element("p", "No matching passages in the selected sample sources. Try 1 Nephi 3:7 or faith."));
-  }
-  for (const item of result.explanation) {
+  byId("explanation-card").hidden = !notice && !paragraphs.length;
+  byId("explanation-meta").textContent = metadata;
+  if (notice) explanation.append(element("p", notice, "explanation-notice"));
+  for (const item of paragraphs) {
     const paragraph = element("p", item.text);
     for (const sourceId of item.citations) {
       if (!numbers.has(sourceId)) continue;
@@ -129,31 +163,63 @@ function renderResult(result) {
     }
     explanation.append(paragraph);
   }
+}
+
+function renderResult(result) {
+  if (mode === "live") {
+    editorResult = result;
+    selectedId = null;
+    byId("graph-selection").replaceChildren();
+    graphs.editor?.destroy();
+    graphs.editor = null;
+  }
+  const passages = byId("passages");
+  passages.replaceChildren();
+  const numbers = new Map(result.passages.map((passage, index) => [passage.id, index + 1]));
+  const resultTotal = result.passages.length;
+  const count = resultTotal ? `${resultTotal} passage${resultTotal === 1 ? "" : "s"}` : "";
+  byId("live-result-count").textContent = mode === "live" ? count : "";
+  byId("search-status").textContent = `Found ${resultTotal} supporting passages.`;
+  byId("graph-count").textContent = `${result.graph.nodes.length} nodes · ${result.graph.edges.length} relationships`;
+  const empty = byId("passages-empty");
+  empty.hidden = resultTotal > 0;
+  empty.textContent = "No matching passages in the selected sources.";
+  showGraphEmpty("ask", result);
+  renderExplanation(result.explanation, numbers, mode === "live" && resultTotal ? "Generating commentary…" : "",
+    mode === "sample" ? count : "");
   for (const passage of result.passages) {
     const card = element("article", "", "passage");
     card.id = "passage-" + passage.id;
     const top = element("div", "", "passage-top");
     const heading = element("h3");
-    const source = element("a", passage.title + " ↗");
-    source.href = passage.url;
-    source.target = "_blank";
-    source.rel = "noopener noreferrer";
-    heading.append(element("span", String(numbers.get(passage.id)).padStart(2, "0"), "citation-number"), source);
+    heading.append(element("span", String(numbers.get(passage.id)).padStart(2, "0"), "citation-number"), sourceLink(passage));
     const origin = passage.origin === "graph" ? element("span", "Graph connection", "origin graph-origin")
       : element("span", "Search match", "origin");
     top.append(heading, origin);
-    card.append(top, element("p", passage.detail, "passage-meta"), element("blockquote", `“${passage.quote}”`));
+    card.append(top);
+    if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
+    const excerpt = mode === "live" && passage.quote.length > 460
+      ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
+    const quote = element("blockquote", excerpt);
+    if (excerpt.length < passage.quote.length) {
+      const full = element("details", "", "full-passage");
+      full.append(element("summary", "Continue reading"), element("p", passage.quote.slice(excerpt.length).trimStart()));
+      quote.append(full);
+    }
+    card.append(quote);
     passages.append(card);
   }
   renderGraph("ask", result.graph);
+  showView();
+  return numbers;
 }
 
 function itemsInEditor() {
-  return [...sample.graph.nodes, ...sample.graph.edges];
+  return editorResult ? [...editorResult.graph.nodes, ...editorResult.graph.edges] : [];
 }
 
 function labelFor(item) {
-  const node = (id) => sample.graph.nodes.find((entry) => entry.id === id);
+  const node = (id) => editorResult.graph.nodes.find((entry) => entry.id === id);
   return item.kind ? item.label : `${node(item.source).label} → ${node(item.target).label}`;
 }
 
@@ -167,25 +233,28 @@ function renderInspector() {
     }
   }
   const item = itemsInEditor().find((entry) => entry.id === selectedId) || itemsInEditor()[0];
-  if (!item) return;
+  const inspector = byId("inspector-detail");
+  byId("inspector-selection").hidden = !item;
+  byId("preview-button").hidden = !item || mode !== "sample";
+  if (!item) {
+    inspector.replaceChildren(element("p", "Select a node or relationship from a search graph."));
+    return;
+  }
   selectedId = item.id;
   selection.value = item.id;
-  const inspector = byId("inspector-detail");
   const evidence = item.kind
-    ? [...new Set(sample.graph.edges.filter((edge) => edge.source === item.id || edge.target === item.id)
+    ? [...new Set(editorResult.graph.edges.filter((edge) => edge.source === item.id || edge.target === item.id)
       .flatMap((edge) => edge.evidence))]
     : item.evidence;
   inspector.replaceChildren(element("h3", labelFor(item)));
   inspector.append(element("p", item.kind
-    ? `${item.kind[0].toUpperCase() + item.kind.slice(1)} node · ${evidence.length} related passages`
+    ? `${item.type || item.kind} · ${evidence.length} related passage${evidence.length === 1 ? "" : "s"}`
     : `${item.label} · ${evidence.length} supporting passage${evidence.length === 1 ? "" : "s"}`));
   for (const sourceId of evidence) {
-    const passage = sample.passages.find((row) => row.id === sourceId);
+    const passage = editorResult.passages.find((row) => row.id === sourceId);
     if (!passage) continue;
-    const source = element("a", passage.title + " ↗");
-    source.href = passage.url;
-    source.target = "_blank";
-    source.rel = "noopener noreferrer";
+    const source = mode === "live" ? element("a", passage.title) : sourceLink(passage);
+    if (mode === "live") source.href = "#passage-" + sourceId;
     inspector.append(source);
   }
   graphs.editor?.elements().unselect();
@@ -193,42 +262,78 @@ function renderInspector() {
   showError("preview-error");
 }
 
+function showGraphEmpty(which, result) {
+  const empty = byId(which + "-graph-empty");
+  empty.hidden = Boolean(result?.graph.nodes.length);
+  if (result) empty.textContent = result.graph_notice || (result.graph_expanded === false
+    ? "Graph traversal is off for this search." : "No graph connections for this search.");
+}
+
 function showView() {
   const isGraph = location.hash === "#graph";
   byId("ask-view").hidden = isGraph;
   byId("graph-view").hidden = !isGraph;
   byId("source-section").hidden = isGraph;
-  byId("current-view").textContent = isGraph ? "Graph editor" : "Ask";
+  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent : "Ask";
   for (const link of document.querySelectorAll(".nav-link")) {
     if (link.dataset.view === (isGraph ? "graph" : "ask")) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (isGraph && sample) {
-    if (!graphs.editor) renderGraph("editor", sample.graph);
+  if (isGraph) {
+    if (editorResult && !graphs.editor) renderGraph("editor", editorResult.graph);
     else fitGraph("editor");
+    if (!graphs.editor && !editorResult) byId("editor-graph").replaceChildren();
+    const graph = editorResult?.graph;
+    byId("editor-graph-count").textContent = graph?.nodes.length
+      ? `${graph.nodes.length} nodes · ${graph.edges.length} relationships` : "";
+    showGraphEmpty("editor", editorResult);
     renderInspector();
   } else {
     fitGraph("ask");
+    if (location.hash.startsWith("#passage-")) byId(location.hash.slice(1))?.scrollIntoView();
   }
 }
 
 async function submitSearch(event) {
   event.preventDefault();
   showError("search-error");
+  const collections = [...document.querySelectorAll("#source-filters input:checked")].map((input) => input.value);
+  if (!collections.length) {
+    showError("search-error", "Select at least one source to search.");
+    return;
+  }
   const button = byId("ask-button");
   button.disabled = true;
   byId("ask-label").textContent = "Searching…";
-  byId("search-status").textContent = "Searching the sample sources.";
+  byId("search-status").textContent = "Searching passages.";
+  let numbers;
+  let waitingForCommentary = false;
   try {
-    const result = await request("/api/search", {
+    for await (const update of searchUpdates({
       question: byId("question").value,
-      collections: [...document.querySelectorAll("#source-filters input:checked")].map((input) => input.value),
+      collections,
       expand: byId("expand-graph").checked,
-    });
-    renderResult(result);
+    })) {
+      if (update.type === "retrieval") {
+        numbers = renderResult(update.result);
+        waitingForCommentary = mode === "live" && numbers.size > 0;
+        if (waitingForCommentary) byId("ask-label").textContent = "Writing commentary…";
+      } else if (update.type === "commentary" && numbers) {
+        renderExplanation(update.explanation, numbers, update.notice, update.model);
+        waitingForCommentary = false;
+        byId("search-status").textContent = update.notice || "Cited commentary ready.";
+      }
+    }
+    if (waitingForCommentary || !numbers) throw new Error("The search connection was interrupted.");
   } catch (error) {
-    showError("search-error", error.message);
-    byId("search-status").textContent = "";
+    if (waitingForCommentary) {
+      const notice = "The commentary connection was interrupted. The retrieved passages are ready to read.";
+      renderExplanation([], numbers, notice);
+      byId("search-status").textContent = notice;
+    } else {
+      showError("search-error", error.message);
+      byId("search-status").textContent = "";
+    }
   } finally {
     byId("ask-label").textContent = "Ask";
     button.disabled = false;
@@ -275,9 +380,17 @@ async function start() {
   window.addEventListener("hashchange", showView);
   try {
     const workspace = await request("/api/workspace");
-    sample = workspace.example;
-    byId("question").value = sample.question;
-    byId("editor-graph-count").textContent = `${sample.graph.nodes.length} nodes · ${sample.graph.edges.length} relationships`;
+    mode = workspace.mode;
+    const isSample = mode === "sample";
+    byId("explanation-title").textContent = isSample ? "Explanation" : "Commentary";
+    byId("workspace-mode").textContent = isSample ? "Sample data" : "Live search";
+    byId("workspace-mode").dataset.mode = mode;
+    byId("workspace-mode").hidden = false;
+    byId("graph-nav-label").textContent = isSample ? "Graph editor" : "Graph";
+    byId("graph-heading").textContent = isSample ? "Graph editor" : "Search graph";
+    byId("editor-graph-heading").textContent = isSample ? "Sample graph" : "Connections";
+    for (const label of document.querySelectorAll(".entity-label")) label.textContent = isSample ? "Topic" : "Entity";
+    for (const label of document.querySelectorAll(".book-legend")) label.hidden = isSample;
     for (const [id, name] of Object.entries(workspace.collections)) {
       const label = element("label", "", "source-option");
       const input = element("input");
@@ -287,8 +400,14 @@ async function start() {
       label.append(input, document.createTextNode(name));
       byId("source-filters").append(label);
     }
-    renderResult(sample);
-    showView();
+    if (isSample) {
+      editorResult = workspace.example;
+      selectedId = "nephi";
+      byId("question").value = editorResult.question;
+      renderResult(editorResult);
+    } else {
+      showView();
+    }
   } catch (error) {
     showError("workspace-error", error.message);
   }

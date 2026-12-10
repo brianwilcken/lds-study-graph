@@ -74,7 +74,10 @@ def _ensure_collection(session: requests.Session, url: str, model_metadata: dict
             created.raise_for_status()
         response = session.get(url, timeout=_TIMEOUT)
     response.raise_for_status()
-    config = response.json()["result"]["config"]
+    _validate_collection_config(response.json()["result"]["config"], url, model_metadata)
+
+
+def _validate_collection_config(config: dict, url: str, model_metadata: dict) -> None:
     params = config["params"]
     dense = (params.get("vectors") or {}).get("dense", {})
     sparse = (params.get("sparse_vectors") or {}).get("sparse")
@@ -85,7 +88,10 @@ def _ensure_collection(session: requests.Session, url: str, model_metadata: dict
         raise ValueError(f"Collection {url} has a different embedding configuration. Choose another collection name.")
 
 
-def _ollama_request(session: requests.Session, url: str, via_windows: bool, payload: dict | None = None) -> dict:
+def _ollama_request(
+    session: requests.Session, url: str, via_windows: bool, payload: dict | None = None,
+    *, timeout: tuple[int, int] = _TIMEOUT,
+) -> dict:
     if via_windows:
         command = ["curl.exe", "--noproxy", "*", "-fsS", "--max-time", "180"]
         if payload is not None:
@@ -97,14 +103,17 @@ def _ollama_request(session: requests.Session, url: str, via_windows: bool, payl
         if result.returncode:
             raise RuntimeError(f"Windows Ollama request failed: {result.stderr.decode(errors='replace').strip()}")
         return json.loads(result.stdout)
-    response = session.request("GET" if payload is None else "POST", url, json=payload, timeout=_TIMEOUT)
+    response = session.request("GET" if payload is None else "POST", url, json=payload, timeout=timeout)
     response.raise_for_status()
     return response.json()
 
 
-def _dense_vectors(session: requests.Session, url: str, texts: list[str], via_windows: bool) -> list[list[float]]:
+def _dense_vectors(
+    session: requests.Session, url: str, texts: list[str], via_windows: bool,
+    *, timeout: tuple[int, int] = _TIMEOUT,
+) -> list[list[float]]:
     payload = {"model": DENSE_MODEL, "input": texts, "truncate": False}
-    vectors = _ollama_request(session, f"{url}/api/embed", via_windows, payload)["embeddings"]
+    vectors = _ollama_request(session, f"{url}/api/embed", via_windows, payload, timeout=timeout)["embeddings"]
     if len(vectors) != len(texts) or any(
         len(vector) != DENSE_SIZE or not all(map(math.isfinite, vector)) for vector in vectors
     ):
@@ -112,7 +121,10 @@ def _dense_vectors(session: requests.Session, url: str, texts: list[str], via_wi
     return vectors
 
 
-def _sparse_vectors(session: requests.Session, url: str, texts: list[str]) -> list[dict]:
+def _sparse_vectors(
+    session: requests.Session, url: str, texts: list[str], *, input_type: str = "passage",
+    timeout: tuple[int, int] = _TIMEOUT,
+) -> list[dict]:
     # Use every part of a long chunk despite the sparse encoder's token limit.
     windows = [textwrap.wrap(text, width=SPARSE_WINDOW_CHARS, break_on_hyphens=False) for text in texts]
     flattened = list(chain.from_iterable(windows))
@@ -121,7 +133,7 @@ def _sparse_vectors(session: requests.Session, url: str, texts: list[str]) -> li
         batch = flattened[start:start + SPARSE_REQUEST_SIZE]
         try:
             response = session.post(f"{url}/v1/sparse-embeddings",
-                                    json={"input": batch, "input_type": "passage"}, timeout=_TIMEOUT)
+                                    json={"input": batch, "input_type": input_type}, timeout=timeout)
             response.raise_for_status()
         except requests.RequestException as exc:
             detail = f" {exc.response.text[:500]}" if exc.response is not None else ""

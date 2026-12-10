@@ -91,11 +91,11 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .breadcrumb { display: flex; gap: 10px; color: var(--muted); font-size: 13px; }
 .breadcrumb span { color: #8c9a90; }
 .breadcrumb strong { color: var(--ink); font-weight: 650; }
-.sample-status {
+.workspace-mode {
   display: flex; align-items: center; gap: 7px; color: #6a5629; border: 1px solid #ecdfc0;
   background: #faf3df; border-radius: 99px; padding: 4px 10px; font-size: 12px; font-weight: 650;
 }
-.sample-status span { width: 6px; height: 6px; border-radius: 100%; background: #a97828; }
+.workspace-mode[data-mode="live"] { color: #29543d; border-color: #d1e3d3; background: #eaf4e9; }
 .content { max-width: 1380px; padding: 36px clamp(20px, 4vw, 50px) 42px; margin: auto; }
 .page-heading { margin-bottom: 24px; }
 h1, h2, h3, p { margin: 0; }
@@ -152,6 +152,7 @@ h2 { font-size: 16px; font-weight: 690; letter-spacing: -.022em; }
 .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .explanation-text { padding: 0 18px 20px; line-height: 1.68; }
 .explanation-text p + p { margin-top: 12px; }
+.explanation-notice { font-size: 13px; color: var(--muted); }
 .citation {
   display: inline-flex; justify-content: center; align-items: center; width: 20px; height: 20px;
   margin: 0 0 0 4px; color: var(--green-dark); background: var(--green-soft);
@@ -171,6 +172,9 @@ h2 { font-size: 16px; font-weight: 690; letter-spacing: -.022em; }
 .citation-number { min-width: 19px; color: var(--green); font-size: 11px; }
 .passage-meta { margin: 1px 0 4px 25px; font-size: 11px; color: var(--muted); }
 .passage blockquote { margin: 0 0 0 25px; color: #394b40; font-size: 13px; }
+.full-passage { margin-top: 5px; }
+.full-passage summary { width: fit-content; color: var(--green); cursor: pointer; }
+.full-passage p { margin-top: 6px; white-space: pre-line; }
 .origin { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #eef2ed; color: #4b5d52; font-size: 10px; font-weight: 650; }
 .origin.graph-origin { background: #f6edd8; color: #735729; }
 
@@ -188,6 +192,7 @@ h2 { font-size: 16px; font-weight: 690; letter-spacing: -.022em; }
 .legend i { width: 8px; height: 8px; border-radius: 99px; }
 .scripture-swatch { background: #377554; }
 .talk-swatch { background: #cca354; }
+.book-swatch { background: #ad7dbc; }
 .topic-swatch { background: #7a8eab; }
 
 .editor-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(250px, 1fr); gap: 18px; align-items: start; }

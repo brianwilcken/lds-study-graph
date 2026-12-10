@@ -21,7 +21,7 @@
           <span class="nav-icon icon-message" aria-hidden="true"></span>Ask
         </a>
         <a href="#graph" class="nav-link" data-view="graph">
-          <span class="nav-icon icon-network" aria-hidden="true"></span>Graph editor
+          <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
         </a>
       </nav>
       <fieldset id="source-section" class="sources">
@@ -33,7 +33,7 @@
     <div class="workspace">
       <header class="topbar">
         <span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="current-view">Ask</strong></span>
-        <span class="sample-status"><span aria-hidden="true"></span>Sample data</span>
+        <span class="workspace-mode" id="workspace-mode" hidden></span>
       </header>
       <main class="content">
         <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
@@ -61,19 +61,19 @@
 
           <div class="result-grid">
             <div class="reading-column">
-              <article class="card explanation-card" aria-labelledby="explanation-heading">
+              <article class="card explanation-card" id="explanation-card" aria-labelledby="explanation-heading" hidden>
                 <div class="card-heading">
-                  <h2 id="explanation-heading"><span class="section-icon" aria-hidden="true">✧</span>Explanation</h2>
-                  <span id="result-count" class="count"></span>
+                  <h2 id="explanation-heading"><span class="section-icon" aria-hidden="true">✧</span><span id="explanation-title">Commentary</span></h2>
+                  <span id="explanation-meta" class="count"></span>
                 </div>
-                <div id="explanation" class="explanation-text">
-                  <p>Loading the sample session…</p>
-                </div>
+                <div id="explanation" class="explanation-text"></div>
               </article>
               <section class="evidence-section" aria-labelledby="passages-heading">
                 <div class="section-heading">
                   <h2 id="passages-heading">Supporting passages</h2>
+                  <span id="live-result-count" class="count"></span>
                 </div>
+                <p id="passages-empty">Enter a question to find supporting passages.</p>
                 <div id="passages" class="passages"></div>
               </section>
             </div>
@@ -83,17 +83,18 @@
                   <h2 id="connections-heading">Connections</h2>
                   <p class="count" id="graph-count"></p>
                 </div>
-                <a class="button quiet compact" href="#graph" aria-label="Open graph editor">Inspect <span aria-hidden="true">↗</span></a>
+                <a class="button quiet compact" href="#graph" aria-label="Inspect search graph">Inspect <span aria-hidden="true">↗</span></a>
               </div>
               <div class="graph-body">
                 <div id="ask-graph" class="graph-canvas" aria-label="Graph of related sources and topics"></div>
                 <button class="button graph-fit" data-fit="ask" type="button" aria-label="Fit graph to view" title="Fit graph to view">⤢</button>
-                <p class="graph-empty" id="ask-graph-empty" hidden>Search for a passage to see its connections.</p>
+                <p class="graph-empty" id="ask-graph-empty">Search for a passage to see its connections.</p>
               </div>
               <div class="legend" aria-label="Node types">
                 <span><i class="scripture-swatch"></i>Scripture</span>
                 <span><i class="talk-swatch"></i>Talk</span>
-                <span><i class="topic-swatch"></i>Topic</span>
+                <span class="book-legend"><i class="book-swatch"></i>Book</span>
+                <span><i class="topic-swatch"></i><span class="entity-label">Entity</span></span>
               </div>
             </section>
           </div>
@@ -108,26 +109,30 @@
             <section class="card graph-card editor-canvas" aria-labelledby="editor-graph-heading">
               <div class="card-heading">
                 <div>
-                  <h2 id="editor-graph-heading">Sample graph</h2>
+                  <h2 id="editor-graph-heading">Search graph</h2>
                   <p class="count" id="editor-graph-count"></p>
                 </div>
                 <button class="button quiet compact" data-fit="editor" type="button">Fit view</button>
               </div>
               <div class="graph-body">
-                <div id="editor-graph" class="graph-canvas" aria-label="Select a node or relationship in the sample graph"></div>
+                <div id="editor-graph" class="graph-canvas" aria-label="Select a node or relationship"></div>
+                <p class="graph-empty" id="editor-graph-empty">Search for a passage to see its connections.</p>
               </div>
               <div class="legend" aria-label="Node types">
                 <span><i class="scripture-swatch"></i>Scripture</span>
                 <span><i class="talk-swatch"></i>Talk</span>
-                <span><i class="topic-swatch"></i>Topic</span>
+                <span class="book-legend"><i class="book-swatch"></i>Book</span>
+                <span><i class="topic-swatch"></i><span class="entity-label">Entity</span></span>
               </div>
             </section>
             <section class="card inspector" aria-labelledby="inspector-heading">
               <div class="card-heading"><h2 id="inspector-heading">Inspector</h2></div>
-              <label for="graph-selection" class="field-label">Node or relationship</label>
-              <select id="graph-selection"></select>
+              <div id="inspector-selection" hidden>
+                <label for="graph-selection" class="field-label">Node or relationship</label>
+                <select id="graph-selection"></select>
+              </div>
               <div id="inspector-detail" class="inspector-detail"></div>
-              <button id="preview-button" class="button outline-danger" type="button">Preview removal</button>
+              <button id="preview-button" class="button outline-danger" type="button" hidden>Preview removal</button>
               <p id="preview-error" class="notice notice-error" role="alert" hidden></p>
             </section>
           </div>

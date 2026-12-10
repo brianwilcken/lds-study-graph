@@ -2,23 +2,30 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import logging
+import os
 import re
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scraper.study_ui.sample import COLLECTIONS, EDGES, EXPLANATION, NODES, PASSAGES, QUESTION
+from scraper.study_ui import commentary, retrieval
+from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
+from scraper.study_ui.sample import EDGES, EXPLANATION, NODES, PASSAGES, QUESTION
 
 _STATIC = Path(__file__).parent / "static"
+_MODE = os.getenv("LDS_STUDY_MODE", "live")
+_LOG = logging.getLogger(__name__)
 _STOP_WORDS = frozenset(
     "about and are can did does from have how should that the their then this through "
     "used was were what when where which who will with would".split()
 )
-Source = Literal["book-of-mormon", "general-conference"]
 
 app = FastAPI(title="LDS Study Graph")
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
@@ -26,7 +33,7 @@ app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
 
 class SearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1200)
-    collections: list[Source] = Field(default_factory=lambda: list(COLLECTIONS))
+    collections: list[str] = Field(default_factory=lambda: list(retrieval.COLLECTIONS))
     expand: bool = True
 
 
@@ -87,9 +94,13 @@ def workspace() -> FileResponse:
 
 @app.get("/api/workspace")
 def workspace_data() -> dict:
+    if _MODE == "sample":
+        return {
+            "mode": "sample", "collections": SAMPLE_COLLECTIONS,
+            "example": _search(SearchRequest(question=QUESTION)),
+        }
     return {
-        "mode": "sample", "collections": COLLECTIONS,
-        "example": _search(SearchRequest(question=QUESTION)),
+        "mode": "live", "collections": retrieval.COLLECTIONS, "example": None,
     }
 
 
@@ -97,7 +108,38 @@ def workspace_data() -> dict:
 def search(request: SearchRequest) -> dict:
     if not request.question.strip():
         raise HTTPException(422, "Enter a question to search.")
-    return _search(request)
+    if set(request.collections) - retrieval.COLLECTIONS.keys():
+        raise HTTPException(422, "Select a supported source collection.")
+    if _MODE == "sample":
+        return _search(request)
+    try:
+        return retrieval.search(request.question, request.collections, request.expand)
+    except retrieval.RetrievalUnavailable as exc:
+        _LOG.warning("Live passage search failed", exc_info=True)
+        raise HTTPException(503, str(exc)) from exc
+
+
+def _search_events(result: dict) -> Iterator[str]:
+    yield json.dumps({"type": "retrieval", "result": result}, ensure_ascii=False) + "\n"
+    if _MODE == "sample" or not result["passages"]:
+        return
+    try:
+        explanation = commentary.generate(result)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _LOG.warning("Study commentary failed (%s)", type(exc).__name__)
+        explanation = {
+            "explanation": [], "model": "",
+            "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
+        }
+    yield json.dumps({"type": "commentary", **explanation}, ensure_ascii=False) + "\n"
+
+
+@app.post("/api/search/stream")
+def stream_search(request: SearchRequest) -> StreamingResponse:
+    return StreamingResponse(
+        _search_events(search(request)), media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/graph/preview")

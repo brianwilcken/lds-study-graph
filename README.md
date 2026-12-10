@@ -13,14 +13,57 @@ python3 -m venv .venv
 ## Local research workspace
 
 ```bash
+docker compose up -d --wait neo4j qdrant
 .venv/bin/python -m uvicorn scraper.study_ui.app:app --host 127.0.0.1 --port 8080
 ```
 
-Open [the study workspace](http://127.0.0.1:8080). The sample session exercises
-Ask, source filtering, citations, graph traversal, and the graph inspector
-without running models or connecting to a database. The removal dialog
-previews changes to the sample graph. Search and preview use FastAPI endpoints
-so live retrieval and graph transactions can be wired into the same UI.
+Open [the study workspace](http://127.0.0.1:8080), choose your sources, and ask
+a question. Saturn serves the dense BGE-M3 and sparse SPLADE++ embeddings.
+Jupiter serves dense embeddings if Saturn's Ollama request fails and Jupiter
+has the same BGE-M3 model digest as the Qdrant index. Qdrant combines the two
+rankings with reciprocal rank fusion. With **Follow graph connections** enabled,
+the workspace matches the retrieved passages to entities in Neo4j and follows
+one relationship hop.
+Select a node or relationship to inspect its supporting passages.
+
+The UI shows passages and graph connections as soon as retrieval finishes.
+Saturn then runs Gemma 4 E4B to explain the results in light of the question.
+Each commentary paragraph links to the retrieved passages the model cites.
+If commentary fails, the passages and graph remain available to read.
+
+Search requires a populated Qdrant collection. Graph coverage depends on the
+extractions imported into Neo4j. Use the [indexing command](#index-text-and-embeddings-in-qdrant)
+to populate Qdrant and the [graph import](#import-into-neo4j) to load Neo4j.
+Live results display source text, relationship evidence, and links to the
+original publications. The live graph inspector is read-only.
+
+| Environment variable | Default |
+| --- | --- |
+| `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.68:11434` |
+| `LDS_STUDY_OLLAMA_FALLBACK_URL` | `http://192.168.68.70:11434` |
+| `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.68:8001` |
+| `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.68:11434` |
+| `LDS_STUDY_COMMENTARY_MODEL` | `gemma4:e4b` |
+| `LDS_STUDY_QDRANT_URL` | `http://127.0.0.1:6333` |
+| `LDS_STUDY_QDRANT_COLLECTION` | `lds_passages` |
+| `LDS_STUDY_NEO4J_URL` | `http://127.0.0.1:7474` |
+| `LDS_STUDY_NEO4J_DATABASE` | `neo4j` |
+| `LDS_STUDY_NEO4J_AUTH_FILE` | `data/neo4j/auth.txt` in the repository |
+
+Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to an empty value to use only the primary Ollama endpoint.
+To open the sample session with its removal preview without connecting to any
+services, start Uvicorn with `LDS_STUDY_MODE=sample`.
+
+### Commentary model on Saturn
+
+Install the model with `ollama pull gemma4:e4b` on Saturn. The workspace
+requests a 16,384-token context and supplies up to 2,600 characters of each
+retrieved passage. It keeps the model warm for 10 minutes after use. Run
+`ollama ps` on Saturn immediately after a study query to check that
+both `gemma4:e4b` and `bge-m3:latest` are loaded. If Saturn's Ollama is
+explicitly limited to one loaded model, set `OLLAMA_MAX_LOADED_MODELS=2` in
+its launch environment and restart Ollama. Both models need to fit in
+available memory for Ollama to keep them loaded together. [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
 
 ## Usage
 
@@ -274,7 +317,8 @@ in `reused_checkpoint`. Include both options on later restarts.
 Run from the repository root. This uses the prepared passages in `corpus.json`
 and the same passage IDs used in Qdrant. The corpus has a separate checkpoint
 and publishes its graph after each collection under `data/knowledge-graph/corpus`
-by default.
+by default. Jupiter, Saturn, and Venus run extraction. Saturn shares its
+Ollama capacity with the study UI.
 
 ```bash
 mkdir -p data/knowledge-graph/corpus
