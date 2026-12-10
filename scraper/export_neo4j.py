@@ -1,4 +1,4 @@
-"""Export a conference knowledge graph as a self-contained Neo4j import script."""
+"""Export a knowledge graph as a self-contained Neo4j import script."""
 
 from __future__ import annotations
 
@@ -58,6 +58,45 @@ SET evidence.relationship_id = row.owner_id, evidence.predicate = relation.predi
 MERGE (evidence)-[:FROM_CONFERENCE_TALK]->(talk)
 MERGE (evidence)-[:EVIDENCE_SUBJECT]->(subject)
 MERGE (evidence)-[:EVIDENCE_OBJECT]->(object)"""
+_CORPUS_SCHEMA = """\
+CREATE CONSTRAINT corpus_document_id IF NOT EXISTS
+FOR (document:CorpusDocument) REQUIRE document.id IS UNIQUE;
+
+CREATE CONSTRAINT corpus_chunk_id IF NOT EXISTS
+FOR (chunk:CorpusChunk) REQUIRE chunk.id IS UNIQUE;
+
+"""
+_CORPUS_DOCUMENTS = """\
+MERGE (document:CorpusDocument {id: row.id})
+SET document += row"""
+_CORPUS_CHUNKS = """\
+MATCH (document:CorpusDocument {id: row.document_id})
+MERGE (chunk:CorpusChunk {id: row.id})
+SET chunk += row
+MERGE (document)-[:HAS_CHUNK]->(chunk)"""
+_CORPUS_EVIDENCE_SCHEMA = """\
+CREATE CONSTRAINT corpus_evidence_id IF NOT EXISTS
+FOR (evidence:CorpusEvidence) REQUIRE evidence.id IS UNIQUE;
+
+CREATE INDEX corpus_evidence_relationship IF NOT EXISTS
+FOR (evidence:CorpusEvidence) ON (evidence.relationship_id);
+
+"""
+_CORPUS_MENTIONS = """\
+MATCH (entity:ConferenceEntity {id: row.owner_id}), (chunk:CorpusChunk {id: row.chunk_id})
+MERGE (entity)-[mention:CORPUS_MENTIONED_IN {id: row.id}]->(chunk)
+SET mention.text = row.text, mention.start = row.start, mention.end = row.end"""
+_CORPUS_EVIDENCE = """\
+MATCH (chunk:CorpusChunk {id: row.chunk_id})
+MATCH (subject:ConferenceEntity {id: row.subject_id})
+      -[relation:CONFERENCE_RELATES_TO {id: row.owner_id}]->
+      (object:ConferenceEntity {id: row.object_id})
+MERGE (evidence:CorpusEvidence {id: row.id})
+SET evidence.relationship_id = row.owner_id, evidence.predicate = relation.predicate, evidence.text = row.text,
+    evidence.chunk_id = row.chunk_id, evidence.start = row.start, evidence.end = row.end
+MERGE (evidence)-[:FROM_CORPUS_CHUNK]->(chunk)
+MERGE (evidence)-[:EVIDENCE_SUBJECT]->(subject)
+MERGE (evidence)-[:EVIDENCE_OBJECT]->(object)"""
 _RECONCILE_EXISTING = """\
 MATCH (original:ConferenceEntity {id: row.original_id}), (canonical:ConferenceEntity {id: row.canonical_id})
 MERGE (original)-[:RECONCILED_INTO]->(canonical)
@@ -79,21 +118,27 @@ def _rows_by_id(rows: list[dict], label: str) -> dict[str, dict]:
     return by_id
 
 
-def _spans(owner_id: str, spans: list[dict], talks: dict[str, dict]) -> Iterator[dict]:
+def _spans(
+    owner_id: str, spans: list[dict], sources: dict[str, dict], *, corpus: bool = False,
+) -> Iterator[dict]:
+    source_field = "chunk_id" if corpus else "talk_id"
+    source_label = "corpus chunk" if corpus else "talk"
     for span in spans:
-        talk_id, start, end = span["talk_id"], span["start"], span["end"]
-        if talk_id not in talks:
-            raise ValueError(f"Source span references unknown talk {talk_id!r}")
+        source_id, start, end = span[source_field], span["start"], span["end"]
+        if source_id not in sources:
+            raise ValueError(f"Source span references unknown {source_label} {source_id!r}")
         text = span["text"]
         if (
             type(start) is not int or type(end) is not int or not 0 <= start < end
             or not isinstance(text, str) or end - start != len(text)
         ):
-            raise ValueError(f"Source span for talk {talk_id!r} has invalid offsets")
+            raise ValueError(f"Source span for {source_label} {source_id!r} has invalid offsets")
+        if corpus and sources[source_id]["text"][start:end] != text:
+            raise ValueError(f"Source span does not match text in corpus chunk {source_id!r}")
         yield {
-            "id": _stable_id(owner_id, talk_id, start, end),
+            "id": _stable_id(owner_id, source_id, start, end),
             "owner_id": owner_id,
-            "talk_id": talk_id,
+            source_field: source_id,
             "chunk_id": span["chunk_id"],
             "start": start,
             "end": end,
@@ -117,6 +162,28 @@ def write_batches(file: TextIO, query: str, rows: Iterable[dict], batch_size: in
         file.write(query + ";\n\n")
         count += len(batch)
     return count
+
+
+def write_corpus_nodes(
+    file: TextIO, documents: Iterable[dict], chunks: Iterable[dict], *, batch_size: int = 100,
+) -> dict[str, int]:
+    """Write the shared corpus document and passage schema and upserts."""
+    document_fields = ("id", "title", "collection", "kind", "url", "source_url", "language",
+                       "volume", "edition", "compiler")
+    chunk_fields = (
+        "id", "document_id", "collection", "kind", "reference", "url", "text",
+        "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
+        "speaker", "page_start", "page_end",
+    )
+    file.write(_CORPUS_SCHEMA)
+    return {
+        "corpus documents": write_batches(file, _CORPUS_DOCUMENTS, (
+            {key: row[key] for key in document_fields if key in row} for row in documents
+        ), batch_size),
+        "corpus chunks": write_batches(file, _CORPUS_CHUNKS, (
+            {key: row[key] for key in chunk_fields if key in row} for row in chunks
+        ), batch_size),
+    }
 
 
 def load_talk_authors(paths: Iterable[Path]) -> dict[str, str]:
@@ -161,7 +228,15 @@ def export_neo4j(
         graph = json.load(file)
 
     entities = _rows_by_id(graph["nodes"], "entity")
-    talks = _rows_by_id(graph["talks"], "talk")
+    corpus = "documents" in graph
+    talks = {} if corpus else _rows_by_id(graph["talks"], "talk")
+    if corpus:
+        documents = _rows_by_id(graph["documents"], "corpus document")
+        chunks = _rows_by_id(graph["chunks"], "corpus chunk")
+        for chunk in chunks.values():
+            if chunk["document_id"] not in documents:
+                raise ValueError(f"Corpus chunk {chunk['id']!r} references an unknown document")
+    sources = chunks if corpus else talks
     authors_by_url = authors_by_url or {}
     talk_rows = []
     for talk in talks.values():
@@ -195,21 +270,27 @@ def export_neo4j(
                     {"id": entity_id, "name": node["name"], "type": node["type"]}
                     for entity_id, node in entities.items()
                 ), batch_size),
-                "talks": write_batches(file, _TALKS, talk_rows, batch_size),
+            }
+            if corpus:
+                counts.update(write_corpus_nodes(file, documents.values(), chunks.values(), batch_size=batch_size))
+                file.write(_CORPUS_EVIDENCE_SCHEMA)
+            else:
+                counts["talks"] = write_batches(file, _TALKS, talk_rows, batch_size)
+            counts.update({
                 "relationships": write_batches(file, _RELATIONSHIPS, (
                     {"id": edge_id, "source": edge["source"], "target": edge["target"], "predicate": edge["predicate"]}
                     for edge_id, edge in relationships.items()
                 ), batch_size),
-                "mentions": write_batches(file, _MENTIONS, (
+                "mentions": write_batches(file, _CORPUS_MENTIONS if corpus else _MENTIONS, (
                     row for entity_id, node in entities.items()
-                    for row in _spans(entity_id, node["mentions"], talks)
+                    for row in _spans(entity_id, node["mentions"], sources, corpus=corpus)
                 ), batch_size),
-                "evidence spans": write_batches(file, _EVIDENCE, (
+                "evidence spans": write_batches(file, _CORPUS_EVIDENCE if corpus else _EVIDENCE, (
                     {**row, "subject_id": edge["source"], "object_id": edge["target"]}
                     for edge_id, edge in relationships.items()
-                    for row in _spans(edge_id, edge["evidence"], talks)
+                    for row in _spans(edge_id, edge["evidence"], sources, corpus=corpus)
                 ), batch_size),
-            }
+            })
             if reconcile_existing:
                 write_batches(file, _RECONCILE_EXISTING, review["redirects"], batch_size)
         temporary_path.replace(output_path)

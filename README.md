@@ -1,6 +1,7 @@
-# LDS Conference Scraper
+# LDS Study Graph
 
-Scrapes General Conference talks from [The Church of Jesus Christ of Latter-day Saints](https://www.churchofjesuschrist.org/study/general-conference).
+Prepares General Conference talks, scriptures, and historical works for
+passage retrieval and knowledge graph research.
 
 ## Setup
 
@@ -8,6 +9,18 @@ Scrapes General Conference talks from [The Church of Jesus Christ of Latter-day 
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
+
+## Local research workspace
+
+```bash
+.venv/bin/python -m uvicorn scraper.study_ui.app:app --host 127.0.0.1 --port 8080
+```
+
+Open [the study workspace](http://127.0.0.1:8080). The sample session exercises
+Ask, source filtering, citations, graph traversal, and the graph inspector
+without running models or connecting to a database. The removal dialog
+previews changes to the sample graph. Search and preview use FastAPI endpoints
+so live retrieval and graph transactions can be wired into the same UI.
 
 ## Usage
 
@@ -212,16 +225,20 @@ many were in the selected conference or corpus.
 
 ### Backfill from the newest conference
 
-Run from the repository root with the same Ollama model and output directory
-as the earlier extraction. Use the Ollama host's reachable address in the
-command. The lock below is shared with the earlier 2026 run.
+Run this from the repository root on Ceres to resume the current backfill.
+It uses Gemma 4 26B on Jupiter, Saturn, and Venus and reuses the chunks previously
+extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 
 ```bash
 mkdir -p data/knowledge-graph
 setsid -f flock --verbose -n -F data/knowledge-graph/2026-run.lock \
   bash -c 'printf "%s\n" "$$" > data/knowledge-graph/backfill.pid
     exec .venv/bin/python -u -m scraper.knowledge_graph data/all-talks.json \
-      --newest-first --ollama-url http://jupiter:11434 --model gemma4:31b \
+      --newest-first --model gemma4:26b \
+      --ollama-url http://192.168.68.70:11434 \
+      --ollama-url http://192.168.68.68:11434 \
+      --ollama-url http://192.168.68.57:11434 \
+      --reuse-checkpoint gemma4:31b 17ba34c06c801ba22f6047bab21ced9429c6d43e0e42ecf339b0f3e5a61e8d97 \
       --output-dir data/knowledge-graph' \
   >> data/knowledge-graph/backfill.log 2>&1 </dev/null
 ```
@@ -233,8 +250,12 @@ to `extractions.sqlite3`, including chunks from a conference in progress.
 The extractor adjusts sampling when Ollama reports a repeated-token error.
 After retries, it logs and defers isolated extraction failures, records them
 in `failed_chunks` in the next graph export, and tries them again on restart.
-Server connectivity errors or three consecutive failed chunks stop the run
-with the checkpoint intact.
+Repeat `--ollama-url` to add servers. Each server takes one chunk at a time
+from the same queue, so the faster server completes more chunks. The servers
+must report the same model digest at startup. If a server becomes unavailable
+during extraction, the remaining servers take its work for the rest of the
+run. The extractor stops with the checkpoint intact if all servers become
+unavailable or three consecutive chunks fail.
 To see progress, run `tail -f data/knowledge-graph/backfill.log`. To stop
 the job, verify the PID in `data/knowledge-graph/backfill.pid` belongs to
 the running extractor, then send it `kill`. Rerun the same command to
@@ -247,6 +268,61 @@ When switching models mid-backfill, use `--model` for the new model and add
 from the backfill graph. The run uses that model's saved results for chunks
 missing from the new model's cache. The export records the reused chunk IDs
 in `reused_checkpoint`. Include both options on later restarts.
+
+### Extract entities and relationships from the standard works and *Jesus the Christ*
+
+Run from the repository root. This uses the prepared passages in `corpus.json`
+and the same passage IDs used in Qdrant. The corpus has a separate checkpoint
+and publishes its graph after each collection under `data/knowledge-graph/corpus`
+by default.
+
+```bash
+mkdir -p data/knowledge-graph/corpus
+setsid -f flock -n -F data/knowledge-graph/corpus/run.lock \
+  .venv/bin/python -u -m scraper.knowledge_graph \
+    --corpus data/retrieval/corpus.json --model gemma4:26b \
+    --ollama-url http://192.168.68.70:11434 \
+    --ollama-url http://192.168.68.68:11434 \
+    --ollama-url http://192.168.68.57:11434 \
+  >> data/knowledge-graph/corpus/run.log 2>&1 </dev/null
+```
+
+Rerun the command to reuse completed extractions. Add `--limit-chunks` and
+point `--output-dir` at a separate directory for a pilot. Follow the full run
+with `tail -f data/knowledge-graph/corpus/run.log`.
+
+Export and import the processed corpus passages with their entities and
+relationships. The import uses the same entity IDs as the conference graph.
+`CorpusEvidence` nodes link to their source with `FROM_CORPUS_CHUNK`, with
+zero-based offsets into that chunk's text.
+
+```bash
+.venv/bin/python -m scraper.export_neo4j data/knowledge-graph/corpus/knowledge-graph-corpus.json &&
+docker compose exec -T neo4j sh -c \
+  'NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")" cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j' \
+  < data/knowledge-graph/corpus/neo4j-import.cypher
+```
+
+#### Historical works in the corpus
+
+- *Journal of Discourses* uses all 26 volumes of Ben Crowder’s Wikisource-based
+  EPUBs, staged as `data/retrieval/sources/journal-of-discourses/volume-NN.epub`.
+  The corresponding `volume-NN-index.html` files are the Wikisource volume
+  indexes. The builder retains the discourse title and speaker, and uses the
+  original page range and direct link when it can identify the entry in the index.
+  [EPUB editions and credits](https://bencrowder.net/journal-of-discourses/) ·
+  [Wikisource volume indexes](https://en.wikisource.org/wiki/Journal_of_Discourses)
+- *Teachings of the Prophet Joseph Smith* uses the 1940 second edition of
+  Joseph Fielding Smith’s compilation. The Internet Archive OCR and pagination
+  are staged as `ocr.xml` and `scandata.xml` under
+  `data/retrieval/sources/teachings-of-the-prophet-joseph-smith`. Passages link
+  to the printed page in the scan.
+  [Internet Archive edition](https://archive.org/details/teachingsofproph00smit)
+
+Run `.venv/bin/python -m scraper.build_corpus` to rebuild from the staged
+sources. The builder appends these collections with their own stable IDs.
+Rerun the extraction and Qdrant indexing commands to pick up the additions
+and reuse saved work. An active extraction reads the corpus at startup.
 
 ### Import into Neo4j
 
@@ -364,22 +440,36 @@ the service. [Docker Desktop GPU setup](https://docs.docker.com/desktop/features
 ```powershell
 New-NetFirewallRule -Name 'FastEmbed-from-Ceres' -DisplayName 'FastEmbed from Ceres' `
   -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8001 `
-  -LocalAddress 192.168.68.71 -RemoteAddress 192.168.68.69
+  -LocalAddress 192.168.68.68 -RemoteAddress 192.168.68.69
 docker compose -f .\compose.fastembed-saturn.yaml up -d --build --wait --wait-timeout 600
 ```
+
+If Saturn's LAN address changes, set `$env:SATURN_LAN_IP` to the new address
+before running Compose. For an existing deployment, update the firewall rule
+in Administrator PowerShell and recreate the container using the existing image.
+The named volume retains the downloaded model.
+
+```powershell
+Set-NetFirewallRule -Name 'FastEmbed-from-Ceres' -LocalAddress 192.168.68.68
+docker compose -f .\compose.fastembed-saturn.yaml up -d --force-recreate --wait --wait-timeout 600
+docker compose -f .\compose.fastembed-saturn.yaml ps
+```
+
+Use the same LAN address for the firewall rule and the requests from Ceres.
+`docker compose ps` should show `192.168.68.68:8001->8000/tcp` with the default address.
 
 From Ceres, confirm the health response shows `CUDAExecutionProvider` in
 `sparse_provider` and test an embedding request.
 
 ```bash
-curl -fsS --connect-timeout 5 http://192.168.68.71:8001/health
-curl -fsS --connect-timeout 5 http://192.168.68.71:8001/v1/sparse-embeddings \
+curl -fsS --connect-timeout 5 http://192.168.68.68:8001/health
+curl -fsS --connect-timeout 5 http://192.168.68.68:8001/v1/sparse-embeddings \
   -H 'Content-Type: application/json' \
   -d '{"input":["general conference and scripture study"],"input_type":"passage"}'
 ```
 
 After the test passes, stop the existing indexer on Ceres and rerun it with
-`--fastembed-url http://192.168.68.71:8001`. The indexer reuses the existing
+`--fastembed-url http://192.168.68.68:8001`. The indexer reuses the existing
 Qdrant collection and its completed points.
 
 ### Index text and embeddings in Qdrant

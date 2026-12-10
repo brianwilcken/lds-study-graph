@@ -1,10 +1,12 @@
 import json
 import sqlite3
+from threading import Event
 
 import pytest
 import requests
 
 from scraper import knowledge_graph
+from scraper.export_neo4j import export_neo4j
 
 
 def test_chunks_remove_shared_navigation_and_keep_original_offsets(tmp_path):
@@ -265,3 +267,140 @@ def test_backfill_continues_with_new_model_and_tracks_reused_chunks(tmp_path, mo
     knowledge_graph.build_knowledge_graph([input_path], output, **kwargs)
     assert called == []
     assert graph_path.read_bytes() == saved_graph
+
+
+def test_available_ollama_server_takes_the_next_chunk(tmp_path, monkeypatch):
+    input_path = tmp_path / "talks.json"
+    input_path.write_text(json.dumps([
+        {"conference": date, "title": title, "body": "Paul wrote Romans."}
+        for date, title in (("2026/10", "First"), ("2026/10", "Second"), ("2026/04", "Third"))
+    ]), encoding="utf-8")
+    slow, fast = "http://slow:11434", "http://fast:11434"
+    fast_started_third = Event()
+    calls = []
+
+    def extract(session, url, model, chunk, timeout):
+        title = chunk.talk["title"]
+        calls.append((title, url))
+        if title == "First":
+            assert fast_started_third.wait(5)
+        if title == "Third":
+            fast_started_third.set()
+        return knowledge_graph._clean_extraction({"entities": [], "relations": []}, chunk.text)
+
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", lambda *args: "test-digest")
+    monkeypatch.setattr(knowledge_graph, "_extract", extract)
+    output = tmp_path / "graph"
+    kwargs = {"ollama_url": [slow, fast], "newest_first": True}
+    graph = knowledge_graph.build_knowledge_graph([input_path], output, **kwargs)
+    assert sorted(calls) == [("First", slow), ("Second", fast), ("Third", fast)]
+    assert [talk["title"] for talk in json.loads(graph.read_bytes())["talks"]] == ["First", "Second", "Third"]
+    saved = graph.read_bytes()
+    calls.clear()
+    knowledge_graph.build_knowledge_graph([input_path], output, **kwargs)
+    assert calls == []
+    assert graph.read_bytes() == saved
+
+
+def test_ollama_server_failure_requeues_the_chunk(tmp_path, monkeypatch):
+    input_path = tmp_path / "talks.json"
+    input_path.write_text(json.dumps([
+        {"title": title, "body": "Paul wrote Romans."}
+        for title in ("First", "Second", "Third")
+    ]), encoding="utf-8")
+    unavailable, available = "http://unavailable:11434", "http://available:11434"
+    calls = []
+
+    def extract(session, url, model, chunk, timeout):
+        calls.append((chunk.talk["title"], url))
+        if url == unavailable:
+            raise RuntimeError("Connection lost")
+        return knowledge_graph._clean_extraction({"entities": [], "relations": []}, chunk.text)
+
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", lambda *args: "test-digest")
+    monkeypatch.setattr(knowledge_graph, "_extract", extract)
+    graph = knowledge_graph.build_knowledge_graph(
+        [input_path], tmp_path / "graph", ollama_url=[unavailable, available],
+    )
+    assert sorted(calls) == [
+        ("First", available), ("First", unavailable), ("Second", available), ("Third", available),
+    ]
+    assert json.loads(graph.read_bytes())["chunks_processed"] == 3
+
+
+def test_corpus_extracts_and_exports_passage_evidence_with_stable_ids(tmp_path, monkeypatch):
+    corpus_path = tmp_path / "corpus.json"
+    documents = [
+        {"id": "nt", "title": "New Testament", "kind": "scripture", "collection": "new-testament"},
+        {"id": "jtc", "title": "Jesus the Christ", "kind": "book", "collection": "jesus-the-christ"},
+    ]
+    passages = [
+        {"id": "verse-chunk", "document_id": "nt", "reference": "Romans 1:1", "chapter": 1,
+         "kind": "scripture", "collection": "new-testament", "text": "Paul wrote Romans."},
+        {"id": "book-chunk", "document_id": "jtc", "reference": "Jesus the Christ, chapter 1", "chapter": 1,
+         "kind": "book", "collection": "jesus-the-christ", "text": "Paul wrote Romans."},
+    ]
+    corpus_path.write_text(json.dumps({"documents": documents, "chunks": passages}), encoding="utf-8")
+    payload = {
+        "entities": [
+            {"id": "p", "name": "Paul", "type": "person", "mention": "Paul"},
+            {"id": "r", "name": "Romans", "type": "scripture", "mention": "Romans"},
+        ],
+        "relations": [
+            {"subject": "p", "object": "r", "predicate": "authored", "evidence": "Paul wrote Romans."},
+        ],
+    }
+    calls = []
+
+    def post(session, url, **kwargs):
+        messages = kwargs["json"]["messages"]
+        assert "scripture or book passage" in messages[0]["content"]
+        context = json.loads(messages[1]["content"])
+        calls.append((context["title"], context["kind"], context["reference"]))
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({
+            "message": {"content": json.dumps(payload)}, "done_reason": "stop",
+        }).encode("utf-8")
+        return response
+
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", lambda *args: "test-digest")
+    monkeypatch.setattr(requests.Session, "post", post)
+    graph_path = knowledge_graph.build_knowledge_graph([], tmp_path / "kg", corpus=corpus_path)
+    assert calls == [
+        ("New Testament", "scripture", "Romans 1:1"),
+        ("Jesus the Christ", "book", "Jesus the Christ, chapter 1"),
+    ]
+    graph_bytes = graph_path.read_bytes()
+    graph = json.loads(graph_bytes)
+    assert graph["chunks"] == passages
+    assert graph["documents"] == documents
+    assert graph["chunks_processed"] == graph["chunks_total"] == 2
+    edge, = graph["edges"]
+    assert edge["evidence"] == [
+        {"chunk_id": passage["id"], "start": 0, "end": 18, "text": "Paul wrote Romans."}
+        for passage in passages
+    ]
+
+    calls.clear()
+    knowledge_graph.build_knowledge_graph([], tmp_path / "kg", corpus=corpus_path)
+    assert calls == []
+    assert graph_path.read_bytes() == graph_bytes
+
+    output_path = tmp_path / "import.cypher"
+    counts = export_neo4j(graph_path, output_path)
+    assert counts == {
+        "entities": 2, "corpus documents": 2, "corpus chunks": 2,
+        "relationships": 1, "mentions": 4, "evidence spans": 2,
+    }
+    script = output_path.read_text(encoding="utf-8")
+    assert "MERGE (evidence)-[:FROM_CORPUS_CHUNK]->(chunk)" in script
+    assert "MERGE (evidence)-[:EVIDENCE_SUBJECT]->(subject)" in script
+    assert "MERGE (evidence)-[:EVIDENCE_OBJECT]->(object)" in script
+    assert 'chunk_id: "verse-chunk", start: 0, end: 18' in script
+    assert 'chunk_id: "book-chunk", start: 0, end: 18' in script
+
+    passages[1]["text"] = "In the text, Paul wrote Romans."
+    corpus_path.write_text(json.dumps({"documents": documents, "chunks": passages}), encoding="utf-8")
+    knowledge_graph.build_knowledge_graph([], tmp_path / "kg", corpus=corpus_path)
+    assert calls == [("Jesus the Christ", "book", "Jesus the Christ, chapter 1")]

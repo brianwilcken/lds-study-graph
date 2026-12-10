@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16372d">
+  <title>LDS Study Graph</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script defer src="/assets/vendor/cytoscape.min.js"></script>
+  <script defer src="/assets/workspace.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a href="#ask" class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>LDS Study Graph</span>
+      </a>
+      <nav class="navigation" aria-label="Workspace">
+        <a href="#ask" class="nav-link" data-view="ask" aria-current="page">
+          <span class="nav-icon icon-message" aria-hidden="true"></span>Ask
+        </a>
+        <a href="#graph" class="nav-link" data-view="graph">
+          <span class="nav-icon icon-network" aria-hidden="true"></span>Graph editor
+        </a>
+      </nav>
+      <fieldset id="source-section" class="sources">
+        <legend>Search sources</legend>
+        <div id="source-filters"></div>
+      </fieldset>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="current-view">Ask</strong></span>
+        <span class="sample-status"><span aria-hidden="true"></span>Sample data</span>
+      </header>
+      <main class="content">
+        <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
+
+        <section id="ask-view" aria-labelledby="ask-heading">
+          <header class="page-heading">
+            <h1 id="ask-heading">Ask the sources</h1>
+            <p>Explore how scriptures and conference talks connect.</p>
+          </header>
+
+          <form id="ask-form" class="composer">
+            <label for="question" class="sr-only">Your question</label>
+            <textarea id="question" name="question" rows="2" maxlength="1200" required
+              placeholder="Ask about a passage, a teaching, or a connection"></textarea>
+            <div class="composer-options">
+              <label class="toggle-label">
+                <input id="expand-graph" type="checkbox" role="switch" checked>
+                <span class="toggle-track" aria-hidden="true"></span>Follow graph connections
+              </label>
+              <button id="ask-button" class="button primary" type="submit"><span id="ask-label">Ask</span><span aria-hidden="true">↗</span></button>
+            </div>
+          </form>
+          <p id="search-status" class="sr-only" role="status"></p>
+          <p id="search-error" class="notice notice-error" role="alert" hidden></p>
+
+          <div class="result-grid">
+            <div class="reading-column">
+              <article class="card explanation-card" aria-labelledby="explanation-heading">
+                <div class="card-heading">
+                  <h2 id="explanation-heading"><span class="section-icon" aria-hidden="true">✧</span>Explanation</h2>
+                  <span id="result-count" class="count"></span>
+                </div>
+                <div id="explanation" class="explanation-text">
+                  <p>Loading the sample session…</p>
+                </div>
+              </article>
+              <section class="evidence-section" aria-labelledby="passages-heading">
+                <div class="section-heading">
+                  <h2 id="passages-heading">Supporting passages</h2>
+                </div>
+                <div id="passages" class="passages"></div>
+              </section>
+            </div>
+            <section class="card graph-card" aria-labelledby="connections-heading">
+              <div class="card-heading">
+                <div>
+                  <h2 id="connections-heading">Connections</h2>
+                  <p class="count" id="graph-count"></p>
+                </div>
+                <a class="button quiet compact" href="#graph" aria-label="Open graph editor">Inspect <span aria-hidden="true">↗</span></a>
+              </div>
+              <div class="graph-body">
+                <div id="ask-graph" class="graph-canvas" aria-label="Graph of related sources and topics"></div>
+                <button class="button graph-fit" data-fit="ask" type="button" aria-label="Fit graph to view" title="Fit graph to view">⤢</button>
+                <p class="graph-empty" id="ask-graph-empty" hidden>Search for a passage to see its connections.</p>
+              </div>
+              <div class="legend" aria-label="Node types">
+                <span><i class="scripture-swatch"></i>Scripture</span>
+                <span><i class="talk-swatch"></i>Talk</span>
+                <span><i class="topic-swatch"></i>Topic</span>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="graph-view" aria-labelledby="graph-heading" hidden>
+          <header class="page-heading">
+            <h1 id="graph-heading">Graph editor</h1>
+            <p>Inspect nodes, relationships, and the passages behind them.</p>
+          </header>
+          <div class="editor-grid">
+            <section class="card graph-card editor-canvas" aria-labelledby="editor-graph-heading">
+              <div class="card-heading">
+                <div>
+                  <h2 id="editor-graph-heading">Sample graph</h2>
+                  <p class="count" id="editor-graph-count"></p>
+                </div>
+                <button class="button quiet compact" data-fit="editor" type="button">Fit view</button>
+              </div>
+              <div class="graph-body">
+                <div id="editor-graph" class="graph-canvas" aria-label="Select a node or relationship in the sample graph"></div>
+              </div>
+              <div class="legend" aria-label="Node types">
+                <span><i class="scripture-swatch"></i>Scripture</span>
+                <span><i class="talk-swatch"></i>Talk</span>
+                <span><i class="topic-swatch"></i>Topic</span>
+              </div>
+            </section>
+            <section class="card inspector" aria-labelledby="inspector-heading">
+              <div class="card-heading"><h2 id="inspector-heading">Inspector</h2></div>
+              <label for="graph-selection" class="field-label">Node or relationship</label>
+              <select id="graph-selection"></select>
+              <div id="inspector-detail" class="inspector-detail"></div>
+              <button id="preview-button" class="button outline-danger" type="button">Preview removal</button>
+              <p id="preview-error" class="notice notice-error" role="alert" hidden></p>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="preview-dialog" aria-labelledby="preview-title">
+    <div class="dialog-heading">
+      <h2 id="preview-title">Removal preview</h2>
+      <form method="dialog"><button class="button icon-button" aria-label="Close preview">×</button></form>
+    </div>
+    <p class="dialog-note">Preview for the sample graph. Source passages are preserved.</p>
+    <div id="preview-details"></div>
+    <form method="dialog" class="dialog-actions"><button class="button quiet">Close</button></form>
+  </dialog>
+</body>
+</html>

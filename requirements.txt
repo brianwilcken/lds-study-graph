@@ -5,3 +5,5 @@ gensim>=4.3
 pyLDAvis>=3.4
 matplotlib>=3.6
 seaborn>=0.13.2
+fastapi>=0.115,<1
+uvicorn>=0.30,<1

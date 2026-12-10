@@ -7,11 +7,14 @@ import json
 import re
 import textwrap
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urljoin, urlsplit
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from bs4 import BeautifulSoup
 
-from scraper.export_neo4j import write_batches
+from scraper.export_neo4j import write_corpus_nodes
 
 
 _VOLUMES = (
@@ -23,23 +26,11 @@ _SCRIPTURE_REVISION = "3bda76e40add4582165340ea6b1198dc6ad26ae1"
 _SCRIPTURE_SOURCE = f"https://github.com/bcbooks/scriptures-json/blob/{_SCRIPTURE_REVISION}"
 _TALMAGE_SOURCE = "https://www.gutenberg.org/ebooks/22542"
 _TALMAGE_TEXT = "https://mirror.csclub.uwaterloo.ca/gutenberg/2/2/5/4/22542/22542-h/22542-h.htm"
+_DISCOURSES_WIKI = "https://en.wikisource.org/wiki/Journal_of_Discourses"
+_DISCOURSES_EPUB = "https://cdn.bencrowder.net/downloads/JournalOfDiscoursesVol{volume}.epub"
+_TEACHINGS_SCAN = "https://archive.org/details/teachingsofproph00smit"
+_TEACHINGS_OCR = "https://archive.org/download/teachingsofproph00smit/teachingsofproph00smit_djvu.xml"
 _CHUNK_CHARS = 1400
-_CORPUS_SCHEMA = """\
-CREATE CONSTRAINT corpus_document_id IF NOT EXISTS
-FOR (document:CorpusDocument) REQUIRE document.id IS UNIQUE;
-
-CREATE CONSTRAINT corpus_chunk_id IF NOT EXISTS
-FOR (chunk:CorpusChunk) REQUIRE chunk.id IS UNIQUE;
-
-"""
-_DOCUMENTS = """\
-MERGE (document:CorpusDocument {id: row.id})
-SET document += row"""
-_CHUNKS = """\
-MATCH (document:CorpusDocument {id: row.document_id})
-MERGE (chunk:CorpusChunk {id: row.id})
-SET chunk += row
-MERGE (document)-[:HAS_CHUNK]->(chunk)"""
 
 
 def _id(value: str) -> str:
@@ -199,8 +190,121 @@ def _talmage_corpus(path: Path):
     return document, chunks
 
 
+def _heading_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", title.casefold()).strip().removesuffix(" etc")
+
+
+def _discourse_index(path: Path, volume_url: str) -> list[tuple[str, str, dict]]:
+    soup = BeautifulSoup(path.read_bytes(), "html.parser")
+    volume_path = urlsplit(volume_url).path + "/"
+    entries = []
+    for item in soup.select(".mw-parser-output li"):
+        link = item.find("a", href=True)
+        if not link:
+            continue
+        url = urljoin(volume_url, link["href"])
+        address = urlsplit(url)
+        if address.hostname != "en.wikisource.org" or not unquote(address.path).startswith(volume_path):
+            continue
+        label = item.get_text(" ", strip=True)
+        metadata = {"url": url}
+        if pages := re.search(r"\((\d+)(?:\s*[-–]\s*(\d+))?\)\s*$", label):
+            metadata.update(page_start=int(pages[1]), page_end=int(pages[2] or pages[1]))
+        entries.append((_heading_key(link.get_text(" ", strip=True)), _heading_key(label), metadata))
+    if not entries:
+        raise ValueError(f"No discourse links found in {path}")
+    return entries
+
+
+def _discourse_metadata(index: list[tuple[str, str, dict]], title: str, speaker: str) -> dict:
+    key = _heading_key(title)
+    matches = [entry for entry in index if entry[0] == key]
+    if not matches:
+        matches = [entry for entry in index if entry[0].startswith(key + " ") or key.startswith(entry[0] + " ")]
+    if speaker:
+        matches = [entry for entry in matches if _heading_key(speaker) in entry[1]]
+    return matches[0][2] if len(matches) == 1 else {}
+
+
+def _discourse_volumes(directory: Path):
+    for volume in range(1, 27):
+        volume_url = f"{_DISCOURSES_WIKI}/Volume_{volume}"
+        title = f"Journal of Discourses, Volume {volume}"
+        document = _document(title, "journal-of-discourses", "book", volume_url,
+                             _DISCOURSES_EPUB.format(volume=volume))
+        document["volume"] = volume
+        index = _discourse_index(directory / f"volume-{volume:02}-index.html", volume_url)
+        chunks = []
+        with ZipFile(directory / f"volume-{volume:02}.epub") as archive:
+            container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
+            package_path = PurePosixPath(container.find(".//{*}rootfile").attrib["full-path"])
+            package = ElementTree.fromstring(archive.read(package_path.as_posix()))
+            files = {item.attrib["id"]: item.attrib["href"]
+                     for item in package.findall(".//{*}manifest/{*}item")}
+            reading_order = [files[item.attrib["idref"]] for item in package.findall(".//{*}spine/{*}itemref")]
+            entries = [PurePosixPath(unquote(href)) for href in reading_order
+                       if PurePosixPath(href).name not in {"title.html", "copyright.html", "toc.html"}]
+            for number, href in enumerate(entries, 1):
+                soup = BeautifulSoup(archive.read((package_path.parent / href).as_posix()), "html.parser")
+                heading = soup.h1.get_text(" ", strip=True)
+                speaker = soup.h2.get_text(" ", strip=True) if soup.h2 else ""
+                text = "\n\n".join(block.get_text(" ", strip=True) for block in soup.select("div.intro, p"))
+                if not text.strip():
+                    raise ValueError(f"Empty discourse in volume {volume}: {href}")
+                citation = _discourse_metadata(index, heading, speaker)
+                url = citation.get("url", volume_url)
+                reference = f"{title}, {number}. {heading}"
+                for chunk in _prose_passages(document, reference, url, text):
+                    chunk.update(citation, volume=volume, discourse=number, speaker=speaker)
+                    chunks.append(chunk)
+        if not chunks:
+            raise ValueError(f"Journal of Discourses volume {volume} has no text")
+        yield document, chunks
+
+
+def _teachings_corpus(directory: Path):
+    document = _document("Teachings of the Prophet Joseph Smith", "teachings-of-the-prophet-joseph-smith",
+                         "book", _TEACHINGS_SCAN, _TEACHINGS_OCR)
+    document.update(edition="1940 second edition", compiler="Joseph Fielding Smith")
+    scan = ElementTree.parse(directory / "scandata.xml")
+    labels = {int(page.attrib["leafNum"]): page.findtext("pageNumber") for page in scan.findall(".//page")}
+    pages = {}
+    for page in ElementTree.parse(directory / "ocr.xml").findall(".//OBJECT"):
+        leaf = int(page.attrib["usemap"].rsplit("_", 1)[1].removesuffix(".djvu"))
+        label = labels.get(leaf)
+        if leaf == 7 and label is None:
+            label = "3"  # The scan does not label the first page of the introduction.
+        if not label or not label.isdecimal() or not (3 <= int(label) <= 395):
+            continue
+        number = int(label)
+        if number in pages:
+            raise ValueError(f"Duplicate Teachings page {number}")
+        lines = [" ".join(word.text or "" for word in line.findall("WORD")) for line in page.findall(".//LINE")]
+        if lines and re.fullmatch(r"(?:\d+\s+)?TEACHINGS OF THE PROPHET JOSEPH SMITH(?:\s+\S+)?", lines[0]):
+            lines.pop(0)
+        pages[number] = "\n".join(lines)
+    expected = set(range(3, 396))
+    if set(pages) != expected:
+        raise ValueError(f"Teachings scan is missing pages {sorted(expected - pages.keys())}")
+
+    chunks = []
+    for number, text in sorted(pages.items()):
+        if number == 6:  # The digitization notice occupies a blank in the printed edition.
+            continue
+        reference = f"Teachings of the Prophet Joseph Smith, p. {number}"
+        url = _TEACHINGS_SCAN + ("/page/n6/mode/1up" if number == 3 else f"/page/{number}/mode/1up")
+        for chunk in _prose_passages(document, reference, url, text):
+            chunk.update(page_start=number, page_end=number)
+            chunks.append(chunk)
+    return document, chunks
+
+
 def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
     groups = [*_scripture_corpus(sources), _talmage_corpus(sources / "jesus-the-christ.html")]
+    if (discourses := sources / "journal-of-discourses").is_dir():
+        groups.extend(_discourse_volumes(discourses))
+    if (teachings := sources / "teachings-of-the-prophet-joseph-smith").is_dir():
+        groups.append(_teachings_corpus(teachings))
     documents = [document for document, _ in groups]
     chunks = [chunk for _, passages in groups for chunk in passages]
     if len({row["id"] for row in documents}) != len(documents) or len({row["id"] for row in chunks}) != len(chunks):
@@ -212,9 +316,7 @@ def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
         json.dump({"documents": documents, "chunks": chunks}, file, ensure_ascii=False)
         file.write("\n")
     with cypher_path.with_suffix(".cypher.tmp").open("w", encoding="utf-8") as file:
-        file.write(_CORPUS_SCHEMA)
-        write_batches(file, _DOCUMENTS, documents, batch_size=200)
-        write_batches(file, _CHUNKS, chunks, batch_size=100)
+        write_corpus_nodes(file, documents, chunks)
     json_path.with_suffix(".json.tmp").replace(json_path)
     cypher_path.with_suffix(".cypher.tmp").replace(cypher_path)
     return len(documents), len(chunks)

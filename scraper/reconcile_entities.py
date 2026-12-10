@@ -63,7 +63,8 @@ def _canonical_type(name: str, entity_type: str) -> str:
 
 def _merge_spans(target: dict, spans: list[dict]) -> None:
     for span in spans:
-        position = (span["talk_id"], span["start"], span["end"])
+        source_id = span["talk_id"] if "talk_id" in span else span["chunk_id"]
+        position = (source_id, span["start"], span["end"])
         existing = target.setdefault(position, span)
         if existing["text"] != span["text"]:
             raise ValueError(f"Conflicting source text at {position}")

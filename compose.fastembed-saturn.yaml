@@ -42,7 +42,7 @@ services:
         PY
     restart: unless-stopped
     ports:
-      - "192.168.68.71:8001:8000"
+      - "${SATURN_LAN_IP:-192.168.68.68}:8001:8000"
     environment:
       FASTEMBED_MODEL: ""
       FASTEMBED_SPARSE_MODEL: prithivida/Splade_PP_en_v1
