@@ -516,6 +516,77 @@ After the test passes, stop the existing indexer on Ceres and rerun it with
 `--fastembed-url http://192.168.68.68:8001`. The indexer reuses the existing
 Qdrant collection and its completed points.
 
+#### Start Saturn's services before Windows sign-in
+
+Copy `scripts/register-saturn-startup.ps1` to a local Windows folder on Saturn.
+Run it in Administrator PowerShell under the Windows account that installed
+Ollama and registered the `Ubuntu` WSL distro. Enter that account's password
+in the credential prompt.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\register-saturn-startup.ps1
+```
+
+The `Saturn Ollama` task runs `ollama serve` at system startup using that
+account's model directory and environment. Use `-OllamaPath` if the executable
+is outside the standard user installation directory. Disable Ollama's sign-in
+startup entry in Windows **Settings → Apps → Startup** so the boot task owns
+the server. [Ollama environment settings](https://docs.ollama.com/faq#setting-environment-variables-on-windows)
+
+Docker Desktop starts at sign-in. To run FastEmbed at boot, move the Compose
+project to Docker Engine inside Saturn's `Ubuntu` WSL 2 distro. In Saturn
+PowerShell, save the existing FastEmbed image while Docker Desktop is running.
+[Docker Desktop startup settings](https://docs.docker.com/desktop/settings-and-maintenance/settings/)
+
+```powershell
+docker image save --output "$env:USERPROFILE\saturn-fastembed.tar" saturn-fastembed-fastembed
+```
+
+In Docker Desktop, disable WSL integration for the Ubuntu distro, disable
+the start-at-sign-in setting, and quit Docker Desktop. In Ubuntu, add
+`systemd=true` under `[boot]` in `/etc/wsl.conf`. On Saturn, add
+`networkingMode=mirrored` under `[wsl2]` in
+`%USERPROFILE%\.wslconfig` so Ubuntu can publish on Saturn's LAN address.
+Merge the entries into any existing sections. Run `wsl.exe --shutdown` from
+PowerShell, then reopen Ubuntu. [WSL systemd](https://learn.microsoft.com/windows/wsl/systemd) · [WSL mirrored networking](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking)
+
+Inside Ubuntu, install Docker Engine with its Compose plugin from Docker's
+Ubuntu repository. Install the NVIDIA Container Toolkit and configure it
+for Docker. Then load the exported image and start FastEmbed from the
+repository. The new engine creates its model cache during the first startup.
+[Docker Engine installation](https://docs.docker.com/engine/install/ubuntu/) · [NVIDIA Container Toolkit installation](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+sudo docker load -i /mnt/c/Users/bmwin/saturn-fastembed.tar
+cd ~/lds-conference-scraper
+sudo docker compose -f compose.fastembed-saturn.yaml up -d --no-build --wait --wait-timeout 600
+```
+
+In Administrator PowerShell, allow Ceres to reach FastEmbed through the WSL
+Hyper-V firewall and register the boot task. Use the Ubuntu path printed by
+`pwd` in the repository as `-WslRepoPath`.
+[Hyper-V firewall rules](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/hyper-v-firewall)
+
+```powershell
+New-NetFirewallHyperVRule -Name 'Saturn-FastEmbed-from-Ceres' -DisplayName 'Saturn FastEmbed from Ceres' `
+  -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Direction Inbound -Action Allow `
+  -Protocol TCP -LocalPorts 8001 -LocalAddresses 192.168.68.68 -RemoteAddresses 192.168.68.69
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\register-saturn-startup.ps1 `
+  -WslDistro Ubuntu -WslRepoPath /home/bmwin/lds-conference-scraper
+```
+
+The `Saturn FastEmbed` task keeps WSL running after Compose reports the
+container healthy. Test both ports from Ceres after reboot while Saturn is
+still at the Windows sign-in screen. FastEmbed's health response should
+report `CUDAExecutionProvider`.
+
+```bash
+curl -fsS --connect-timeout 5 http://192.168.68.68:11434/api/tags
+curl -fsS --connect-timeout 5 http://192.168.68.68:8001/health
+```
+
 ### Index text and embeddings in Qdrant
 
 Run the indexer from the repository root on Ceres. The pilot indexes four
