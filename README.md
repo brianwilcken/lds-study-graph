@@ -3,7 +3,39 @@
 Prepares General Conference talks, scriptures, and historical works for
 passage retrieval and knowledge graph research.
 
+## Project status
+
+Snapshot from December 11, 2026.
+
+- **Historical conference scans.** The Docling queue has checkpointed 2,525
+  of 21,449 pages. Jupiter, Saturn, and Venus are running Granite Docling V2
+  2B through vLLM. Ceres runs the coordinator, renders PDF pages, and saves the
+  results. Exported transcriptions are staged for review before corpus ingestion.
+  See [the Ceres queue](#monitoring-the-ceres-vision-queue).
+- **Conference knowledge graph.** The newest-first backfill reached April
+  1971 and published 12,235 of 12,237 chunks, with two deferred. The latest
+  snapshot is `data/knowledge-graph/knowledge-graph-backfill.json`.
+- **Scripture and book knowledge graph.** Pluto is running Gemma 4 26B and
+  has reached chunk 41,313 of 43,746 in *Saints*. The latest published graph
+  includes 39,443 saved chunks through the Topical Guide. Follow the active run
+  in `data/knowledge-graph/corpus/run.log`.
+- **Study workspace.** Hybrid retrieval, Neo4j traversal, and cited Gemma
+  commentary are implemented. Ceres's Neo4j, Qdrant, and study UI endpoints
+  were offline at this check. The last logged Qdrant run indexed 18,045 passages
+  and reused 1,748. Use the [indexer](#index-text-and-embeddings-in-qdrant) and
+  [graph import](#import-into-neo4j) to bring the services up to date with newer
+  corpus material. Saturn's FastEmbed endpoint was reachable. The study UI's
+  configured Ollama endpoints on Saturn and Jupiter were unavailable during
+  the vision run.
+
 ## Setup
+
+To set up a new machine, clone the GitHub repository and enter the checkout.
+
+```bash
+git clone https://github.com/brianwilcken/lds-study-graph.git
+cd lds-study-graph
+```
 
 ```bash
 python3 -m venv .venv
@@ -268,9 +300,9 @@ many were in the selected conference or corpus.
 
 ### Backfill from the newest conference
 
-Run this from the repository root on Ceres to resume the current backfill.
-It uses Gemma 4 26B on Jupiter, Saturn, Venus, and Pluto and reuses the chunks previously
-extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
+Run this from the repository root on Ceres to resume or retry the backfill.
+The command lists the four configured Gemma 4 26B hosts and reuses the chunks
+previously extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 
 ```bash
 mkdir -p data/knowledge-graph
@@ -315,13 +347,15 @@ from the backfill graph. The run uses that model's saved results for chunks
 missing from the new model's cache. The export records the reused chunk IDs
 in `reused_checkpoint`. Include both options on later restarts.
 
-### Extract entities and relationships from the standard works and *Jesus the Christ*
+### Extract entities and relationships from the prepared corpus
 
-Run from the repository root. This uses the prepared passages in `corpus.json`
-and the same passage IDs used in Qdrant. The corpus has a separate checkpoint
-and publishes its graph after each collection under `data/knowledge-graph/corpus`
-by default. Jupiter, Saturn, Venus, and Pluto run extraction. Saturn shares its
-Ollama capacity with the study UI.
+Run from the repository root. This uses the prepared passages in `corpus.json`,
+including the standard works, *Jesus the Christ*, and the additional collections
+below. The extraction uses the same passage IDs as Qdrant, keeps a separate
+checkpoint, and publishes its graph under `data/knowledge-graph/corpus` after
+each collection. Pluto is handling extraction during the vision run. The
+command retains all four Ollama endpoints so workers can rejoin when their
+Ollama services are available again.
 
 ```bash
 mkdir -p data/knowledge-graph/corpus
@@ -443,9 +477,31 @@ HF_HOME="$PWD/data/retrieval/docling-cache" \
 #### Run the historical vision queue on multiple GPUs
 
 The coordinator keeps the queue and completed transcriptions in SQLite. The
-workers read local copies of the scans and run Granite Docling V2 2B on their
-GPUs. Use a persistent host for the coordinator. The worker command is the
-same on a new machine and can join while a queue is running.
+workers read local copies of the scans and use Granite Docling V2 2B through
+either local CUDA or a vLLM endpoint. Use a persistent host for the coordinator.
+Workers can join while a queue is running.
+
+##### Monitoring the Ceres vision queue
+
+Ceres runs the coordinator at `http://127.0.0.1:8078` and all three worker
+processes locally. Each worker sends page images to its assigned GPU host.
+
+| Worker | vLLM endpoint |
+| --- | --- |
+| `jupiter` | `http://192.168.68.70:8002` |
+| `saturn` | `http://192.168.68.68:8002` |
+| `venus` | `http://192.168.68.57:8002` |
+
+```bash
+.venv/bin/python -m scraper.conference_vision_queue status
+tail -F data/retrieval/vision-run/{coordinator,jupiter,saturn,venus}.log
+```
+
+Completed ranges live in SQLite. The export command below writes their
+Markdown, Docling JSON, and provenance to `data/retrieval/vision-transcriptions/`.
+For Jupiter's LAN binding and deployment checks, see [the Jupiter vLLM runbook](JUPITER-VLLM.md).
+
+##### Initialize and run the queue
 
 The staged queue is `data/retrieval/sources/additional-church/conference-reports/vision-queue.sqlite3`.
 To create it from the manifest, run the initialization command in the Docling
@@ -474,10 +530,11 @@ export CONFERENCE_VISION_TOKEN_FILE="$PWD/data/retrieval/vision-token"
 .venv/bin/python -m scraper.conference_vision_queue serve --host 0.0.0.0
 ```
 
-For Ceres, the command listens inside Ubuntu. Ceres currently uses WSL 2
-NAT, so LAN workers need a Windows port forward to the current WSL IPv4.
-Use Administrator PowerShell on Ceres and replace the LAN IP if it changes.
-Refresh the forward if the WSL address changes after a reboot.
+When worker processes run on Ceres alongside the coordinator, serve on
+`127.0.0.1` and use `--url http://127.0.0.1:8078`. When worker processes run on
+other LAN machines, publish the coordinator port from Ceres's Windows host
+to its WSL 2 address. Use Administrator PowerShell on Ceres and refresh the
+forward if the WSL address changes after a reboot.
 [Microsoft WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan)
 
 ```powershell
@@ -544,17 +601,20 @@ restrict port 8002 to the client hosts, and use the same key in the
 client. Pass the file with `docker compose --env-file PATH -f
 compose.vllm.yaml` when starting the service.
 
-On the GPU host, the vision worker can send page images to the local
-service. Set `CONFERENCE_VISION_TOKEN_FILE` as above. If the vLLM server
-uses an API key, export `VLLM_API_KEY` in the worker environment too.
+The vision worker can send page images to a local or remote vLLM service.
+Set `CONFERENCE_VISION_TOKEN_FILE` as above. If the vLLM server uses an API
+key, export `VLLM_API_KEY` in the worker environment too.
 The worker checks that the API advertises the exact queued model
 revision before taking work. It renders PDFs and assembles Docling
 documents locally while vLLM handles inference.
 
 ```bash
 data/retrieval/docling-venv/bin/python -u -m scraper.conference_vision_queue \
-  worker --url http://192.168.68.69:8078 --vllm-url http://127.0.0.1:8002
+  worker --name jupiter --url http://127.0.0.1:8078 --vllm-url http://192.168.68.70:8002
 ```
+
+This example runs on Ceres. Select the name and endpoint for the GPU host
+you want to join.
 
 Run the coordinator against the pilot database first. Use a separate
 pilot database for each backend when benchmarking the same pages.
