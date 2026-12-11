@@ -10,9 +10,10 @@ import uuid
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from bs4 import BeautifulSoup
+from lxml import html
 
 from scraper.export_neo4j import write_corpus_nodes
 
@@ -30,6 +31,25 @@ _DISCOURSES_WIKI = "https://en.wikisource.org/wiki/Journal_of_Discourses"
 _DISCOURSES_EPUB = "https://cdn.bencrowder.net/downloads/JournalOfDiscoursesVol{volume}.epub"
 _TEACHINGS_SCAN = "https://archive.org/details/teachingsofproph00smit"
 _TEACHINGS_OCR = "https://archive.org/download/teachingsofproph00smit/teachingsofproph00smit_djvu.xml"
+_CHURCH_STUDY = "https://www.churchofjesuschrist.org/study"
+_PUBLISHER_HTML = (
+    ("scripture-study-helps/bible-dictionary.zip", "bible-dictionary", "study-help", "/scriptures/bd"),
+    ("scripture-study-helps/guide-to-the-scriptures.zip", "guide-to-the-scriptures", "study-help", "/scriptures/gs"),
+    ("scripture-study-helps/joseph-smith-translation.zip", "joseph-smith-translation", "study-help", "/scriptures/jst"),
+    ("scripture-study-helps/topical-guide.zip", "topical-guide", "study-help", "/scriptures/tg"),
+    ("saints/saints-volume-1.zip", "saints", "book", "/history/saints-v1"),
+    ("saints/saints-volume-2.zip", "saints", "book", "/history/saints-v2"),
+    ("saints/saints-volume-3.zip", "saints", "book", "/history/saints-v3"),
+    ("ministry/preach-my-gospel.zip", "preach-my-gospel", "manual", "/manual/preach-my-gospel-a-guide-to-missionary-service"),
+    ("come-follow-me/2024-book-of-mormon.zip", "come-follow-me", "manual", "/manual/come-follow-me-for-home-and-church-book-of-mormon-2024"),
+    ("come-follow-me/2025-doctrine-and-covenants.zip", "come-follow-me", "manual", "/manual/come-follow-me-for-home-and-church-doctrine-and-covenants-2025"),
+    ("come-follow-me/2026-old-testament.zip", "come-follow-me", "manual", "/manual/come-follow-me-for-home-and-church-old-testament-2026"),
+    ("teachings-of-presidents/joseph-smith.zip", "teachings-of-presidents", "manual", "/manual/teachings-joseph-smith"),
+)
+_HTML_BLOCKS = {
+    "blockquote", "br", "dd", "div", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5",
+    "h6", "li", "p", "section", "td", "th",
+}
 _CHUNK_CHARS = 1400
 
 
@@ -47,10 +67,10 @@ def _document(title: str, collection: str, kind: str, url: str, source_url: str)
 def _passage(
     document: dict, reference: str, url: str, text: str, *,
     part: int = 1, chapter: int | None = None,
-    verse_start: int | None = None, verse_end: int | None = None,
+    verse_start: int | None = None, verse_end: int | None = None, identity: str | None = None,
 ) -> dict:
     return {
-        "id": _id(f'{document["id"]}:{reference}:{part}'),
+        "id": _id(f'{document["id"]}:{identity or reference}:{part}'),
         "document_id": document["id"], "collection": document["collection"],
         "kind": document["kind"], "reference": reference,
         "url": url, "text": text, "part": part, "chapter": chapter,
@@ -58,9 +78,9 @@ def _passage(
     }
 
 
-def _prose_passages(document: dict, reference: str, url: str, text: str, *, chapter=None):
+def _prose_passages(document: dict, reference: str, url: str, text: str, *, chapter=None, identity=None):
     for part, excerpt in enumerate(textwrap.wrap(" ".join(text.split()), _CHUNK_CHARS), 1):
-        yield _passage(document, reference, url, excerpt, part=part, chapter=chapter)
+        yield _passage(document, reference, url, excerpt, part=part, chapter=chapter, identity=identity)
 
 
 def _verse_groups(verses: list[dict]):
@@ -299,12 +319,53 @@ def _teachings_corpus(directory: Path):
     return document, chunks
 
 
+def _publisher_html_corpus(path: Path, collection: str, kind: str, work_path: str):
+    with ZipFile(path) as archive:
+        members = [name for name in archive.namelist()
+                   if name.endswith(".html") and not name.startswith("__MACOSX/")]
+        if len(members) != 1:
+            raise ValueError(f"Expected one publisher HTML document in {path}")
+        root = html.fromstring(archive.read(members[0]), parser=html.HTMLParser(encoding="utf-8"))
+    title = " ".join(root.findtext("head/title", "").split())
+    if not title:
+        raise ValueError(f"Missing publication title in {path}")
+    work_url = f"{_CHURCH_STUDY}{work_path}?lang=eng"
+    document = _document(title, collection, kind, work_url, work_url)
+    chunks = []
+    for section in root.xpath("/html/body/*[div[@class='body-block']]"):
+        uri = section.get("data-uri") or section.get("newuri") or section.get("id", "")
+        if not uri.startswith(work_path + "/"):
+            raise ValueError(f"Unexpected section URI {uri!r} in {path}")
+        headings = section.xpath("./header/*[self::h1 or self::h2 or self::h3 or @class='title' or @class='subtitle']")
+        if not headings:
+            headings = section.xpath("(.//header/*[self::h1 or self::h2 or self::h3 or @class='title'])[1]")
+        label = ", ".join(" ".join(heading.text_content().split()) for heading in headings)
+        reference = f"{title}, {label}" if label and label != title else title
+        text = []
+        for body in section.xpath("./div[@class='body-block']"):
+            for marker in body.xpath(".//sup[@class='marker']"):
+                marker.drop_tree()
+            for element in body.iterdescendants():
+                if element.tag in _HTML_BLOCKS:
+                    element.tail = " " + (element.tail or "")
+            text.append(body.text_content())
+        url = f"{_CHURCH_STUDY}{uri}?lang=eng"
+        chunks.extend(_prose_passages(document, reference, url, " ".join(text), identity=uri))
+    if not chunks:
+        raise ValueError(f"No publisher text found in {path}")
+    return document, chunks
+
+
 def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
     groups = [*_scripture_corpus(sources), _talmage_corpus(sources / "jesus-the-christ.html")]
     if (discourses := sources / "journal-of-discourses").is_dir():
         groups.extend(_discourse_volumes(discourses))
     if (teachings := sources / "teachings-of-the-prophet-joseph-smith").is_dir():
         groups.append(_teachings_corpus(teachings))
+    for relative, collection, kind, work_path in _PUBLISHER_HTML:
+        path = sources / "additional-church" / relative
+        if path.is_file():
+            groups.append(_publisher_html_corpus(path, collection, kind, work_path))
     documents = [document for document, _ in groups]
     chunks = [chunk for _, passages in groups for chunk in passages]
     if len({row["id"] for row in documents}) != len(documents) or len({row["id"] for row in chunks}) != len(chunks):
@@ -329,7 +390,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         documents, chunks = build_corpus(args.sources, args.output_dir)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
     print(f"Prepared {documents:,} documents and {chunks:,} retrieval chunks in {args.output_dir}")
 

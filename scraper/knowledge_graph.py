@@ -93,6 +93,7 @@ _OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 3072}
 _PREDICATE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 _CONFERENCE_DATE = re.compile(r"[0-9]{4}/(?:0[1-9]|1[0-2])")
 _MAX_CONSECUTIVE_FAILURES = 3
+_WORKER_RECONNECT_SECONDS = 30
 
 
 class ChunkExtractionError(RuntimeError):
@@ -335,7 +336,7 @@ def _extract(
 
 
 def _completed_extractions(
-    session: requests.Session, urls: list[str], model: str,
+    session: requests.Session, urls: list[str], model: str, model_digest: str,
     jobs: Iterable[tuple[int, SourceChunk]], timeout: float,
 ) -> Iterator[tuple[int, str, dict | RuntimeError]]:
     if len(urls) == 1:
@@ -352,10 +353,16 @@ def _completed_extractions(
             worker_session.trust_env = False
             return _extract(worker_session, url, model, chunk, timeout)
 
+    def probe(url: str) -> str:
+        with requests.Session() as probe_session:
+            probe_session.trust_env = False
+            return _get_model_digest(probe_session, url, model)
+
     queued = deque(jobs)
     idle = deque(urls)
     in_flight = {}
-    last_error = None
+    probes = {}
+    retry_at = {}
     with ThreadPoolExecutor(max_workers=len(urls)) as pool:
         def dispatch() -> None:
             while idle and queued:
@@ -364,27 +371,58 @@ def _completed_extractions(
                 in_flight[pool.submit(extract, url, chunk)] = (url, index, chunk)
 
         dispatch()
-        while in_flight:
-            done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+        while queued or in_flight:
+            # Probe on the offline worker's thread so healthy replies can still be checkpointed.
+            probe_delay = None
+            if queued:
+                now = time.monotonic()
+                for url, deadline in list(retry_at.items()):
+                    if deadline <= now:
+                        probes[pool.submit(probe, url)] = url
+                        del retry_at[url]
+                if retry_at:
+                    probe_delay = max(0, min(retry_at.values()) - now)
+            pending = in_flight.keys() | probes.keys()
+            if not pending:
+                assert probe_delay is not None
+                time.sleep(probe_delay)
+                continue
+            done, _ = wait(pending, timeout=probe_delay, return_when=FIRST_COMPLETED)
             completed = []
             for future in done:
+                if future in probes:
+                    url = probes.pop(future)
+                    try:
+                        digest = future.result()
+                    except RuntimeError:
+                        retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
+                        continue
+                    if digest == model_digest:
+                        idle.append(url)
+                        print(f"Ollama at {url} is back online with the expected model. Resuming work.",
+                              file=sys.stderr)
+                    else:
+                        retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
+                        print(f"Ollama at {url} has a different {model} digest. Waiting for the expected model.",
+                              file=sys.stderr)
+                    continue
+
                 url, index, chunk = in_flight.pop(future)
                 try:
                     result = future.result()
                 except ChunkExtractionError as exc:
                     result = exc
                 except RuntimeError as exc:
-                    last_error = exc
                     queued.appendleft((index, chunk))
+                    retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
                     print(f"Ollama at {url} failed on chunk {index:,}. "
-                          f"Removing the server for this run and requeuing the chunk. {exc}", file=sys.stderr)
+                          f"Requeuing the chunk and checking the server every {_WORKER_RECONNECT_SECONDS} seconds. "
+                          f"{exc}", file=sys.stderr)
                     continue
                 idle.append(url)
                 completed.append((index, url, result))
             dispatch()
             yield from completed
-    if queued:
-        raise RuntimeError(f"No Ollama servers remain available. Last error: {last_error}") from last_error
 
 
 def _add_extraction(chunk: SourceChunk, result: dict, nodes: dict, edges: dict) -> None:
@@ -566,7 +604,7 @@ def build_knowledge_graph(
             jobs = ((index, chunk) for index, (chunk, key) in enumerate(zip(selected, keys), 1)
                     if key not in initially_saved)
             failures = {}
-            with closing(_completed_extractions(session, urls, model, jobs, timeout)) as completed:
+            with closing(_completed_extractions(session, urls, model, model_digest, jobs, timeout)) as completed:
                 for index, (chunk, key) in enumerate(zip(selected, keys), 1):
                     # Save completed results as they arrive and assemble the graph in source order.
                     while key not in saved and index not in failures:

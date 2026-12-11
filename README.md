@@ -269,7 +269,7 @@ many were in the selected conference or corpus.
 ### Backfill from the newest conference
 
 Run this from the repository root on Ceres to resume the current backfill.
-It uses Gemma 4 26B on Jupiter, Saturn, and Venus and reuses the chunks previously
+It uses Gemma 4 26B on Jupiter, Saturn, Venus, and Pluto and reuses the chunks previously
 extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 
 ```bash
@@ -281,6 +281,7 @@ setsid -f flock --verbose -n -F data/knowledge-graph/2026-run.lock \
       --ollama-url http://192.168.68.70:11434 \
       --ollama-url http://192.168.68.68:11434 \
       --ollama-url http://192.168.68.57:11434 \
+      --ollama-url http://192.168.68.58:11434 \
       --reuse-checkpoint gemma4:31b 17ba34c06c801ba22f6047bab21ced9429c6d43e0e42ecf339b0f3e5a61e8d97 \
       --output-dir data/knowledge-graph' \
   >> data/knowledge-graph/backfill.log 2>&1 </dev/null
@@ -295,10 +296,12 @@ After retries, it logs and defers isolated extraction failures, records them
 in `failed_chunks` in the next graph export, and tries them again on restart.
 Repeat `--ollama-url` to add servers. Each server takes one chunk at a time
 from the same queue, so the faster server completes more chunks. The servers
-must report the same model digest at startup. If a server becomes unavailable
-during extraction, the remaining servers take its work for the rest of the
-run. The extractor stops with the checkpoint intact if all servers become
-unavailable or three consecutive chunks fail.
+must report the same model digest at startup. During a multi-server run, a
+worker that loses its connection returns its chunk to the queue. The extractor
+checks that worker every 30 seconds and resumes assigning work once it reports
+the same model digest. Available workers keep processing. If all workers go
+offline, the run waits for one to recover. Three consecutive chunk extraction
+failures still stop the run with the checkpoint intact.
 To see progress, run `tail -f data/knowledge-graph/backfill.log`. To stop
 the job, verify the PID in `data/knowledge-graph/backfill.pid` belongs to
 the running extractor, then send it `kill`. Rerun the same command to
@@ -317,7 +320,7 @@ in `reused_checkpoint`. Include both options on later restarts.
 Run from the repository root. This uses the prepared passages in `corpus.json`
 and the same passage IDs used in Qdrant. The corpus has a separate checkpoint
 and publishes its graph after each collection under `data/knowledge-graph/corpus`
-by default. Jupiter, Saturn, and Venus run extraction. Saturn shares its
+by default. Jupiter, Saturn, Venus, and Pluto run extraction. Saturn shares its
 Ollama capacity with the study UI.
 
 ```bash
@@ -328,6 +331,7 @@ setsid -f flock -n -F data/knowledge-graph/corpus/run.lock \
     --ollama-url http://192.168.68.70:11434 \
     --ollama-url http://192.168.68.68:11434 \
     --ollama-url http://192.168.68.57:11434 \
+    --ollama-url http://192.168.68.58:11434 \
   >> data/knowledge-graph/corpus/run.log 2>&1 </dev/null
 ```
 
@@ -367,6 +371,59 @@ Run `.venv/bin/python -m scraper.build_corpus` to rebuild from the staged
 sources. The builder appends these collections with their own stable IDs.
 Rerun the extraction and Qdrant indexing commands to pick up the additions
 and reuse saved work. An active extraction reads the corpus at startup.
+
+#### Additional publisher sources
+
+The corpus builder also reads the staged HTML ZIPs under
+`data/retrieval/sources/additional-church/`. These include the Bible
+Dictionary, Guide to the Scriptures, Joseph Smith Translation Appendix,
+Topical Guide, *Saints* volumes 1–3, *Preach My Gospel*, the 2024–2026
+*Come, Follow Me* manuals, and *Teachings of Presidents of the Church:
+Joseph Smith*. Passages link to the publisher's chapter or entry. The
+publisher's section path determines the passage ID, including when two
+sections share a title. The new collections follow the existing collections
+in the extraction queue.
+
+#### Transcribe historical conference scans with Docling
+
+The scan manifest is
+`data/retrieval/sources/additional-church/conference-reports/scan-downloads.json`.
+It records the archived PDF, checksum, and page-image archive when available.
+The transcription command uses Docling's Granite Docling v2 500M vision model
+to read the PDF page images.
+[Docling VLM pipeline](https://docling-project.github.io/docling/usage/model_catalog/)
+
+Install Docling in an isolated CPU environment. Run these commands from the
+repository root.
+
+```bash
+python3 -m venv --without-pip data/retrieval/docling-venv
+.venv/bin/python -m pip --python data/retrieval/docling-venv/bin/python install \
+  --index-url https://download.pytorch.org/whl/cpu torch torchvision
+.venv/bin/python -m pip --python data/retrieval/docling-venv/bin/python install \
+  docling 'transformers>=5.23'
+```
+
+Run one page first. The first conversion downloads model weights into the
+cache below. The output directory contains Markdown, Docling JSON with page
+provenance, and a record of the scanned source and model.
+
+```bash
+HF_HOME="$PWD/data/retrieval/docling-cache" \
+  data/retrieval/docling-venv/bin/python -m scraper.transcribe_conference_reports \
+  --report conferencereport1880a --pages 7 7
+```
+
+Omit `--pages` to process a whole report or omit both filters to process all
+reports in the manifest. The command reuses successfully saved conversions
+that match the scan and model configuration. Transcriptions are staged under
+`conference-reports/docling/` for review before corpus ingestion.
+
+For a GPU run, copy the scan manifest and its `scans/` directory together
+to the GPU host. Install a CUDA build of PyTorch in the Docling environment
+there. Pass `--device cuda` to require GPU inference and use `--manifest` if
+you stored the scans outside the default repository path.
+[PyTorch installation](https://pytorch.org/get-started/locally/)
 
 ### Import into Neo4j
 
@@ -542,8 +599,15 @@ PowerShell, save the existing FastEmbed image while Docker Desktop is running.
 docker image save --output "$env:USERPROFILE\saturn-fastembed.tar" saturn-fastembed-fastembed
 ```
 
-In Docker Desktop, disable WSL integration for the Ubuntu distro, disable
-the start-at-sign-in setting, and quit Docker Desktop. In Ubuntu, add
+In Docker Desktop, disable WSL integration for the Ubuntu distro and disable
+the start-at-sign-in setting. Release port 8001 by stopping the Desktop
+container from Windows PowerShell, then quit Docker Desktop from the tray.
+
+```powershell
+docker.exe --context desktop-linux stop saturn-fastembed-fastembed-1
+```
+
+In Ubuntu, add
 `systemd=true` under `[boot]` in `/etc/wsl.conf`. On Saturn, add
 `networkingMode=mirrored` under `[wsl2]` in
 `%USERPROFILE%\.wslconfig` so Ubuntu can publish on Saturn's LAN address.
@@ -559,20 +623,38 @@ repository. The new engine creates its model cache during the first startup.
 ```bash
 sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
-sudo docker load -i /mnt/c/Users/bmwin/saturn-fastembed.tar
+sudo docker info --format '{{.OperatingSystem}}'
+```
+
+Confirm the engine reports Ubuntu before loading the image. If the socket
+is missing, run `sudo systemctl start docker`. If the daemon is already
+active and the socket path is still missing, run
+`sudo systemctl restart docker.socket docker.service` to recreate it.
+A missing `docker.service` means the Ubuntu Docker Engine still needs to be
+installed.
+
+```bash
+sudo docker image inspect saturn-fastembed-fastembed:latest >/dev/null 2>&1 ||
+  sudo docker load -i /mnt/c/Users/bmwin/saturn-fastembed.tar
 cd ~/lds-conference-scraper
 sudo docker compose -f compose.fastembed-saturn.yaml up -d --no-build --wait --wait-timeout 600
 ```
 
-In Administrator PowerShell, allow Ceres to reach FastEmbed through the WSL
-Hyper-V firewall and register the boot task. Use the Ubuntu path printed by
-`pwd` in the repository as `-WslRepoPath`.
+From Ceres, check `http://192.168.68.68:8001/health`. If Ubuntu reports the
+container healthy and Ceres cannot connect, allow Ceres through the WSL
+Hyper-V firewall in Administrator PowerShell.
 [Hyper-V firewall rules](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/hyper-v-firewall)
 
 ```powershell
 New-NetFirewallHyperVRule -Name 'Saturn-FastEmbed-from-Ceres' -DisplayName 'Saturn FastEmbed from Ceres' `
   -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Direction Inbound -Action Allow `
   -Protocol TCP -LocalPorts 8001 -LocalAddresses 192.168.68.68 -RemoteAddresses 192.168.68.69
+```
+
+Register the boot task from Administrator PowerShell. Use the Ubuntu path
+printed by `pwd` in the repository as `-WslRepoPath`.
+
+```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\register-saturn-startup.ps1 `
   -WslDistro Ubuntu -WslRepoPath /home/bmwin/lds-conference-scraper
 ```

@@ -328,6 +328,64 @@ def test_ollama_server_failure_requeues_the_chunk(tmp_path, monkeypatch):
     assert json.loads(graph.read_bytes())["chunks_processed"] == 3
 
 
+def test_ollama_worker_rejoins_only_after_its_model_matches(monkeypatch, capsys):
+    recovering, healthy = "http://recovering:11434", "http://healthy:11434"
+    chunks = [knowledge_graph.Chunk(str(i), {"title": str(i)}, 0, "Paul wrote Romans.") for i in range(1, 6)]
+    rejoined = Event()
+    probes = []
+
+    def extract(session, url, model, chunk, timeout):
+        if url == recovering:
+            if not probes:
+                raise RuntimeError("Connection lost")
+            assert probes == ["different-digest", "expected-digest"]
+            rejoined.set()
+        elif chunk.id != "2":
+            assert rejoined.wait(5)
+        return {"id": chunk.id}
+
+    def model_digest(session, url, model):
+        assert url == recovering
+        digest = "different-digest" if not probes else "expected-digest"
+        probes.append(digest)
+        return digest
+
+    monkeypatch.setattr(knowledge_graph, "_WORKER_RECONNECT_SECONDS", 0.01)
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", model_digest)
+    monkeypatch.setattr(knowledge_graph, "_extract", extract)
+    with requests.Session() as session:
+        results = list(knowledge_graph._completed_extractions(
+            session, [recovering, healthy], "gemma", "expected-digest", enumerate(chunks, 1), 5,
+        ))
+
+    assert sorted(index for index, _, _ in results) == [1, 2, 3, 4, 5]
+    assert any(url == recovering for _, url, _ in results)
+    assert "different gemma digest" in capsys.readouterr().err
+
+
+def test_extraction_waits_when_all_workers_are_offline(monkeypatch):
+    urls = ["http://one:11434", "http://two:11434"]
+    chunks = [knowledge_graph.Chunk(str(i), {"title": str(i)}, 0, "Paul wrote Romans.") for i in range(1, 4)]
+    pending = set(urls)
+
+    def extract(session, url, model, chunk, timeout):
+        if url in pending:
+            pending.remove(url)
+            raise RuntimeError("Temporary outage")
+        return {"id": chunk.id}
+
+    monkeypatch.setattr(knowledge_graph, "_WORKER_RECONNECT_SECONDS", 0.01)
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", lambda *args: "expected-digest")
+    monkeypatch.setattr(knowledge_graph, "_extract", extract)
+    with requests.Session() as session:
+        results = list(knowledge_graph._completed_extractions(
+            session, urls, "gemma", "expected-digest", enumerate(chunks, 1), 5,
+        ))
+
+    assert sorted(index for index, _, _ in results) == [1, 2, 3]
+    assert not pending
+
+
 def test_corpus_extracts_and_exports_passage_evidence_with_stable_ids(tmp_path, monkeypatch):
     corpus_path = tmp_path / "corpus.json"
     documents = [
