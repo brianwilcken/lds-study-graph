@@ -50,9 +50,10 @@ docker compose up -d --wait neo4j qdrant
 ```
 
 Open [the study workspace](http://127.0.0.1:8080), choose your sources, and ask
-a question. Saturn serves the dense BGE-M3 and sparse SPLADE++ embeddings.
-Jupiter serves dense embeddings if Saturn's Ollama request fails and Jupiter
-has the same BGE-M3 model digest as the Qdrant index. Qdrant combines the two
+a question. The workspace uses [NEPTUNE](#serve-embeddings-on-neptune) for
+dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
+if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
+digest as the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. With **Follow graph connections** enabled,
 the workspace matches the retrieved passages to entities in Neo4j and follows
 one relationship hop.
@@ -71,9 +72,9 @@ original publications. The live graph inspector is read-only.
 
 | Environment variable | Default |
 | --- | --- |
-| `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.68:11434` |
+| `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.59:11434` |
 | `LDS_STUDY_OLLAMA_FALLBACK_URL` | `http://192.168.68.70:11434` |
-| `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.68:8001` |
+| `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.59:8001` |
 | `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.68:11434` |
 | `LDS_STUDY_COMMENTARY_MODEL` | `gemma4:e4b` |
 | `LDS_STUDY_QDRANT_URL` | `http://127.0.0.1:6333` |
@@ -92,10 +93,7 @@ Install the model with `ollama pull gemma4:e4b` on Saturn. The workspace
 requests a 16,384-token context and supplies up to 2,600 characters of each
 retrieved passage. It keeps the model warm for 10 minutes after use. Run
 `ollama ps` on Saturn immediately after a study query to check that
-both `gemma4:e4b` and `bge-m3:latest` are loaded. If Saturn's Ollama is
-explicitly limited to one loaded model, set `OLLAMA_MAX_LOADED_MODELS=2` in
-its launch environment and restart Ollama. Both models need to fit in
-available memory for Ollama to keep them loaded together. [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
+`gemma4:e4b` is loaded. [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
 
 ## Usage
 
@@ -735,6 +733,51 @@ curl --fail-with-body -sS http://127.0.0.1:8001/v1/sparse-embeddings \
   -d '{"input":["general conference and scripture study"],"input_type":"query"}'
 ```
 
+#### Serve embeddings on NEPTUNE
+
+NEPTUNE runs BGE-M3 in Windows Ollama and the CPU FastEmbed service in
+Ubuntu WSL 2. In the Ubuntu checkout, start the pinned SPLADE++ container
+with Docker Engine and the Compose plugin. Its named volume holds the model
+cache. [WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking)
+
+```bash
+sudo docker compose up -d --wait --wait-timeout 900 fastembed
+```
+
+In Windows PowerShell on NEPTUNE, download the dense model to the running
+Ollama server. From an Administrator PowerShell, run
+[`scripts/publish-neptune-embeddings.ps1`](scripts/publish-neptune-embeddings.ps1).
+It forwards NEPTUNE's LAN ports 11434 and 8001 to Windows loopback and allows
+Ceres (`192.168.68.69`) through the Private firewall profile. If the cluster
+addresses change, pass `-LanIp` and `-ClientIp` when recreating the forwards
+and update the client URLs. [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-with-command-line)
+
+```powershell
+ollama pull bge-m3:latest
+curl.exe -fsS http://127.0.0.1:11434/api/tags
+curl.exe -fsS http://127.0.0.1:8001/health
+```
+
+Ollama starts with the Windows account at sign-in. The
+`NEPTUNE FastEmbed` logon task runs `wsl.exe -d Ubuntu --exec /usr/bin/sleep infinity`
+to keep WSL running. Docker Engine starts under systemd and restarts the
+FastEmbed container according to its Compose restart policy.
+
+From Ceres, verify both URLs and compare the BGE-M3 digest from `/api/tags`
+against `result.config.metadata.dense_model_digest` from the existing Qdrant
+collection before switching it over. The indexer and study UI each enforce
+the digest match.
+
+```bash
+curl -fsS --connect-timeout 5 http://192.168.68.59:11434/api/tags
+curl -fsS --connect-timeout 5 http://192.168.68.59:8001/health
+curl -fsS --connect-timeout 5 http://127.0.0.1:6333/collections/lds_passages
+```
+
+For an existing study UI checkout, set
+`LDS_STUDY_OLLAMA_URL=http://192.168.68.59:11434` and
+`LDS_STUDY_FASTEMBED_URL=http://192.168.68.59:8001` in its launch environment.
+
 #### Run FastEmbed on Saturn
 
 Copy `compose.fastembed-saturn.yaml` to Saturn. It builds a CUDA-enabled
@@ -880,17 +923,17 @@ Run the indexer from the repository root on Ceres. The pilot indexes four
 conference chunks and four prepared corpus chunks in `lds_passages`.
 
 ```bash
-docker compose up -d --wait qdrant fastembed
+docker compose up -d --wait qdrant
 .venv/bin/python -m scraper.index_qdrant \
   --talks data/all-talks.json --corpus data/retrieval/corpus.json \
-  --ollama-via-windows --limit-per-source 4
+  --ollama-url http://192.168.68.59:11434 \
+  --fastembed-url http://192.168.68.59:8001 --limit-per-source 4
 ```
 
 Drop `--limit-per-source 4` to index all the supplied passages. Supply only
 `--talks` or `--corpus` to index one input. To regenerate `corpus.json` from
 the staged scripture and book sources, run `.venv/bin/python -m scraper.build_corpus`.
-On a machine that can reach Ollama directly from Python, omit
-`--ollama-via-windows` and set `--ollama-url` if needed.
+If Windows can reach Ollama but Python in WSL cannot, add `--ollama-via-windows`.
 
 Each point stores the original text and source metadata with a 1,024-value
 BGE-M3 `dense` vector and a SPLADE++ `sparse` vector. For long passages the
