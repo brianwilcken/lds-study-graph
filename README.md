@@ -735,17 +735,40 @@ curl --fail-with-body -sS http://127.0.0.1:8001/v1/sparse-embeddings \
 
 #### Serve embeddings on NEPTUNE
 
-NEPTUNE runs BGE-M3 in Windows Ollama and the CPU FastEmbed service in
-Ubuntu WSL 2. In the Ubuntu checkout, start the pinned SPLADE++ container
-with Docker Engine and the Compose plugin. Its named volume holds the model
-cache. [WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking)
+NEPTUNE runs both embedding services in Windows on its Radeon RX 560.
+Ollama uses Vulkan for BGE-M3. FastEmbed uses DirectML for SPLADE++ and
+checks that its startup inference actually executes a DirectML operator.
+Its health response reports `DmlExecutionProvider`.
+[ONNX Runtime DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
 
-```bash
-sudo docker compose up -d --wait --wait-timeout 900 fastembed
+To rebuild the FastEmbed environment, run these commands from a Windows
+checkout with `uv` on PATH. The service uses a local copy of the same model
+snapshot as the CPU container. [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli)
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'LdsStudyGraph\FastEmbed'
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'managed-python'
+$venv = Join-Path $root 'venv'
+$python = Join-Path $venv 'Scripts\python.exe'
+uv venv --python 3.13 $venv
+uv pip install --python $python fastembed==0.8.0 onnxruntime==1.24.4 numpy==2.4.4 tokenizers==0.22.2 fastapi==0.135.2 uvicorn==0.42.0
+uv pip uninstall --python $python onnxruntime
+uv pip install --python $python onnxruntime-directml==1.24.4
+& (Join-Path $venv 'Scripts\hf.exe') download Qdrant/Splade_PP_en_v1 `
+  model.onnx config.json special_tokens_map.json tokenizer.json tokenizer_config.json `
+  --revision 600ce23fd7611e71694fcf724f46778f1ad24c1c --local-dir (Join-Path $root 'model')
+Copy-Item .\scripts\serve-neptune-fastembed.py $root
 ```
 
-In Windows PowerShell on NEPTUNE, download the dense model to the running
-Ollama server. From an Administrator PowerShell, run
+Use the Windows account that owns the Ollama model cache. From Administrator
+PowerShell, run [`scripts/register-neptune-boot.ps1`](scripts/register-neptune-boot.ps1)
+to register the `NEPTUNE FastEmbed Boot` and `NEPTUNE Ollama Boot` tasks.
+They start in Session 0 at boot with S4U and retry if a server exits.
+Task logs are under `%LOCALAPPDATA%\LdsStudyGraph`. The old Ollama Startup
+shortcut is backed up there and the former WSL FastEmbed logon task is
+disabled. [Windows Task Scheduler logon types](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tsch/6daca1c9-6766-46f4-9378-5f5a9260c967)
+
+From Administrator PowerShell, run
 [`scripts/publish-neptune-embeddings.ps1`](scripts/publish-neptune-embeddings.ps1).
 It forwards NEPTUNE's LAN ports 11434 and 8001 to Windows loopback and allows
 Ceres (`192.168.68.69`) through the Private firewall profile. If the cluster
@@ -753,15 +776,21 @@ addresses change, pass `-LanIp` and `-ClientIp` when recreating the forwards
 and update the client URLs. [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-with-command-line)
 
 ```powershell
+Start-ScheduledTask -TaskName 'NEPTUNE Ollama Boot'
+Start-ScheduledTask -TaskName 'NEPTUNE FastEmbed Boot'
 ollama pull bge-m3:latest
 curl.exe -fsS http://127.0.0.1:11434/api/tags
 curl.exe -fsS http://127.0.0.1:8001/health
 ```
 
-Ollama starts with the Windows account at sign-in. The
-`NEPTUNE FastEmbed` logon task runs `wsl.exe -d Ubuntu --exec /usr/bin/sleep infinity`
-to keep WSL running. Docker Engine starts under systemd and restarts the
-FastEmbed container according to its Compose restart policy.
+Ollama's runner uses an app-local `vulkan-1.dll` beside `llama-server.exe`
+under `%LOCALAPPDATA%\Programs\Ollama\lib\ollama`. On this host, the
+loader is a copy of the signed Windows driver file
+`%SystemRoot%\System32\vulkan-1-999-0-0-0.dll`. After an Ollama update,
+send a dense embedding request and check that `ollama ps` reports
+`100% GPU` for `bge-m3:latest`. If the update removed the local loader
+and the runner falls back to CPU, restore the verified copy and reload
+the model. [Ollama Vulkan support](https://docs.ollama.com/gpu#vulkan-gpu-support)
 
 From Ceres, verify both URLs and compare the BGE-M3 digest from `/api/tags`
 against `result.config.metadata.dense_model_digest` from the existing Qdrant

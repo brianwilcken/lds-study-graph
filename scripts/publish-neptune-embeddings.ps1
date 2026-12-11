@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $ports = @(11434, 8001)
 $null = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $LanIp
 
-# Windows reaches both Ollama and the WSL-forwarded FastEmbed over loopback.
+# Both embedding services listen on Windows loopback.
 foreach ($port in $ports) {
     netsh.exe interface portproxy add v4tov4 "listenaddress=$LanIp" "listenport=$port" `
         connectaddress=127.0.0.1 "connectport=$port"
