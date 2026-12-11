@@ -1,0 +1,43 @@
+name: vllm
+
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.35.0
+    restart: unless-stopped
+    ports:
+      - "${VLLM_BIND_ADDRESS:-127.0.0.1}:${VLLM_PORT:-8002}:8000"
+    environment:
+      VLLM_API_KEY: "${VLLM_API_KEY:-}"
+    command:
+      - "--host=0.0.0.0"
+      - "--model=${VLLM_MODEL:-ibm-granite/granite-docling-v2-2b}"
+      - "--revision=${VLLM_MODEL_REVISION:-1188de9c73d1944d15bbd03ea8691fffe9d1ac09}"
+      - "--served-model-name=${VLLM_SERVED_MODEL_NAME:-${VLLM_MODEL:-ibm-granite/granite-docling-v2-2b}@${VLLM_MODEL_REVISION:-1188de9c73d1944d15bbd03ea8691fffe9d1ac09}}"
+      - "--model-impl=${VLLM_MODEL_IMPL:-transformers}"
+      - "--max-model-len=${VLLM_MAX_MODEL_LEN:-32768}"
+      - "--gpu-memory-utilization=${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
+      - "--max-num-seqs=${VLLM_MAX_NUM_SEQS:-2}"
+      - "--max-num-batched-tokens=${VLLM_MAX_NUM_BATCHED_TOKENS:-8192}"
+    shm_size: 2gb
+    volumes:
+      - vllm-cache:/root/.cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"
+      interval: 15s
+      timeout: 5s
+      start_period: 10m
+      retries: 4
+
+volumes:
+  vllm-cache:
