@@ -87,10 +87,10 @@ available memory for Ollama to keep them loaded together. [Ollama model loading]
 .venv/bin/python -m scraper --delay 2.0 scrape 2026/04 -o data/2026-04.json
 
 # Run LDA topic modeling over scraped talks
-.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topics-2026.json
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topic-results/topics-2026.json
 
 # Also generate an interactive pyLDAvis HTML visualization
-.venv/bin/python -m scraper topics data/all-2026.json -k 8 --viz data/topics-2026.html
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 --viz data/topic-results/topics-2026.html
 
 # Combine multiple corpora and tune topic count / seed
 .venv/bin/python -m scraper topics data/all-2026.json data/2026-04.json -k 15 --seed 7
@@ -131,7 +131,7 @@ Each conference is saved as a JSON array where each object contains:
 The `topics` command runs unsupervised LDA over scraped talk bodies:
 
 ```bash
-.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topics-2026.json
+.venv/bin/python -m scraper topics data/all-2026.json -k 8 -o data/topic-results/topics-2026.json
 ```
 
 Options: `-k/--num-topics` (default 8), `--passes` (default 20), `--seed`
