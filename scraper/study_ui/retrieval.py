@@ -27,7 +27,7 @@ COLLECTIONS = {
     "journal-of-discourses": "Journal of Discourses",
     "teachings-of-the-prophet-joseph-smith": "Teachings of the Prophet Joseph Smith",
 }
-_SATURN = "http://192.168.68.68"
+_NEPTUNE = "http://192.168.68.59"
 _JUPITER_OLLAMA = "http://192.168.68.70:11434"
 _DIRECT_LIMIT = 8
 _EXPANSION_LIMIT = 6
@@ -42,7 +42,7 @@ class RetrievalUnavailable(RuntimeError):
 
 def _query_dense(session: requests.Session, question: str, digest: str) -> list[float]:
     endpoints = (
-        os.getenv("LDS_STUDY_OLLAMA_URL", f"{_SATURN}:11434"),
+        os.getenv("LDS_STUDY_OLLAMA_URL", f"{_NEPTUNE}:11434"),
         os.getenv("LDS_STUDY_OLLAMA_FALLBACK_URL", _JUPITER_OLLAMA),
     )
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
@@ -62,7 +62,7 @@ def _query_dense(session: requests.Session, question: str, digest: str) -> list[
 
 
 def _retrieve(session: requests.Session, question: str, collections: list[str]) -> list[dict]:
-    fastembed = os.getenv("LDS_STUDY_FASTEMBED_URL", f"{_SATURN}:8001").rstrip("/")
+    fastembed = os.getenv("LDS_STUDY_FASTEMBED_URL", f"{_NEPTUNE}:8001").rstrip("/")
     qdrant = os.getenv("LDS_STUDY_QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
     name = quote(os.getenv("LDS_STUDY_QDRANT_COLLECTION", "lds_passages"), safe="")
     index = f"{qdrant}/collections/{name}"
