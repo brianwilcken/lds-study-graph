@@ -18,7 +18,7 @@ Snapshot from December 11, 2026.
 - **Scripture and book knowledge graph.** Pluto is running Gemma 4 26B and
   has reached chunk 41,313 of 43,746 in *Saints*. The latest published graph
   includes 39,443 saved chunks through the Topical Guide. Follow the active run
-  in `data/knowledge-graph/corpus/run.log`.
+  in `data/knowledge-graph/corpus/run.log`. [Load the published corpus graph into Neo4j](#update-neo4j-from-the-latest-corpus-extraction).
 - **Study workspace.** Hybrid retrieval, Neo4j traversal, and cited Gemma
   commentary are implemented. Ceres's Neo4j, Qdrant, and study UI endpoints
   were offline at this check. The last logged Qdrant run indexed 18,045 passages
@@ -63,6 +63,9 @@ The UI shows passages and graph connections as soon as retrieval finishes.
 Saturn then runs Gemma 4 E4B to explain the results in light of the question.
 Each commentary paragraph links to the retrieved passages the model cites.
 If commentary fails, the passages and graph remain available to read.
+
+The planned multi-hop search, effort settings, and evaluation questions are
+documented in the [agentic retrieval design](AGENTIC-RETRIEVAL.md).
 
 Search requires a populated Qdrant collection. Graph coverage depends on the
 extractions imported into Neo4j. Use the [indexing command](#index-text-and-embeddings-in-qdrant)
@@ -371,17 +374,8 @@ Rerun the command to reuse completed extractions. Add `--limit-chunks` and
 point `--output-dir` at a separate directory for a pilot. Follow the full run
 with `tail -f data/knowledge-graph/corpus/run.log`.
 
-Export and import the processed corpus passages with their entities and
-relationships. The import uses the same entity IDs as the conference graph.
-`CorpusEvidence` nodes link to their source with `FROM_CORPUS_CHUNK`, with
-zero-based offsets into that chunk's text.
-
-```bash
-.venv/bin/python -m scraper.export_neo4j data/knowledge-graph/corpus/knowledge-graph-corpus.json &&
-docker compose exec -T neo4j sh -c \
-  'NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")" cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j' \
-  < data/knowledge-graph/corpus/neo4j-import.cypher
-```
+You can load each published snapshot while extraction continues.
+[Update Neo4j from the latest corpus extraction](#update-neo4j-from-the-latest-corpus-extraction).
 
 #### Historical works in the corpus
 
@@ -712,6 +706,39 @@ MATCH (talk:ConferenceTalk)<-[:FROM_CONFERENCE_TALK]-(evidence:ConferenceEvidenc
 MATCH (subject:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)-[:EVIDENCE_OBJECT]->(object:ConferenceEntity)
 RETURN subject.name, evidence.predicate, object.name, evidence.text, talk.title, talk.url
 LIMIT 25;
+```
+
+#### Update Neo4j from the latest corpus extraction
+
+Run this from the repository root on Ceres after setting up Neo4j above. It
+loads nodes, relationships, and source evidence from the prepared corpus,
+including the standard works, *Jesus the Christ*, and the other books and
+resources. The extractor publishes a cumulative
+`data/knowledge-graph/corpus/knowledge-graph-corpus.json` after each collection.
+The most recent `Published` line in `data/knowledge-graph/corpus/run.log`
+shows which collection the snapshot covers.
+
+```bash
+docker compose up -d --wait neo4j &&
+.venv/bin/python -m scraper.export_neo4j \
+  data/knowledge-graph/corpus/knowledge-graph-corpus.json &&
+docker compose exec -T neo4j sh -c \
+  'NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")" cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j' \
+  < data/knowledge-graph/corpus/neo4j-import.cypher
+```
+
+Rerun the full command when a newer snapshot is published. The exporter
+regenerates the Cypher, and the import uses stable IDs and `MERGE` to add or
+update records without duplication. Corpus and conference imports share
+canonical entity IDs. `CorpusEvidence` links each supported claim to its source
+passage through `FROM_CORPUS_CHUNK` and records offsets into the passage text.
+
+To verify the import in Neo4j Browser, count the supporting evidence by collection.
+
+```cypher
+MATCH (document:CorpusDocument)-[:HAS_CHUNK]->(:CorpusChunk)<-[:FROM_CORPUS_CHUNK]-(evidence:CorpusEvidence)
+RETURN document.collection AS collection, count(evidence) AS evidence_count
+ORDER BY evidence_count DESC;
 ```
 
 ### FastEmbed sparse embeddings
