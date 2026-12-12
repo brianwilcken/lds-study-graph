@@ -12,7 +12,10 @@ param(
     [string]$Service,
 
     [Parameter(Mandatory, ParameterSetName = 'Serve')]
-    [int]$Port
+    [int]$Port,
+
+    [ValidateSet('0.0.0.0', '127.0.0.1')]
+    [string]$ListenAddress = '0.0.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,13 +83,14 @@ public static class NeptuneServiceJob {
 
     if ($Service -eq 'FastEmbed') {
         $executable = $python
-        $arguments = '"{0}" --model-dir "{1}" --port {2}' -f $server, $model, $Port
+        $arguments = '"{0}" --model-dir "{1}" --host {2} --port {3}' -f
+            $server, $model, $ListenAddress, $Port
         $workingDirectory = $fastembed
     } else {
         $executable = $ollama
         $arguments = 'serve'
         $workingDirectory = Split-Path -Parent $ollama
-        $env:OLLAMA_HOST = "127.0.0.1:$Port"
+        $env:OLLAMA_HOST = "${ListenAddress}:$Port"
         $env:OLLAMA_VULKAN = '1'
         if (-not $env:OLLAMA_MODELS) {
             $env:OLLAMA_MODELS = Join-Path $env:USERPROFILE '.ollama\models'
@@ -124,8 +128,8 @@ $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) 
 $powershell = Join-Path $PSHOME 'powershell.exe'
 
 foreach ($entry in @{ Name = 'FastEmbed'; Port = $FastEmbedPort }, @{ Name = 'Ollama'; Port = $OllamaPort }) {
-    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Service {1} -Port {2}' -f
-        $launcher, $entry.Name, $entry.Port
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Service {1} -Port {2} -ListenAddress {3}' -f
+        $launcher, $entry.Name, $entry.Port, $ListenAddress
     $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $root
     Register-ScheduledTask -TaskName "NEPTUNE $($entry.Name) Boot" -Action $action -Trigger $trigger `
         -Principal $principal -Settings $settings -Force | Out-Null

@@ -10,13 +10,6 @@ $ErrorActionPreference = 'Stop'
 $ports = @(11434, 8001)
 $null = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $LanIp
 
-# Both embedding services listen on Windows loopback.
-foreach ($port in $ports) {
-    netsh.exe interface portproxy add v4tov4 "listenaddress=$LanIp" "listenport=$port" `
-        connectaddress=127.0.0.1 "connectport=$port"
-    if ($LASTEXITCODE -ne 0) { throw "Could not publish port $port on $LanIp." }
-}
-
 $rule = @{
     Name = 'NEPTUNE-Embeddings'
     Direction = 'Inbound'
@@ -34,4 +27,12 @@ if (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue) {
     New-NetFirewallRule @rule -DisplayName 'NEPTUNE embeddings from cluster clients' | Out-Null
 }
 
-netsh.exe interface portproxy show v4tov4
+# Remove forwards from the earlier loopback deployment so the servers can bind directly.
+$oldProxies = netsh.exe interface portproxy show v4tov4
+$escapedIp = [regex]::Escape($LanIp)
+foreach ($port in $ports) {
+    if ($oldProxies -match "^\s*$escapedIp\s+$port\s+127\.0\.0\.1\s+$port\s*$") {
+        netsh.exe interface portproxy delete v4tov4 "listenaddress=$LanIp" "listenport=$port"
+        if ($LASTEXITCODE -ne 0) { throw "Could not remove the old port $port forward on $LanIp." }
+    }
+}
