@@ -797,10 +797,13 @@ disabled. [Windows Task Scheduler logon types](https://learn.microsoft.com/en-us
 
 From Administrator PowerShell, run
 [`scripts/publish-neptune-embeddings.ps1`](scripts/publish-neptune-embeddings.ps1).
-It forwards NEPTUNE's LAN ports 11434 and 8001 to Windows loopback and allows
-Ceres (`192.168.68.69`) through the Private firewall profile. If the cluster
-addresses change, pass `-LanIp` and `-ClientIp` when recreating the forwards
-and update the client URLs. [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-with-command-line)
+Both boot tasks listen directly on IPv4, including loopback. The script
+allows Ceres (`192.168.68.69`) to reach NEPTUNE's LAN ports 11434 and 8001
+through the Private firewall profile and removes the old forwards. Direct
+listeners also accept traffic once Wi-Fi obtains its address at boot.
+If the cluster addresses change, pass `-LanIp` and `-ClientIp` to update
+the firewall rule and update the client URLs.
+[Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-with-command-line)
 
 ```powershell
 Start-ScheduledTask -TaskName 'NEPTUNE Ollama Boot'
@@ -818,6 +821,12 @@ send a dense embedding request and check that `ollama ps` reports
 `100% GPU` for `bge-m3:latest`. If the update removed the local loader
 and the runner falls back to CPU, restore the verified copy and reload
 the model. [Ollama Vulkan support](https://docs.ollama.com/gpu#vulkan-gpu-support)
+
+The AMD utilities `clinfo.exe` and `AMDRSServ.exe` require `OpenCL.dll`.
+NEPTUNE's AMD OpenCL driver package maps its signed `AMD_OpenCL64.dll` to
+`System32\OpenCL.dll` and `AMD_OpenCL32.dll` to `SysWOW64\OpenCL.dll`.
+Use the installed driver package to restore these files if Windows reports
+them missing after servicing.
 
 From Ceres, verify both URLs and compare the BGE-M3 digest from `/api/tags`
 against `result.config.metadata.dense_model_digest` from the existing Qdrant
