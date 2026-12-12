@@ -26,6 +26,33 @@ stop_job() {
 }
 ```
 
+## Enable SSH on a Windows worker
+
+On Venus, Jupiter, or Neptune, open **Administrator PowerShell** in the
+Windows checkout and run the script below. It installs or reuses OpenSSH,
+sets it to start at boot, and adds Ceres's public key to Windows OpenSSH's
+shared administrator key file. The standard OpenSSH firewall rules permit
+`192.168.68.69` on all network profiles. Run the script with `-CeresAddress`
+if the laptop address changes.
+[Windows OpenSSH key management](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\enable-cluster-ssh.ps1
+```
+
+If Windows cannot find the optional feature package, append
+`-AllowPreviewFallback` to allow the checksum-pinned x64 Win32-OpenSSH Preview
+installer. The script prints the host fingerprint. Compare it at the first
+connection from Ceres. [Win32-OpenSSH release](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview)
+
+```bash
+ssh -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey \
+  -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.57 hostname
+```
+
+Use `192.168.68.57` for Venus, `192.168.68.70` for Jupiter, or `192.168.68.59`
+for Neptune.
+
 ## Docling
 
 **Stop workers, then the coordinator.** Any unfinished page range can be

@@ -1,8 +1,10 @@
 # Agentic retrieval design
 
-Implementation is deferred until the current node and edge extraction and
-Docling runs finish. Plan to run interactive retrieval with the inference
-workers available and background extraction idle.
+Start the pilot on Pluto once its corpus node and edge extraction finishes.
+Use Pluto's Gemma 4 26B endpoint at `http://192.168.68.58:11434` as the sole
+routing worker for the first tests. Add Jupiter, Saturn, and Venus to the
+routing pool after their Docling run finishes. Keep background node and edge
+extraction idle during interactive testing.
 
 ## Search controls
 
@@ -64,9 +66,10 @@ after verifying that their citation IDs resolve to the displayed evidence.
 Compare Low, Medium, and High on the same corpus snapshot. Measure time to
 the first results and final answer, additional relevant evidence found, and
 whether the cited excerpts support the answer. Check that answers distinguish
-direct source claims from interpretations and inferences. With the same
-exploration budget, compare one, two, and four available workers to measure
-the latency benefit of parallel scoring.
+direct source claims from interpretations and inferences. Establish the
+single-worker baseline on Pluto. Once the other hosts are available, compare
+one, two, and four workers under the same exploration budget to measure the
+latency benefit of parallel scoring.
 
 ### 1. Divine sovereignty and eternal intelligence
 

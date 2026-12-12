@@ -1,0 +1,119 @@
+Set up SSH access to Pluto from Ceres
+====================================
+
+Pluto is 192.168.68.58. Ceres connects from 192.168.68.69.
+Use Administrator PowerShell on Pluto for steps 1 and 2 and for the
+administrator-account option in step 3. On a Windows machine with WSL,
+set up the SSH server in Windows. For native Ubuntu, see the end of this file.
+Paste each PowerShell block in order and wait for the prompt to return.
+
+1. Install OpenSSH Server on Pluto
+
+    Get-Service sshd -ErrorAction SilentlyContinue
+
+If this lists sshd, continue to step 2. If there is no output, install the
+built-in OpenSSH Server feature.
+
+    Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' -ErrorAction Stop
+
+If Windows reports that the source files could not be found, use this x64
+fallback. This is the official Win32-OpenSSH Preview installer used on Jupiter.
+
+    & {
+        $msi = Join-Path $env:TEMP 'OpenSSH-Win64-v10.4.0.0.msi'
+        $url = 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi -ErrorAction Stop
+        $expected = '788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9'
+        if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+            throw 'The OpenSSH installer checksum did not match.'
+        }
+        $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/i', ('"{0}"' -f $msi), 'ADDLOCAL=Server', '/norestart')
+        if ($install.ExitCode -ne 0) {
+            throw "The installer returned exit code $($install.ExitCode)."
+        }
+    }
+
+2. Allow Ceres through the firewall and start sshd
+
+    & {
+        Get-Service sshd -ErrorAction Stop | Out-Null
+        $rules = @(Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP','sshd' -ErrorAction SilentlyContinue)
+        if ($rules.Count -gt 0) {
+            $rules | Set-NetFirewallRule -Enabled True -Profile Any -RemoteAddress 192.168.68.69 -ErrorAction Stop
+        } else {
+            New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'SSH from Ceres' -Direction Inbound -Action Allow -Profile Any -Protocol TCP -LocalPort 22 -RemoteAddress 192.168.68.69 -ErrorAction Stop
+        }
+        Set-Service -Name sshd -StartupType Automatic -ErrorAction Stop
+        Start-Service sshd -ErrorAction Stop
+        Get-NetTCPConnection -LocalPort 22 -State Listen
+    }
+
+3. Install the existing Ceres public key on Pluto
+
+For an administrator account such as bmwin, run this in Administrator
+PowerShell. It preserves existing keys and appends the Ceres key only once.
+
+    & {
+        $keyFile = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster'
+        if (!(Test-Path -LiteralPath $keyFile) -or $key -notin (Get-Content -LiteralPath $keyFile)) {
+            Add-Content -LiteralPath $keyFile -Encoding ascii -Value $key -ErrorAction Stop
+        }
+        icacls.exe $keyFile /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+    }
+
+For a standard Windows account, sign in as that user. Open PowerShell and
+put the same public key on its own line in that user's authorized_keys file.
+
+    New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
+    Add-Content -LiteralPath "$env:USERPROFILE\.ssh\authorized_keys" -Encoding ascii -Value 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster'
+
+4. Verify Pluto's identity and test from Ceres
+
+On Pluto, display the server's Ed25519 fingerprint.
+
+    ssh-keygen.exe -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
+
+On Ceres in WSL, run the command below with Pluto's Windows username.
+At the first connection prompt, compare the SHA256 fingerprint with the
+one printed on Pluto before accepting. A successful login prints Pluto.
+
+    ssh -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 hostname
+
+If Pluto runs Ubuntu under WSL, verify access to its distro as well.
+
+    ssh -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 wsl.exe --list --verbose
+
+Share the fingerprint from Pluto and the result of the login test so I can
+verify access from this workspace.
+
+Native Ubuntu alternative
+-------------------------
+
+Run these commands on Pluto if it boots directly into Ubuntu. Sign in as
+the intended SSH user so the key goes into that user's authorized_keys file.
+
+    sudo apt update && sudo apt install openssh-server
+    sudo systemctl enable --now ssh
+    install -d -m 700 ~/.ssh
+    printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster' >> ~/.ssh/authorized_keys
+    chmod 600 ~/.ssh/authorized_keys
+    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+
+If UFW is already active, allow Ceres through it.
+
+    sudo ufw allow from 192.168.68.69 to any port 22 proto tcp
+
+Then test from Ceres as in step 4 using Pluto's Linux username.
+
+References
+----------
+
+Windows OpenSSH setup
+https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse
+Windows OpenSSH key authentication
+https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement
+Win32-OpenSSH installer and published checksum
+https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview
+Ubuntu OpenSSH setup
+https://documentation.ubuntu.com/server/how-to/security/openssh-server/
