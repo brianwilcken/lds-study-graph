@@ -19,6 +19,7 @@ import time
 from uuid import uuid4
 
 from scraper.transcribe_conference_reports import REPORTS, _write_text, make_converter
+from scripts.worker_pools import worker_pool
 
 
 DEFAULT_DB = REPORTS / "vision-queue.sqlite3"
@@ -185,7 +186,7 @@ def make_app(database: Path, token: str):
     return app
 
 
-def worker(args, token: str) -> None:
+def worker(args, token: str, controls) -> None:
     import requests
     from docling.datamodel.base_models import ConversionStatus
 
@@ -221,12 +222,14 @@ def worker(args, token: str) -> None:
     verified = set()
     consecutive_failures = 0
     while True:
+        controls.wait_for_slot(args.vllm_url or args.name, "page range")
         assignment = retry("POST", "/claim", {"worker": args.name})
         if assignment.get("finished"):
             print("No unfinished ranges remain in this queue.", flush=True)
             return
         job = assignment["job"]
         if job is None:
+            controls.finish(args.vllm_url or args.name)
             time.sleep(10)
             continue
         identifier = job["report"]
@@ -284,6 +287,7 @@ def worker(args, token: str) -> None:
         finally:
             stopped.set()
             heartbeat.join()
+            controls.finish(args.vllm_url or args.name)
 
 
 def export(database: Path, output: Path) -> int:
@@ -343,7 +347,8 @@ def main() -> None:
             if args.mode == "worker":
                 if min(args.threads, args.vllm_concurrency) < 1:
                     raise ValueError("--threads and --vllm-concurrency must be positive")
-                worker(args, token)
+                with worker_pool(f"Docling / {args.name}", [args.vllm_url or args.name]) as controls:
+                    worker(args, token, controls)
             else:
                 import uvicorn
 

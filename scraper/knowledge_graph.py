@@ -22,6 +22,8 @@ import requests
 
 from scraper.parser import conference_navigation_ends
 from scraper.reconcile_entities import entity_id
+from scripts.cluster_hosts import worker_label
+from scripts.worker_pools import POLL_SECONDS, worker_pool
 
 DEFAULT_MODEL = "gemma4:31b"
 ENTITY_TYPES = (
@@ -337,15 +339,19 @@ def _extract(
 
 def _completed_extractions(
     session: requests.Session, urls: list[str], model: str, model_digest: str,
-    jobs: Iterable[tuple[int, SourceChunk]], timeout: float,
+    jobs: Iterable[tuple[int, SourceChunk]], timeout: float, title: str = "Graph extraction",
+    offline: Iterable[str] = (),
 ) -> Iterator[tuple[int, str, dict | RuntimeError]]:
     if len(urls) == 1:
-        for index, chunk in jobs:
-            try:
-                result = _extract(session, urls[0], model, chunk, timeout)
-            except RuntimeError as exc:
-                result = exc
-            yield index, urls[0], result
+        with worker_pool(title, urls) as controls:
+            for index, chunk in jobs:
+                controls.wait_for_slot(urls[0], f"chunk {index:,}")
+                try:
+                    result = _extract(session, urls[0], model, chunk, timeout)
+                except RuntimeError as exc:
+                    result = exc
+                controls.finish(urls[0])
+                yield index, urls[0], result
         return
 
     def extract(url: str, chunk: SourceChunk) -> dict:
@@ -359,29 +365,37 @@ def _completed_extractions(
             return _get_model_digest(probe_session, url, model)
 
     queued = deque(jobs)
-    idle = deque(urls)
+    retry_at = {url: time.monotonic() + _WORKER_RECONNECT_SECONDS for url in offline}
+    idle = deque(url for url in urls if url not in retry_at)
     in_flight = {}
     probes = {}
-    retry_at = {}
-    with ThreadPoolExecutor(max_workers=len(urls)) as pool:
-        def dispatch() -> None:
-            while idle and queued:
+    with worker_pool(title, urls) as controls, ThreadPoolExecutor(max_workers=len(urls)) as pool:
+        for url in retry_at:
+            controls.finish(url, offline=True)
+        while queued or in_flight:
+            for _ in range(len(idle)):
+                if not queued:
+                    break
                 url = idle.popleft()
+                if not controls.start(url, f"chunk {queued[0][0]:,}"):
+                    idle.append(url)
+                    continue
                 index, chunk = queued.popleft()
                 in_flight[pool.submit(extract, url, chunk)] = (url, index, chunk)
 
-        dispatch()
-        while queued or in_flight:
             # Probe on the offline worker's thread so healthy replies can still be checkpointed.
-            probe_delay = None
+            probe_delay = POLL_SECONDS if idle and queued else None
             if queued:
                 now = time.monotonic()
                 for url, deadline in list(retry_at.items()):
                     if deadline <= now:
+                        if not controls.start(url, "model check"):
+                            retry_at[url] = now + POLL_SECONDS
+                            continue
                         probes[pool.submit(probe, url)] = url
                         del retry_at[url]
                 if retry_at:
-                    probe_delay = max(0, min(retry_at.values()) - now)
+                    probe_delay = min(POLL_SECONDS, max(0, min(retry_at.values()) - now))
             pending = in_flight.keys() | probes.keys()
             if not pending:
                 assert probe_delay is not None
@@ -395,15 +409,17 @@ def _completed_extractions(
                     try:
                         digest = future.result()
                     except RuntimeError:
+                        controls.finish(url, offline=True)
                         retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
                         continue
+                    controls.finish(url, offline=digest != model_digest)
                     if digest == model_digest:
                         idle.append(url)
-                        print(f"Ollama at {url} is back online with the expected model. Resuming work.",
+                        print(f"Ollama at {worker_label(url)} is back online with the expected model. Resuming work.",
                               file=sys.stderr)
                     else:
                         retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
-                        print(f"Ollama at {url} has a different {model} digest. Waiting for the expected model.",
+                        print(f"Ollama at {worker_label(url)} has a different {model} digest. Waiting for the expected model.",
                               file=sys.stderr)
                     continue
 
@@ -413,15 +429,16 @@ def _completed_extractions(
                 except ChunkExtractionError as exc:
                     result = exc
                 except RuntimeError as exc:
+                    controls.finish(url, offline=True)
                     queued.appendleft((index, chunk))
                     retry_at[url] = time.monotonic() + _WORKER_RECONNECT_SECONDS
-                    print(f"Ollama at {url} failed on chunk {index:,}. "
+                    print(f"Ollama at {worker_label(url)} failed on chunk {index:,}. "
                           f"Requeuing the chunk and checking the server every {_WORKER_RECONNECT_SECONDS} seconds. "
                           f"{exc}", file=sys.stderr)
                     continue
+                controls.finish(url)
                 idle.append(url)
                 completed.append((index, url, result))
-            dispatch()
             yield from completed
 
 
@@ -541,10 +558,21 @@ def build_knowledge_graph(
 
     with requests.Session() as session:
         session.trust_env = False
-        model_digest = _get_model_digest(session, urls[0], model)
-        for url in urls[1:]:
-            if _get_model_digest(session, url, model) != model_digest:
-                raise ValueError(f"{model} at {url} has a different digest from {urls[0]}")
+        offline = set()
+        digests = {}
+        for url in urls:
+            try:
+                digests[url] = _get_model_digest(session, url, model)
+            except RuntimeError as exc:
+                offline.add(url)
+                if len(offline) == len(urls):
+                    raise
+                print(f"Waiting for {worker_label(url)} to rejoin. {exc}", file=sys.stderr)
+        first = next(iter(digests))
+        model_digest = digests[first]
+        for url, digest in digests.items():
+            if digest != model_digest:
+                raise ValueError(f"{model} at {url} has a different digest from {first}")
         chunks: list[SourceChunk] = (
             _load_corpus_chunks(corpus) if corpus is not None
             else _load_chunks(input_paths, chunk_chars, overlap_chars, conference)
@@ -604,7 +632,8 @@ def build_knowledge_graph(
             jobs = ((index, chunk) for index, (chunk, key) in enumerate(zip(selected, keys), 1)
                     if key not in initially_saved)
             failures = {}
-            with closing(_completed_extractions(session, urls, model, model_digest, jobs, timeout)) as completed:
+            title = f"Graph extraction / {corpus.stem if corpus else input_paths[0].stem}"
+            with closing(_completed_extractions(session, urls, model, model_digest, jobs, timeout, title, offline)) as completed:
                 for index, (chunk, key) in enumerate(zip(selected, keys), 1):
                     # Save completed results as they arrive and assemble the graph in source order.
                     while key not in saved and index not in failures:
@@ -629,7 +658,8 @@ def build_knowledge_graph(
                             db.execute("DELETE FROM extraction_failures WHERE key = ?", (finished_key,))
                         saved.add(finished_key)
                         if len(urls) > 1:
-                            print(f"Checkpointed chunk {finished:,}/{len(selected):,} from {url}", file=sys.stderr)
+                            print(f"Checkpointed chunk {finished:,}/{len(selected):,} from {worker_label(url)}",
+                                  file=sys.stderr)
 
                     if index in failures:
                         error = failures.pop(index)

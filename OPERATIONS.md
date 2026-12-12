@@ -26,6 +26,30 @@ stop_job() {
 }
 ```
 
+## Remove or restore a worker during a run
+
+Open **Cluster Workers** on Ceres's Windows desktop, or run this from the
+repository root in WSL.
+
+```bash
+python3 -m scripts.worker_pools
+```
+
+1. Find the machine under the correct job. Enter its number and confirm with
+   `y`. Each entry controls one assignment.
+2. **Draining** means the current extraction chunk, embedding batch or
+   Docling page range is finishing. Wait for **Removed** before repurposing
+   the machine. Check for other assignments on the same machine.
+3. To restore it to that job, select its number again and confirm.
+   Press Enter to refresh or `Q` to close. Use `--once` for a snapshot.
+
+Closing the window leaves the selection in effect. Removing every worker
+pauses remaining work until you restore one. A job restart uses the workers
+in its launch command. No remote services are stopped or models unloaded.
+**Waiting for Ollama** means the extractor will retry that worker automatically.
+Removing it also suspends those checks. Docling entries represent individual
+worker processes launched from Ceres, each controlling its own page requests.
+
 ## Enable SSH on a Windows worker
 
 On Venus, Jupiter, or Neptune, open **Administrator PowerShell** in the
@@ -166,6 +190,20 @@ Both indexing commands share the same run lock.
 docker compose up -d --wait qdrant &&
   start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
     .venv/bin/python -u -m scraper.index_qdrant --corpus data/retrieval/corpus.json \
+    --worker http://192.168.68.59:11434 http://192.168.68.59:8001 \
+    --worker http://192.168.68.74:11434 http://192.168.68.74:8001
+```
+
+**Start or resume historical conference embeddings** on Neptune and Callisto.
+This indexes the prepared PDF passages in `lds_passages` with the same passage
+IDs used by the historical graph extractor. The command uses the shared
+indexing lock and log.
+
+```bash
+docker compose up -d --wait qdrant &&
+  start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
+    .venv/bin/python -u -m scraper.index_qdrant \
+    --corpus data/retrieval/historical-conference-reports.json \
     --worker http://192.168.68.59:11434 http://192.168.68.59:8001 \
     --worker http://192.168.68.74:11434 http://192.168.68.74:8001
 ```

@@ -8,6 +8,7 @@ import json
 import math
 import subprocess
 import textwrap
+import time
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -22,6 +23,7 @@ from urllib3.util import Retry
 
 from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
+from scripts.worker_pools import POLL_SECONDS, worker_pool
 
 
 DENSE_MODEL = "bge-m3:latest"
@@ -219,31 +221,45 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 return pending
         return None
 
-    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+    with worker_pool(f"Qdrant embeddings / {collection}", workers) as controls, ThreadPoolExecutor(max_workers=len(workers)) as pool:
         active = {}
         available = deque(workers)
+        pending = None
         while available or active:
-            while available and (pending := next_batch()):
+            for _ in range(len(available)):
+                if pending is None:
+                    pending = next_batch()
+                if pending is None:
+                    break
                 worker = available.popleft()
+                if not controls.start(worker, f"batch of {len(pending)} passages"):
+                    available.append(worker)
+                    continue
                 active[pool.submit(_embed_batch, worker, pending, via_windows)] = (worker, pending)
+                pending = None
             if not active:
-                break
-            completed, _ = wait(active, return_when=FIRST_COMPLETED)
+                if pending is None:
+                    break
+                time.sleep(POLL_SECONDS)
+                continue
+            completed, _ = wait(active, timeout=POLL_SECONDS if pending else None, return_when=FIRST_COMPLETED)
             for future in completed:
-                worker, pending = active.pop(future)
+                worker, batch = active.pop(future)
                 try:
                     points = future.result()
                 except (requests.RequestException, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError) as exc:
                     if not active and not available:
                         raise
-                    print(f"{worker[0]} stopped embedding batches. Requeued {len(pending)} passages. {exc}", flush=True)
-                    retry_batches.append(pending)
+                    controls.retire(worker)
+                    print(f"{worker[0]} stopped embedding batches. Requeued {len(batch)} passages. {exc}", flush=True)
+                    retry_batches.append(batch)
                     continue
                 response = session.put(points_url, params={"wait": "true"}, json={"points": points}, timeout=_TIMEOUT)
                 response.raise_for_status()
                 if response.json()["result"]["status"] != "completed":
                     raise RuntimeError("Qdrant did not confirm the upsert")
                 written += len(points)
+                controls.finish(worker)
                 worker_note = f" via {worker[0]}" if len(workers) > 1 else ""
                 print(f"{collection}: indexed {written:,}, reused {skipped:,}{worker_note}", flush=True)
                 available.append(worker)

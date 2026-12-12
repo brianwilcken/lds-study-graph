@@ -1,0 +1,33 @@
+"""Ceres worker roster and SSH connection settings."""
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+WORKERS = (
+    ("Jupiter", "192.168.68.70"),
+    ("Saturn", "192.168.68.68"),
+    ("Venus", "192.168.68.57"),
+    ("Pluto", "192.168.68.58"),
+    ("Neptune", "192.168.68.59"),
+    ("Callisto", "192.168.68.74"),
+)
+SSH_DIR = Path.home() / ".ssh"
+IDENTITY = SSH_DIR / "lds_cluster"
+HOST_KEYS = SSH_DIR / "lds_cluster_known_hosts"
+_NAMES_BY_ADDRESS = {address: name for name, address in WORKERS}
+
+
+def worker_label(url: str) -> str:
+    """Retain the endpoint alongside the name of a known cluster worker."""
+    name = _NAMES_BY_ADDRESS.get(urlsplit(url).hostname)
+    return f"{name} ({url})" if name else url
+
+
+def ssh_command(address: str, command: str) -> list[str]:
+    return [
+        "ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+        "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={HOST_KEYS}",
+        "-o", "GlobalKnownHostsFile=/dev/null", "-o", "HostKeyAlgorithms=ssh-ed25519",
+        "-o", "IdentitiesOnly=yes", "-i", str(IDENTITY), f"bmwin@{address}", command,
+    ]
