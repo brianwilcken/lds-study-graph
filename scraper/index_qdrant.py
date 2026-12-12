@@ -8,7 +8,9 @@ import json
 import math
 import subprocess
 import textwrap
+from collections import deque
 from collections.abc import Iterator
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from itertools import chain, islice
 from pathlib import Path
 from urllib.parse import quote
@@ -164,6 +166,90 @@ def _sparse_vectors(
     return vectors
 
 
+def _session() -> requests.Session:
+    session = requests.Session()
+    session.trust_env = False
+    adapter = HTTPAdapter(max_retries=Retry(
+        total=4, backoff_factor=2, allowed_methods={"GET", "POST", "PUT"},
+        status_forcelist=(429, 502, 503, 504),
+    ))
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
+def _pending_batches(session, points_url, passages, batch_size):
+    while batch := dict(islice(passages, batch_size)):
+        for payload in batch.values():
+            serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            payload["content_hash"] = hashlib.sha256(serialized.encode()).hexdigest()
+        response = session.post(points_url, json={"ids": list(batch), "with_payload": ["content_hash"]},
+                                timeout=_TIMEOUT)
+        response.raise_for_status()
+        saved = {point["id"]: (point.get("payload") or {}).get("content_hash")
+                 for point in response.json()["result"]}
+        pending = {point_id: payload for point_id, payload in batch.items()
+                   if saved.get(point_id) != payload["content_hash"]}
+        yield pending, len(batch) - len(pending)
+
+
+def _embed_batch(worker, pending, via_windows):
+    ollama_url, fastembed_url = worker
+    texts = [payload["text"] for payload in pending.values()]
+    if any(not text.strip() for text in texts):
+        raise ValueError("The input contains a chunk with no text")
+    with _session() as session:
+        dense = _dense_vectors(session, ollama_url, texts, via_windows)
+        sparse = _sparse_vectors(session, fastembed_url, texts)
+    return [{"id": point_id, "payload": payload, "vector": {"dense": d, "sparse": s}}
+            for (point_id, payload), d, s in zip(pending.items(), dense, sparse, strict=True)]
+
+
+def _index_batches(session, points_url, batches, workers, via_windows, collection):
+    written = skipped = 0
+    retry_batches = deque()
+
+    def next_batch():
+        nonlocal skipped
+        if retry_batches:
+            return retry_batches.popleft()
+        for pending, reused in batches:
+            skipped += reused
+            if pending:
+                return pending
+        return None
+
+    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+        active = {}
+        available = deque(workers)
+        while available or active:
+            while available and (pending := next_batch()):
+                worker = available.popleft()
+                active[pool.submit(_embed_batch, worker, pending, via_windows)] = (worker, pending)
+            if not active:
+                break
+            completed, _ = wait(active, return_when=FIRST_COMPLETED)
+            for future in completed:
+                worker, pending = active.pop(future)
+                try:
+                    points = future.result()
+                except (requests.RequestException, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+                    if not active and not available:
+                        raise
+                    print(f"{worker[0]} stopped embedding batches. Requeued {len(pending)} passages. {exc}", flush=True)
+                    retry_batches.append(pending)
+                    continue
+                response = session.put(points_url, params={"wait": "true"}, json={"points": points}, timeout=_TIMEOUT)
+                response.raise_for_status()
+                if response.json()["result"]["status"] != "completed":
+                    raise RuntimeError("Qdrant did not confirm the upsert")
+                written += len(points)
+                worker_note = f" via {worker[0]}" if len(workers) > 1 else ""
+                print(f"{collection}: indexed {written:,}, reused {skipped:,}{worker_note}", flush=True)
+                available.append(worker)
+    return written, skipped
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--talks", type=Path, help="Raw conference talks JSON")
@@ -173,6 +259,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--ollama-via-windows", action="store_true", help="Use Windows curl.exe from WSL to reach Ollama")
     parser.add_argument("--fastembed-url", default="http://127.0.0.1:8001")
+    parser.add_argument("--worker", action="append", nargs=2, metavar=("OLLAMA_URL", "FASTEMBED_URL"),
+                        help="Repeat to distribute embedding batches across endpoint pairs")
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--limit-per-source", type=int, help="Index only the first N chunks of each supplied input")
     args = parser.parse_args(argv)
@@ -186,54 +274,29 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("provide --talks, --corpus, or both")
     if args.batch_size < 1 or (args.limit_per_source is not None and args.limit_per_source < 1):
         parser.error("batch size and chunk limit must be positive")
+    if args.worker and args.ollama_via_windows:
+        parser.error("--worker requires direct access to its Ollama endpoints")
 
     passages = chain.from_iterable(islice(source, args.limit_per_source) for source in sources)
     collection_url = f"{args.qdrant_url.rstrip('/')}/collections/{quote(args.collection, safe='')}"
-    ollama_url = args.ollama_url.rstrip("/")
-    fastembed_url = args.fastembed_url.rstrip("/")
+    workers = list(dict.fromkeys((dense.rstrip("/"), sparse.rstrip("/"))
+                                for dense, sparse in (args.worker or [(args.ollama_url, args.fastembed_url)])))
     points_url = f"{collection_url}/points"
-    written = skipped = 0
     try:
-        with requests.Session() as session:
-            session.trust_env = False
-            adapter = HTTPAdapter(max_retries=Retry(
-                total=4, backoff_factor=2, allowed_methods={"GET", "POST", "PUT"},
-                status_forcelist=(429, 502, 503, 504),
-            ))
-            session.mount("http://", adapter)
-            session.mount("https://", adapter)
-            tags = _ollama_request(session, f"{ollama_url}/api/tags", args.ollama_via_windows)["models"]
-            digest = next((model["digest"] for model in tags if model["name"] == DENSE_MODEL), None)
-            if not digest:
-                raise ValueError(f"Ollama at {ollama_url} does not list {DENSE_MODEL}")
-            _ensure_collection(session, collection_url, {**_MODEL_METADATA, "dense_model_digest": digest})
-            while batch := dict(islice(passages, args.batch_size)):
-                for payload in batch.values():
-                    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                    payload["content_hash"] = hashlib.sha256(serialized.encode()).hexdigest()
-                response = session.post(points_url, json={"ids": list(batch), "with_payload": ["content_hash"]},
-                                        timeout=_TIMEOUT)
-                response.raise_for_status()
-                saved = {point["id"]: (point.get("payload") or {}).get("content_hash")
-                         for point in response.json()["result"]}
-                pending = {point_id: payload for point_id, payload in batch.items()
-                           if saved.get(point_id) != payload["content_hash"]}
-                skipped += len(batch) - len(pending)
-                if not pending:
-                    continue
-                texts = [payload["text"] for payload in pending.values()]
-                if any(not text.strip() for text in texts):
-                    raise ValueError("The input contains a chunk with no text")
-                dense = _dense_vectors(session, ollama_url, texts, args.ollama_via_windows)
-                sparse = _sparse_vectors(session, fastembed_url, texts)
-                points = [{"id": point_id, "payload": payload, "vector": {"dense": d, "sparse": s}}
-                          for (point_id, payload), d, s in zip(pending.items(), dense, sparse)]
-                response = session.put(points_url, params={"wait": "true"}, json={"points": points}, timeout=_TIMEOUT)
-                response.raise_for_status()
-                if response.json()["result"]["status"] != "completed":
-                    raise RuntimeError("Qdrant did not confirm the upsert")
-                written += len(points)
-                print(f"{args.collection}: indexed {written:,}, reused {skipped:,}", flush=True)
+        with _session() as session:
+            digests = set()
+            for ollama_url, _ in workers:
+                tags = _ollama_request(session, f"{ollama_url}/api/tags", args.ollama_via_windows)["models"]
+                digest = next((model["digest"] for model in tags if model["name"] == DENSE_MODEL), None)
+                if not digest:
+                    raise ValueError(f"Ollama at {ollama_url} does not list {DENSE_MODEL}")
+                digests.add(digest)
+            if len(digests) != 1:
+                raise ValueError("Embedding workers have different BGE-M3 model digests")
+            _ensure_collection(session, collection_url, {**_MODEL_METADATA, "dense_model_digest": digests.pop()})
+            written, skipped = _index_batches(session, points_url,
+                                              _pending_batches(session, points_url, passages, args.batch_size),
+                                              workers, args.ollama_via_windows, args.collection)
     except requests.HTTPError as exc:
         parser.exit(1, f"{parser.prog}: {exc}. {exc.response.text[:500]}\n")
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError) as exc:

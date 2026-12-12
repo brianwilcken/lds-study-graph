@@ -845,6 +845,27 @@ For an existing study UI checkout, set
 
 #### Run FastEmbed on Saturn
 
+Saturn uses the native Windows DirectML service for SPLADE++. Run this from the
+checkout in Administrator PowerShell under the account that owns the model cache.
+The installer registers the `SATURN FastEmbed Boot` task and allows Ceres to
+reach port `8001`.
+
+```powershell
+.\scripts\install-windows-sparse-embeddings.ps1 -LanIp 192.168.68.68
+```
+
+From Ceres, check that the endpoint reports `DmlExecutionProvider`.
+
+```bash
+curl -fsS --connect-timeout 5 http://192.168.68.68:8001/health
+```
+
+#### Optional CUDA container on Saturn
+
+Use this procedure when selecting the CUDA container as an alternative to
+DirectML. Disable and stop the `SATURN FastEmbed Boot` task before starting a
+container on port `8001`.
+
 Copy `compose.fastembed-saturn.yaml` to Saturn. It builds a CUDA-enabled
 FastEmbed image and requests one NVIDIA GPU. Docker Desktop needs its WSL 2
 backend and an NVIDIA driver with CUDA support. From the folder containing
@@ -886,7 +907,7 @@ After the test passes, stop the existing indexer on Ceres and rerun it with
 `--fastembed-url http://192.168.68.68:8001`. The indexer reuses the existing
 Qdrant collection and its completed points.
 
-#### Start Saturn's services before Windows sign-in
+#### Start Saturn's Ollama before Windows sign-in
 
 Copy `scripts/register-saturn-startup.ps1` to a local Windows folder on Saturn.
 Run it in Administrator PowerShell under the Windows account that installed
@@ -902,6 +923,8 @@ account's model directory and environment. Use `-OllamaPath` if the executable
 is outside the standard user installation directory. Disable Ollama's sign-in
 startup entry in Windows **Settings → Apps → Startup** so the boot task owns
 the server. [Ollama environment settings](https://docs.ollama.com/faq#setting-environment-variables-on-windows)
+
+#### Optional CUDA container startup before Windows sign-in
 
 Docker Desktop starts at sign-in. To run FastEmbed at boot, move the Compose
 project to Docker Engine inside Saturn's `Ubuntu` WSL 2 distro. In Saturn

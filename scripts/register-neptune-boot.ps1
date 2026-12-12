@@ -7,6 +7,10 @@ param(
     [Parameter(ParameterSetName = 'Register')]
     [int]$OllamaPort = 11434,
 
+    [Parameter(ParameterSetName = 'Register')]
+    [ValidateSet('FastEmbed', 'Ollama')]
+    [string[]]$Services = @('FastEmbed', 'Ollama'),
+
     [Parameter(Mandatory, ParameterSetName = 'Serve')]
     [ValidateSet('FastEmbed', 'Ollama')]
     [string]$Service,
@@ -14,11 +18,21 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Serve')]
     [int]$Port,
 
+    [ValidateSet('DmlExecutionProvider', 'CPUExecutionProvider')]
+    [string]$SparseProvider = 'DmlExecutionProvider',
+
+    [switch]$OllamaCpuOnly,
+
+    [switch]$OllamaVulkanOnly,
+
     [ValidateSet('0.0.0.0', '127.0.0.1')]
     [string]$ListenAddress = '0.0.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($OllamaCpuOnly -and $OllamaVulkanOnly) {
+    throw 'Choose either Ollama CPU-only or Vulkan-only mode.'
+}
 $root = Join-Path $env:LOCALAPPDATA 'LdsStudyGraph'
 $fastembed = Join-Path $root 'FastEmbed'
 $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
@@ -83,15 +97,27 @@ public static class NeptuneServiceJob {
 
     if ($Service -eq 'FastEmbed') {
         $executable = $python
+        # The original DirectML server already defaults to this provider.
         $arguments = '"{0}" --model-dir "{1}" --host {2} --port {3}' -f
             $server, $model, $ListenAddress, $Port
+        if ($SparseProvider -ne 'DmlExecutionProvider') {
+            $arguments += " --provider $SparseProvider"
+        }
         $workingDirectory = $fastembed
     } else {
         $executable = $ollama
         $arguments = 'serve'
         $workingDirectory = Split-Path -Parent $ollama
         $env:OLLAMA_HOST = "${ListenAddress}:$Port"
-        $env:OLLAMA_VULKAN = '1'
+        if ($OllamaCpuOnly -or $OllamaVulkanOnly) {
+            $env:CUDA_VISIBLE_DEVICES = '-1'
+            $env:HIP_VISIBLE_DEVICES = '-1'
+        }
+        if ($OllamaCpuOnly) {
+            $env:OLLAMA_VULKAN = '0'
+        } else {
+            $env:OLLAMA_VULKAN = '1'
+        }
         if (-not $env:OLLAMA_MODELS) {
             $env:OLLAMA_MODELS = Join-Path $env:USERPROFILE '.ollama\models'
         }
@@ -108,7 +134,10 @@ public static class NeptuneServiceJob {
     exit 1
 }
 
-foreach ($path in $ollama, $python, $server, (Join-Path $model 'model.onnx')) {
+$requiredFiles = @()
+if ($Services -contains 'Ollama') { $requiredFiles += $ollama }
+if ($Services -contains 'FastEmbed') { $requiredFiles += $python, $server, (Join-Path $model 'model.onnx') }
+foreach ($path in $requiredFiles) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required service file is missing at $path."
     }
@@ -127,13 +156,16 @@ $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) 
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $powershell = Join-Path $PSHOME 'powershell.exe'
 
-foreach ($entry in @{ Name = 'FastEmbed'; Port = $FastEmbedPort }, @{ Name = 'Ollama'; Port = $OllamaPort }) {
-    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Service {1} -Port {2} -ListenAddress {3}' -f
-        $launcher, $entry.Name, $entry.Port, $ListenAddress
+$ports = @{ FastEmbed = $FastEmbedPort; Ollama = $OllamaPort }
+foreach ($name in $Services) {
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Service {1} -Port {2} -ListenAddress {3} -SparseProvider {4}' -f
+        $launcher, $name, $ports[$name], $ListenAddress, $SparseProvider
+    if ($name -eq 'Ollama' -and $OllamaCpuOnly) { $arguments += ' -OllamaCpuOnly' }
+    if ($name -eq 'Ollama' -and $OllamaVulkanOnly) { $arguments += ' -OllamaVulkanOnly' }
     $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $root
-    Register-ScheduledTask -TaskName "NEPTUNE $($entry.Name) Boot" -Action $action -Trigger $trigger `
+    Register-ScheduledTask -TaskName "$env:COMPUTERNAME $name Boot" -Action $action -Trigger $trigger `
         -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-Get-ScheduledTask -TaskName 'NEPTUNE FastEmbed Boot', 'NEPTUNE Ollama Boot' |
+Get-ScheduledTask -TaskName @($Services | ForEach-Object { "$env:COMPUTERNAME $_ Boot" }) |
     Select-Object TaskName, State

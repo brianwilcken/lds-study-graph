@@ -78,8 +78,9 @@ def _passage(
     }
 
 
-def _prose_passages(document: dict, reference: str, url: str, text: str, *, chapter=None, identity=None):
-    for part, excerpt in enumerate(textwrap.wrap(" ".join(text.split()), _CHUNK_CHARS), 1):
+def _prose_passages(document: dict, reference: str, url: str, text: str, *,
+                    chapter=None, identity=None, chunk_chars: int = _CHUNK_CHARS):
+    for part, excerpt in enumerate(textwrap.wrap(" ".join(text.split()), chunk_chars), 1):
         yield _passage(document, reference, url, excerpt, part=part, chapter=chapter, identity=identity)
 
 

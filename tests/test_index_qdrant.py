@@ -35,3 +35,31 @@ def test_sparse_vectors_combine_long_passage_windows_without_mixing_documents(mo
         {"indices": [3], "values": [0.4]},
     ]
     assert posted == [["faith", "light"], ["hope"]]
+
+
+def test_embedding_pool_reassigns_a_failed_batch_and_preserves_reuse_count(monkeypatch):
+    unavailable = ("unavailable", "unavailable")
+    healthy = ("healthy", "healthy")
+    batches = iter([({"a": {}}, 2), ({"b": {}}, 0), ({}, 1)])
+    written = []
+
+    def embed(worker, pending, via_windows):
+        if worker == unavailable:
+            raise RuntimeError("worker disconnected")
+        return [{"id": point_id} for point_id in pending]
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"result": {"status": "completed"}}
+
+    class Session:
+        def put(self, url, *, params, json, timeout):
+            written.extend(point["id"] for point in json["points"])
+            return Response()
+
+    monkeypatch.setattr(index_qdrant, "_embed_batch", embed)
+    assert index_qdrant._index_batches(Session(), "points", batches, [unavailable, healthy], False, "passages") == (2, 3)
+    assert sorted(written) == ["a", "b"]

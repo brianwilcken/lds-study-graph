@@ -111,6 +111,34 @@ start_job data/knowledge-graph/2026-run.lock data/knowledge-graph/backfill.log \
   --output-dir data/knowledge-graph
 ```
 
+**Prepare the historical conference reports.** The builder checks the completed
+Docling queue against the scan manifest and writes a separate corpus in newest
+conference order. Passages cite their PDF page. Generate it before starting the
+historical extractor.
+
+```bash
+data/retrieval/docling-venv/bin/python -m scraper.build_conference_corpus
+```
+
+**Start historical node and edge extraction** on Jupiter, Saturn, Venus, and
+Pluto. Use the same command to resume from the historical checkpoint.
+
+```bash
+start_job data/knowledge-graph/historical-conference-reports/run.lock \
+  data/knowledge-graph/historical-conference-reports/run.log \
+  .venv/bin/python -u -m scraper.knowledge_graph \
+  --corpus data/retrieval/historical-conference-reports.json --model gemma4:26b \
+  --ollama-url http://192.168.68.70:11434 \
+  --ollama-url http://192.168.68.68:11434 \
+  --ollama-url http://192.168.68.57:11434 \
+  --ollama-url http://192.168.68.58:11434 \
+  --output-dir data/knowledge-graph/historical-conference-reports
+```
+
+```bash
+stop_job 'scraper\.knowledge_graph --corpus data/retrieval/historical-conference-reports\.json( |$)'
+```
+
 ## Qdrant embeddings
 
 **Stop indexing.** The Qdrant collection stays available.
@@ -128,4 +156,30 @@ docker compose up -d --wait qdrant &&
     .venv/bin/python -u -m scraper.index_qdrant \
     --talks data/all-talks.json --corpus data/retrieval/corpus.json \
     --ollama-url http://192.168.68.59:11434 --fastembed-url http://192.168.68.59:8001
+```
+
+**Resume corpus-only indexing** on Neptune and Callisto. Each available worker
+takes one batch at a time. The indexer reuses completed points in `lds_passages`.
+Both indexing commands share the same run lock.
+
+```bash
+docker compose up -d --wait qdrant &&
+  start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
+    .venv/bin/python -u -m scraper.index_qdrant --corpus data/retrieval/corpus.json \
+    --worker http://192.168.68.59:11434 http://192.168.68.59:8001 \
+    --worker http://192.168.68.74:11434 http://192.168.68.74:8001
+```
+
+Ollama serves `bge-m3:latest` on port `11434`. FastEmbed serves
+`prithivida/Splade_PP_en_v1` on port `8001`. To use another worker, supply its
+address to the corresponding flags above. Keep the BGE-M3 model digest and
+SPLADE++ model revision consistent when switching workers.
+
+To provision sparse embeddings on a Windows worker, run this from the repo in
+Administrator PowerShell. Replace the LAN address with the worker’s address and
+set `-Provider CPUExecutionProvider` when the GPU is reserved for other work.
+The installer defaults to DirectML and registers FastEmbed to start at boot.
+
+```powershell
+.\scripts\install-windows-sparse-embeddings.ps1 -LanIp 192.168.68.58
 ```

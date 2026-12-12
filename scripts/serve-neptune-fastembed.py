@@ -1,4 +1,4 @@
-"""Serve NEPTUNE's SPLADE++ model through ONNX Runtime DirectML."""
+"""Serve SPLADE++ on Windows through ONNX Runtime DirectML or CPU."""
 
 import argparse
 from contextlib import asynccontextmanager
@@ -34,35 +34,38 @@ class EmbeddingRequest(BaseModel):
     input_type: Literal["query", "passage"] = "passage"
 
 
-def create_app(model_dir: Path) -> FastAPI:
+def create_app(model_dir: Path, provider: str = PROVIDER) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        encoder = DirectMLSplade(
+        gpu = provider == PROVIDER
+        encoder_type = DirectMLSplade if gpu else SpladePP
+        encoder = encoder_type(
             model_name=MODEL, cache_dir=str(model_dir.parent),
             specific_model_path=str(model_dir), local_files_only=True,
-            providers=[(PROVIDER, {"device_id": GPU_DEVICE})],
+            providers=[(PROVIDER, {"device_id": GPU_DEVICE})] if gpu else [provider],
         )
         session = encoder.model
-        if session is None or session.get_providers()[0] != PROVIDER:
-            raise RuntimeError("SPLADE++ could not start with the DirectML execution provider")
+        if session is None or session.get_providers()[0] != provider:
+            raise RuntimeError(f"SPLADE++ could not start with {provider}")
         session.disable_fallback()
 
         sample = next(encoder.query_embed("SPLADE++ startup check"))
-        profile = Path(session.end_profiling())
-        try:
-            events = json.loads(profile.read_bytes())
-            if sample.indices.size == 0 or not any(
-                event.get("args", {}).get("provider") == PROVIDER for event in events
-            ):
-                raise RuntimeError("SPLADE++ startup check did not execute a DirectML operator")
-        finally:
-            profile.unlink()
+        if gpu:
+            profile = Path(session.end_profiling())
+            try:
+                events = json.loads(profile.read_bytes())
+                if not any(event.get("args", {}).get("provider") == provider for event in events):
+                    raise RuntimeError("SPLADE++ startup check did not execute a DirectML operator")
+            finally:
+                profile.unlink()
+        if sample.indices.size == 0:
+            raise RuntimeError("SPLADE++ returned an empty startup embedding")
 
         app.state.encoder = encoder
-        LOG.info("%s ready on %s adapter %d", MODEL, PROVIDER, GPU_DEVICE)
+        LOG.info("%s ready on %s", MODEL, provider)
         yield
 
-    app = FastAPI(title="NEPTUNE FastEmbed", lifespan=lifespan)
+    app = FastAPI(title="FastEmbed SPLADE++", lifespan=lifespan)
 
     @app.get("/health")
     async def health():
@@ -99,5 +102,6 @@ if __name__ == "__main__":
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
+    parser.add_argument("--provider", choices=(PROVIDER, "CPUExecutionProvider"), default=PROVIDER)
     args = parser.parse_args()
-    uvicorn.run(create_app(args.model_dir.resolve()), host=args.host, port=args.port, workers=1)
+    uvicorn.run(create_app(args.model_dir.resolve(), args.provider), host=args.host, port=args.port, workers=1)
