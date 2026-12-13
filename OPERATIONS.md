@@ -1,5 +1,7 @@
 # Start and stop pipeline jobs
 
+See [the Jupiter migration runbook](JUPITER-MIGRATION.md) for the host cutover.
+
 Run these commands in Bash from the repository root on Ceres. Paste these two
 functions once per shell. Start commands run in the background and reuse the
 existing checkpoints. Stop commands preserve saved work.
@@ -28,7 +30,7 @@ stop_job() {
 
 ## Remove or restore a worker during a run
 
-Open **Cluster Workers** on Ceres's Windows desktop, or run this from the
+Open **Cluster Workers** on Jupiter's Windows desktop, or run this from the
 repository root in WSL.
 
 ```bash
@@ -57,7 +59,23 @@ pauses remaining work until you restore one. A job restart uses the workers
 in its launch command. No remote services are stopped or models unloaded.
 **Waiting for Ollama** means the extractor will retry that worker automatically.
 Removing it also suspends those checks. Docling entries represent individual
-worker processes launched from Ceres, each controlling its own page requests.
+worker processes launched by the coordinator, each controlling its own page requests.
+
+## Jupiter's desktop cluster tools
+
+**Cluster Status** checks worker services, Windows sessions, and Jupiter's
+web, database, and import runners. **Cluster Workers** uses Jupiter's live
+assignment registry. **Cluster Shutdown** can power off Saturn, Venus, Pluto,
+Neptune, or Callisto individually or together. Jupiter handles the commands
+and stays online.
+
+To reinstall the shortcuts, run this in Jupiter PowerShell as the desktop user.
+
+```powershell
+$installer = wsl.exe --distribution Ubuntu --user bmwin --exec /usr/bin/cat /home/bmwin/lds-study-graph/scripts/install-cluster-shortcuts.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Could not read the cluster shortcut installer.' }
+& ([scriptblock]::Create($installer -join [Environment]::NewLine))
+```
 
 ## Enable SSH on a Windows worker
 
