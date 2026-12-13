@@ -1,4 +1,4 @@
-"""Manage live worker assignments on the Ceres controller."""
+"""Manage live worker assignments on the Jupiter coordinator."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from scripts.cluster_hosts import WORKERS
+from scripts.cluster_hosts import COORDINATOR, WORKERS, on_coordinator
 
 DATABASE = Path(__file__).resolve().parents[1] / "data" / "worker-pools.sqlite3"
 POLL_SECONDS = 1.0
@@ -186,7 +186,7 @@ def status(row) -> str:
 
 
 def display(rows):
-    print("\nCluster Workers")
+    print(f"\nCluster Workers · {COORDINATOR[0]} coordinator")
     if not rows:
         print("\nNo running jobs have registered worker controls.")
     previous = None
@@ -215,6 +215,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="Show assignments and exit")
     args = parser.parse_args()
+    if not on_coordinator():
+        print(f"Open Cluster Workers on {COORDINATOR[0]} to manage the live assignments.", file=sys.stderr)
+        return 1
     try:
         while True:
             rows = snapshot()

@@ -1,4 +1,4 @@
-"""Force shutdown of selected Windows inference workers from Ceres."""
+"""Force shutdown of selected Windows inference peers from Jupiter."""
 
 from __future__ import annotations
 
@@ -6,11 +6,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
 
-from cluster_hosts import HOST_KEYS, IDENTITY, WORKERS, ssh_command
+from cluster_hosts import COORDINATOR, HOST_KEYS, IDENTITY, SHUTDOWN_WORKERS, on_coordinator, ssh_command
 
 
 def contact(worker: tuple[str, str], *, check: bool) -> tuple[bool, str]:
     name, address = worker
+    if worker not in SHUTDOWN_WORKERS:
+        return False, f"{name}   This computer is outside the shutdown roster."
     command = "whoami.exe /priv" if check else "shutdown.exe /s /f /t 5"
     try:
         result = subprocess.run(
@@ -30,14 +32,14 @@ def contact(worker: tuple[str, str], *, check: bool) -> tuple[bool, str]:
 
 
 def select_workers() -> tuple[tuple[str, str], ...]:
-    all_option = len(WORKERS) + 1
-    print("Force shutdown cluster workers\n")
-    for number, (name, address) in enumerate(WORKERS, 1):
+    all_option = len(SHUTDOWN_WORKERS) + 1
+    print(f"Force shutdown cluster workers · {COORDINATOR[0]} coordinator\n")
+    for number, (name, address) in enumerate(SHUTDOWN_WORKERS, 1):
         print(f"{number}) {name:<8} {address}")
-    print(f"{all_option}) All six workers. Ceres stays on.")
+    print(f"{all_option}) All five inference peers. {COORDINATOR[0]} stays on.")
     print("0) Cancel\n")
-    selections = {str(number): (worker,) for number, worker in enumerate(WORKERS, 1)}
-    selections[str(all_option)] = WORKERS
+    selections = {str(number): (worker,) for number, worker in enumerate(SHUTDOWN_WORKERS, 1)}
+    selections[str(all_option)] = SHUTDOWN_WORKERS
     while True:
         choice = input("Select a number [0] ").strip()
         if choice in {"", "0"}:
@@ -54,7 +56,10 @@ def main() -> int:
     tests.add_argument("--preview", action="store_true", help="Show the menu and selection without sending a command")
     args = parser.parse_args()
     try:
-        workers = WORKERS if args.check else select_workers()
+        if not args.preview and not on_coordinator():
+            print(f"Open Cluster Shutdown on {COORDINATOR[0]}.")
+            return 1
+        workers = SHUTDOWN_WORKERS if args.check else select_workers()
         if not workers:
             return 0
         names = ", ".join(name for name, _ in workers)
