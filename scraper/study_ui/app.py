@@ -7,6 +7,7 @@ import logging
 import os
 import re
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
@@ -14,11 +15,11 @@ from time import monotonic
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scraper.study_ui import commentary, imports_api, retrieval
+from scraper.study_ui import auth, commentary, imports_api, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
 from scraper.study_ui.sample import EDGES, EXPLANATION, NODES, PASSAGES, QUESTION
@@ -31,8 +32,16 @@ _STOP_WORDS = frozenset(
     "used was were what when where which who will with would".split()
 )
 
-app = FastAPI(title="LDS Study Graph")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    auth.initialize()
+    yield
+
+
+app = FastAPI(title="Scripture Study Graph", lifespan=lifespan)
+app.middleware("http")(auth.authorize)
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
+app.include_router(auth.router)
 app.include_router(imports_api.router)
 
 
@@ -98,14 +107,22 @@ def workspace() -> FileResponse:
     return FileResponse(_STATIC / "index.html")
 
 
+@app.get("/login", include_in_schema=False)
+def login_page(request: Request) -> Response:
+    if request.state.user:
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(_STATIC / "login.html")
+
+
 @app.get("/api/workspace")
 def workspace_data(request: Request) -> dict:
+    user = request.state.user
+    elevated = user["role"] == "elevated"
     if _MODE == "sample":
         return {
             "mode": "sample", "collections": SAMPLE_COLLECTIONS,
-            "example": _search(SearchRequest(question=QUESTION)),
+            "example": _search(SearchRequest(question=QUESTION)), "user": user,
         }
-    local = imports_api.is_local(request)
     notice = ""
     try:
         ready = retrieval.ready_collections()
@@ -114,30 +131,33 @@ def workspace_data(request: Request) -> dict:
         ready = frozenset()
         notice = str(exc)
     collections = {key: name for key, name in retrieval.COLLECTIONS.items()
-                   if key in ready and (local or key != "imported")}
+                   if key in ready and (elevated or key != "imported")}
     default_model = os.getenv("LDS_STUDY_COMMENTARY_MODEL", commentary.DEFAULT_MODEL)
     if default_model not in commentary.MODEL_OPTIONS:
         default_model = commentary.DEFAULT_MODEL
     return {"mode": "live", "collections": collections, "collections_notice": notice,
-            "models": commentary.MODEL_OPTIONS, "default_model": default_model, "example": None, "imports": local}
+            "models": commentary.MODEL_OPTIONS, "default_model": default_model, "example": None,
+            "imports": elevated, "user": user}
 
 
 @app.post("/api/search")
 def search(request: SearchRequest, browser: Request) -> dict:
     if not request.question.strip():
         raise HTTPException(422, "Enter a question to search.")
-    if set(request.collections) - retrieval.COLLECTIONS.keys():
+    requested = request.collections
+    explicit_sources = "collections" in request.model_fields_set
+    if set(requested) - retrieval.COLLECTIONS.keys():
         raise HTTPException(422, "Select a supported source collection.")
-    if "imported" in request.collections and not imports_api.is_local(browser):
-        if "collections" in request.model_fields_set:
-            raise HTTPException(403, "Imported files are available from the local workspace.")
-        request = request.model_copy(update={"collections": [key for key in request.collections if key != "imported"]})
+    if "imported" in requested and browser.state.user["role"] != "elevated":
+        if explicit_sources:
+            raise HTTPException(403, "Imported files require elevated access.")
+        requested = [key for key in requested if key != "imported"]
     if _MODE == "sample":
-        return _search(request)
+        return _search(request.model_copy(update={"collections": requested}))
     try:
         ready = retrieval.ready_collections()
-        collections = [key for key in request.collections if key in ready]
-        if "collections" in request.model_fields_set and len(collections) != len(request.collections):
+        collections = [key for key in requested if key in ready]
+        if explicit_sources and len(collections) != len(requested):
             raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
         return retrieval.search(request.question, collections, request.expand)
     except retrieval.RetrievalUnavailable as exc:

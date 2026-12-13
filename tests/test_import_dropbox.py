@@ -9,9 +9,9 @@ from starlette.requests import Request
 
 from scraper import corpus_queue, import_dropbox, import_store
 from scraper.build_corpus import _document, _prose_passages
-from scraper.import_workers import MediaWorker
+from scraper.import_workers import MediaWorker, workers_for
 from scraper.passage_progress import save_count
-from scraper.pipeline_control import set_paused
+from scraper.pipeline_control import PAUSED_FILE, RESUME_FILE, set_paused
 from scraper.study_ui import imports_api, retrieval
 from scraper.web_import import WebPage
 from scripts import worker_pools
@@ -36,7 +36,7 @@ def test_drop_folder_archives_queues_and_imports_after_graph_completion(tmp_path
     data = "A passage about Alma and the people he taught."
     source.write_text(data)
     writes = []
-    monkeypatch.setattr(import_dropbox, "upload_graph", lambda job, path: writes.append((job, path)))
+    monkeypatch.setattr(import_dropbox, "upload_graph", lambda job, path, **_: writes.append((job, path)))
 
     controller = import_dropbox.Controller(root, queue, [], borrow=False)
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -57,12 +57,16 @@ def test_drop_folder_archives_queues_and_imports_after_graph_completion(tmp_path
         assert not writes
 
         corpus_queue.marker(job, "graph", "done").touch()
-        paused, _ = corpus_queue.pause_files(job)
+        paused = job / PAUSED_FILE
         set_paused(paused, True)
         controller.tick(executor, None)
         assert not controller.active
         assert import_store.stage_details(root, record, queue)["neo4j"] == "paused"
         set_paused(paused, False)
+        set_paused(queue / PAUSED_FILE, True)
+        controller.tick(executor, None)
+        assert not controller.active
+        (job / RESUME_FILE).touch()
         controller.tick(executor, None)
         next(iter(controller.active.values())).future.result(timeout=3)
         controller.tick(executor, None)
@@ -108,7 +112,7 @@ def test_prepared_batch_is_registered_and_published_once(tmp_path, monkeypatch):
     passages = list(_prose_passages(document, "Chapter 1", document["url"], "Prepared text."))
     job, _ = corpus_queue.enqueue(queue, {"documents": [document], "chunks": passages})
     published = []
-    monkeypatch.setattr(import_dropbox, "upload_graph", lambda job_id, _: published.append(job_id))
+    monkeypatch.setattr(import_dropbox, "upload_graph", lambda job_id, _, **options: published.append(job_id))
     controller = import_dropbox.Controller(root, queue, [], borrow=False)
     with ThreadPoolExecutor(max_workers=1) as executor:
         controller.tick(executor, None)
@@ -133,6 +137,51 @@ def test_prepared_batch_is_registered_and_published_once(tmp_path, monkeypatch):
         assert published == [job.name]
 
 
+def test_partial_graph_publishes_only_on_request_and_retry_exposes_new_snapshot(tmp_path, monkeypatch):
+    root, queue = tmp_path / "imports", tmp_path / "queue"
+    document = _document("Book", "test", "book", "https://example.test/book", "https://example.test/book")
+    passages = [passage for index in range(3) for passage in _prose_passages(
+        document, f"Chapter {index}", document["url"], f"Prepared passage {index}.")]
+    job, _ = corpus_queue.enqueue(queue, {"documents": [document], "chunks": passages})
+    monkeypatch.setattr(corpus_queue, "GRAPH_EXPORTS", tmp_path / "graphs")
+    monkeypatch.setattr(imports_api, "DEFAULT_QUEUE", queue)
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(root))
+    monkeypatch.setattr(imports_api, "watcher_running", lambda _: True)
+    set_paused(queue / PAUSED_FILE, True)
+    published = []
+    monkeypatch.setattr(import_dropbox, "upload_graph", lambda job_id, _, graph_version: published.append(graph_version))
+    graph = corpus_queue.graph_export(job.name)
+    controller = import_dropbox.Controller(root, queue, [], borrow=False)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        for count, marker in ((1, "failed"), (2, "partial")):
+            import_store.save_json(graph, {"chunks_processed": count, "chunks_total": len(passages),
+                                           "chunks": passages[:count], "failed_chunks": passages[count:]})
+            corpus_queue.marker(job, "graph", marker).touch()
+            save_count(corpus_queue.marker(job, "graph", "progress"), count)
+            controller.tick(executor, None)
+            assert not controller.active and len(published) == count - 1
+            (item,) = import_store.public_status(root, queue)
+            assert item["stages"]["graph"] == "partial" and item["can_publish"]
+            assert item["completed_passages"]["graph"] == count
+            imports_api.publish_saved_graph(item["id"])
+            (item,) = import_store.public_status(root, queue)
+            assert item["stages"]["neo4j"] == "publish_queued" and not item["can_publish"]
+            controller.tick(executor, None)
+            next(iter(controller.active.values())).future.result(timeout=3)
+            controller.tick(executor, None)
+            controller.tick(executor, None)
+            (item,) = import_store.public_status(root, queue)
+            assert item["stages"]["neo4j"] == "partial" and not item["can_publish"]
+            assert len(published) == count and published[-1] == corpus_queue.graph_export_version(graph)
+            with pytest.raises(HTTPException, match="no unpublished partial graph"):
+                imports_api.publish_saved_graph(item["id"])
+            imports_api.retry(item["id"])
+            controller.tick(executor, None)
+            assert corpus_queue.stage_status(job, "graph") == "paused"
+            assert not controller.active
+    assert (queue / PAUSED_FILE).is_file()
+
+
 def test_pending_vision_handoff_keeps_its_worker_when_audio_arrives(tmp_path):
     saturn = MediaWorker("Saturn", "192.168.68.68", "speech")
     controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", [saturn], borrow=True)
@@ -142,31 +191,50 @@ def test_pending_vision_handoff_keeps_its_worker_when_audio_arrives(tmp_path):
         assert all(row["task"] is None for row in worker_pools.snapshot())
 
 
-def test_streamed_upload_stays_local_and_publishes_whole_files(tmp_path, monkeypatch):
+def test_speech_uses_the_first_available_cuda_worker(tmp_path):
+    workers = workers_for("speech", [])
+    assert [worker.host for worker in workers] == ["Jupiter", "Venus", "Saturn"]
+    assert workers_for("speech", ["venus=http://127.0.0.1:18003/v1"])[0].endpoint == "http://127.0.0.1:18003"
+    with pytest.raises(ValueError, match="Jupiter, Venus, Saturn"):
+        workers_for("speech", ["Pluto=http://127.0.0.1:18003"])
+
+    controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", workers, borrow=False)
+    controls = Mock()
+    controls.start.side_effect = [False, False, True]
+    record = {"id": "audio", "conversion": "speech"}
+    selected = controller._select_media_worker(tmp_path, record, controls, {})
+    assert selected.host == "Saturn"
+    assert [call.args[0] for call in controls.start.call_args_list] == [worker.slot for worker in workers]
+
+
+def test_paused_queue_clears_an_old_pluto_speech_assignment(tmp_path):
+    root, queue = tmp_path / "imports", tmp_path / "queue"
+    path = root / "records" / "speech" / "state.json"
+    import_store.save_json(path, {"id": "speech", "created": 0, "state": "waiting_speech", "conversion": "speech",
+                                  "worker": "Pluto", "progress": "Waiting for the worker to finish its current chunk"})
+    set_paused(queue / PAUSED_FILE, True)
+    controller = import_dropbox.Controller(root, queue, workers_for("speech", []), borrow=True)
+    controller.tick(None, None)
+    state = json.loads(path.read_text())
+    assert state["state"] == "waiting_speech" and state["worker"] is None and not state["progress"]
+
+
+def test_streamed_upload_publishes_whole_files(tmp_path, monkeypatch):
     monkeypatch.setenv("LDS_IMPORT_ROOT", str(tmp_path))
 
-    def request(host):
-        async def receive():
-            return {"type": "http.request", "body": b"upload content", "more_body": False}
+    async def receive():
+        return {"type": "http.request", "body": b"upload content", "more_body": False}
 
-        return Request({"type": "http", "scheme": "http", "path": "/api/imports",
-                        "headers": [(b"host", host.encode())], "client": ("127.0.0.1", 5555)}, receive)
-
-    result = asyncio.run(imports_api.upload(request("localhost:8080"), "A sample.txt"))
+    request = Request({"type": "http", "headers": []}, receive)
+    result = asyncio.run(imports_api.upload(request, "A sample.txt"))
     assert result["name"] == "A sample.txt"
     assert [path.read_bytes() for path in (tmp_path / "inbox").iterdir()] == [b"upload content"]
-    (item,) = imports_api.status(request("localhost:8080"))["imports"]
+    (item,) = imports_api.status()["imports"]
     assert item["id"] == result["id"]
     assert item["title"] is None
-    renamed = imports_api.title(result["id"], imports_api.SourceTitle(title="  A Talk  "), request("localhost:8080"))
+    renamed = imports_api.title(result["id"], imports_api.SourceTitle(title="  A Talk  "))
     assert renamed["title"] == "A Talk"
-    assert imports_api.status(request("localhost:8080"))["imports"][0]["title"] == "A Talk"
-    try:
-        asyncio.run(imports_api.upload(request("app.example.org"), "Blocked.txt"))
-    except HTTPException as error:
-        assert error.status_code == 403
-    else:
-        raise AssertionError("Remote host accepted an import")
+    assert imports_api.status()["imports"][0]["title"] == "A Talk"
 
 
 @pytest.mark.parametrize("complete", [True, False])
@@ -230,7 +298,7 @@ def test_saved_html_upload_queues_only_reviewed_sections(tmp_path, monkeypatch, 
     assert document["source_url"] == "https://example.org/article"
     assert document["url"].endswith(f"/{record['id']}/source")
     assert (tmp_path / record["original"]).read_bytes() == html
-    response = imports_api.original(record["id"], request)
+    response = imports_api.original(record["id"])
     assert response.media_type == "application/octet-stream"
     assert response.headers["content-disposition"].startswith("attachment;")
     assert controller._prepare(directory, record, worker) == (corpus, record["html_review"])
@@ -244,18 +312,9 @@ def test_url_import_deduplicates_the_snapshot_and_retains_the_fetched_citation(t
             b"<main><h1>Faith</h1><p>A lesson on faith and hope.</p></main>")
     fetch = Mock(return_value=WebPage(url, html, "utf-8"))
     monkeypatch.setattr(imports_api, "fetch_page", fetch)
-    local = Request({"type": "http", "scheme": "http", "path": "/api/imports/url",
-                     "headers": [(b"host", b"localhost:8080")], "client": ("127.0.0.1", 5555)})
-    remote = Request({"type": "http", "scheme": "https", "path": "/api/imports/url",
-                      "headers": [(b"host", b"app.example.org")], "client": ("127.0.0.1", 5555)})
     submitted = imports_api.WebImport(url="https://example.org/start")
-    with pytest.raises(HTTPException) as denied:
-        imports_api.import_url(submitted, remote)
-    assert denied.value.status_code == 403
-    fetch.assert_not_called()
-
-    receipt = imports_api.import_url(submitted, local)
-    assert imports_api.import_url(submitted, local) == receipt
+    receipt = imports_api.import_url(submitted)
+    assert imports_api.import_url(submitted) == receipt
     (directory, record), = import_store.records(tmp_path)
     assert record["id"] == receipt["id"] and record["kind"] == "html"
     assert record["source_url"] == url
@@ -298,33 +357,44 @@ def test_title_survives_archival_and_can_be_reset_without_changing_passages(tmp_
     assert archived.read_text() == "A passage about faith."
 
 
-def test_local_controls_resume_stopped_runners_and_keep_individual_pauses(tmp_path, monkeypatch):
+def test_controls_resume_selected_imports_and_keep_other_pauses(tmp_path, monkeypatch):
     root = tmp_path / "imports"
     queue = tmp_path / "queue"
     document = _document("A source", "test", "book", "https://example.test/book", "https://example.test/book")
     job, _ = corpus_queue.enqueue(queue, {"documents": [document], "chunks": list(
         _prose_passages(document, "Chapter 1", document["url"], "A passage."))})
+    other, _ = corpus_queue.enqueue(queue, {"documents": [document], "chunks": list(
+        _prose_passages(document, "Chapter 2", document["url"], "A second passage."))})
     import_store.register_prepared_jobs(root, queue)
     monkeypatch.setattr(imports_api, "DEFAULT_QUEUE", queue)
     monkeypatch.setenv("LDS_IMPORT_ROOT", str(root))
     launches = []
     monkeypatch.setattr(imports_api, "ensure_runners", launches.append)
-    request = Request({"type": "http", "scheme": "http", "path": "/api/imports",
-                       "headers": [(b"host", b"localhost:8080")], "client": ("127.0.0.1", 5555)})
     pause = imports_api.PauseRequest(paused=True)
     resume = imports_api.PauseRequest(paused=False)
 
-    assert imports_api.status(request)["pipeline"]["state"] == "offline"
-    imports_api.control_import(job.name, pause, request)
-    imports_api.control_pipeline(resume, request)
+    assert imports_api.status()["pipeline"]["state"] == "offline"
+    imports_api.control_import(job.name, pause)
+    imports_api.control_pipeline(resume)
     assert launches == [root]
-    assert imports_api.status(request)["imports"][0]["paused"]
-    imports_api.control_pipeline(pause, request)
-    imports_api.control_import(job.name, resume, request)
-    status = imports_api.status(request)
-    assert status["pipeline"]["state"] == "paused"
-    assert not status["imports"][0]["paused"]
-    assert status["imports"][0]["stages"]["graph"] == "paused"
-    assert launches == [root]
-    imports_api.control_pipeline(resume, request)
-    assert imports_api.status(request)["imports"][0]["stages"]["graph"] == "pending"
+    items = {item["id"]: item for item in imports_api.status()["imports"]}
+    assert items[job.name]["paused"]
+    assert not items[other.name]["paused"]
+    imports_api.control_pipeline(pause)
+    imports_api.control_import(job.name, resume)
+    status = imports_api.status()
+    assert status["pipeline"] == {"state": "selected", "paused": True}
+    items = {item["id"]: item for item in status["imports"]}
+    assert not items[job.name]["paused_by_queue"]
+    assert items[job.name]["stages"] == {"graph": "pending", "embeddings": "pending", "neo4j": "pending"}
+    assert items[other.name]["paused_by_queue"]
+    assert items[other.name]["stages"]["graph"] == "paused"
+    assert launches == [root, root]
+    imports_api.control_pipeline(pause)
+    assert imports_api.status()["pipeline"]["state"] == "paused"
+    assert not (job / RESUME_FILE).exists()
+    imports_api.control_import(other.name, pause)
+    imports_api.control_pipeline(resume)
+    items = {item["id"]: item for item in imports_api.status()["imports"]}
+    assert items[job.name]["stages"]["graph"] == "pending"
+    assert items[other.name]["stages"]["graph"] == "paused"

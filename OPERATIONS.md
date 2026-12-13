@@ -103,7 +103,7 @@ ports from `192.168.68.70` on each worker's LAN address. Pluto's separate
 Ollama block rule excludes the Ceres and Jupiter addresses.
 
 The import controller uses SSH tunnels for loopback-bound Docling and
-Whisper containers. Pluto's Whisper endpoint is on remote loopback port 8003.
+Whisper containers. The CUDA Whisper containers publish loopback port 8003.
 
 Use `192.168.68.57` for Venus, `192.168.68.70` for Jupiter, or `192.168.68.59`
 for Neptune.
@@ -140,9 +140,10 @@ done
 
 ## Transcribe the BYU recordings
 
-The speech containers use Whisper large-v3-turbo through vLLM. They listen on
-port 8003. From the worker's `~/vllm-speech` directory, set `speech_service=cuda`
-on Jupiter, Saturn, or Venus. Set `speech_service=cpu` on Pluto. Use
+The speech containers use Whisper large-v3-turbo through vLLM. The drop-box
+controller checks Jupiter, Venus, and Saturn for audio work in that order.
+For a manual run, set `speech_service=cuda` from an eligible worker's
+`~/vllm-speech` directory. The service listens on port 8003. Use
 `sudo docker` if the worker runs Docker Engine under a root-owned socket.
 
 ```bash
@@ -159,13 +160,13 @@ On hosts running Docker Engine inside Ubuntu WSL, keep the WSL session that
 started it open for the duration of the run. WSL can shut down after the
 last shell exits.
 
-To reach Pluto from Ceres using the default loopback binding, open an SSH
+To reach Jupiter from Ceres using the default loopback binding, open an SSH
 tunnel in a separate terminal.
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -i ~/.ssh/lds_cluster \
   -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts \
-  -L 18003:127.0.0.1:8003 bmwin@192.168.68.58
+  -L 18003:127.0.0.1:8003 bmwin@192.168.68.70
 ```
 
 From Ceres, transcribe a pilot recording. Omit `--recording` to process all 16
@@ -231,9 +232,10 @@ Use **Pause** or **Resume** on a prepared batch to change its queue
 assignment. **Pause queues** stops dispatch across the import pipeline.
 Graph extraction saves its current chunks and Qdrant confirms its current
 batches before stopping. Preparation or Neo4j publication already in
-progress can finish. **Resume queues** starts stopped runners and resumes
-eligible batches using their saved progress. Individually paused batches
-stay paused until resumed on their row.
+progress can finish. Use **Resume** on a row to run just that import while
+the queues are paused. **Resume queues** starts stopped runners and resumes
+all eligible batches from saved progress. Individually paused batches stay
+paused until resumed on their row.
 Use **Rename** as soon as a file appears in **Import status**, including
 while a browser upload is in progress. A file keeps its default name unless
 you save a title. The title appears in Imports and search results, and
@@ -277,9 +279,12 @@ The existing graph and embeddings watchers process the prepared passages.
 Once graph extraction completes, the controller runs the Neo4j import using
 the local Compose service. The **Imports** page shows saved passage counts
 and percentages for graph extraction and Qdrant, including reused work.
-It also shows the status of Neo4j publication. Use **Retry** for a failed stage. Saved passages,
-OCR pages, speech segments, graph results, and embeddings are reused where
-available.
+It also shows the status of Neo4j publication. If graph extraction is **Partial**,
+use **Publish saved graph** in the import row to load the available work into
+Neo4j. This action also works while the queues are paused. **Retry missing
+passages** reuses the extraction checkpoint. Use **Retry** for a failed stage.
+Saved passages, OCR pages, speech segments, graph results, and embeddings are
+reused where available.
 
 ### Resume the historical reports through the drop box
 

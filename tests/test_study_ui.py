@@ -119,11 +119,11 @@ def test_live_catalog_waits_for_graph_publication_and_all_expected_points(tmp_pa
 
 def test_workspace_and_search_use_the_same_ready_sources(monkeypatch):
     monkeypatch.setattr(study_app, "_MODE", "live")
-    monkeypatch.setattr(study_app.imports_api, "is_local", lambda _: True)
     monkeypatch.setattr(retrieval, "ready_collections", lambda: frozenset({"book-of-mormon"}))
     search = Mock()
     monkeypatch.setattr(retrieval, "search", search)
     browser = Mock()
+    browser.state.user = {"username": "admin", "role": "elevated"}
     result = study_app.workspace_data(browser)
     assert result["collections"] == {"book-of-mormon": "Book of Mormon"}
     with pytest.raises(HTTPException) as error:

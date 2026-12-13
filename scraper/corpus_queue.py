@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -15,7 +16,7 @@ import time
 from uuid import UUID
 
 from scraper.passage_progress import read_count, save_count
-from scraper.pipeline_control import PAUSED_EXIT, PAUSED_FILE, pause_requested
+from scraper.pipeline_control import PAUSED_EXIT, job_paused
 from scripts.cluster_hosts import WORKERS
 from scripts.worker_pools import _process_id
 
@@ -82,15 +83,43 @@ def marker(job: Path, stage: str, state: str) -> Path:
     return job / f"{stage}.{state}"
 
 
-def pause_files(job: Path) -> tuple[Path, Path]:
-    return job / PAUSED_FILE, job.parent.parent / PAUSED_FILE
+def graph_export(job_id: str) -> Path:
+    return GRAPH_EXPORTS / job_id / "knowledge-graph-corpus.json"
+
+
+def graph_export_version(path: Path) -> str:
+    info = path.stat()
+    return f"{info.st_ino}:{info.st_mtime_ns}:{info.st_size}"
+
+
+@lru_cache(maxsize=32)
+def graph_export_state(path: Path, _version: str) -> str:
+    graph = json.loads(path.read_text(encoding="utf-8"))
+    processed, total = graph["chunks_processed"], graph["chunks_total"]
+    deferred = graph.get("failed_chunks", [])
+    if (type(processed) is not int or type(total) is not int or not isinstance(deferred, list)
+            or not 0 < processed <= total or len(graph["chunks"]) != processed
+            or processed + len(deferred) != total):
+        raise ValueError("Graph export does not account for every passage with usable saved work")
+    return "partial" if deferred else "done"
 
 
 def stage_status(job: Path, stage: str) -> str:
-    for state in ("done", "failed"):
-        if marker(job, stage, state).is_file():
-            return state
-    paused = pause_requested(pause_files(job))
+    if marker(job, stage, "done").is_file():
+        return "done"
+    if stage == "graph" and marker(job, stage, "partial").is_file():
+        return "partial"
+    if marker(job, stage, "failed").is_file():
+        # Older runners labelled saved exports with deferred passages as failed.
+        if stage == "graph":
+            export = graph_export(job.name)
+            try:
+                if graph_export_state(export, graph_export_version(export)) == "partial":
+                    return "partial"
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return "failed"
+    paused = job_paused(job)
     try:
         pid, identity = marker(job, stage, "running").read_text().split()
         if _process_id(int(pid)) == identity:
@@ -98,6 +127,14 @@ def stage_status(job: Path, stage: str) -> str:
     except (FileNotFoundError, ValueError):
         pass
     return "paused" if paused else "pending"
+
+
+def requeue_stage(job: Path, stage: str) -> bool:
+    if stage_status(job, stage) not in {"partial", "failed"}:
+        return False
+    marker(job, stage, "partial").unlink(missing_ok=True)
+    marker(job, stage, "failed").unlink(missing_ok=True)
+    return True
 
 
 def stage_progress(job: Path, stage: str, total: int, state: str) -> int | None:
@@ -108,9 +145,8 @@ def stage_progress(job: Path, stage: str, total: int, state: str) -> int | None:
 
 
 def stage_command(job: Path, stage: str) -> list[str]:
-    options = ["--corpus", str(job / "corpus.json"), "--progress-file", str(marker(job, stage, "progress"))]
-    for path in pause_files(job):
-        options.extend(("--pause-file", str(path)))
+    options = ["--corpus", str(job / "corpus.json"), "--progress-file", str(marker(job, stage, "progress")),
+               "--intake-job", str(job)]
     command = [sys.executable, "-u", "-m"]
     if stage == "graph":
         endpoints = [f"http://{address}:11434" for _, address in WORKERS[:4]]
@@ -147,10 +183,11 @@ def run_next(queue: Path, stage: str) -> bool:
                 state = "done" if exit_code == 0 else "failed"
             if stage == "graph" and state == "done":
                 try:
-                    graph = json.loads((GRAPH_EXPORTS / job.name / "knowledge-graph-corpus.json").read_text(encoding="utf-8"))
-                    if graph.get("failed_chunks") or graph["chunks_processed"] != graph["chunks_total"]:
-                        raise ValueError("Graph export has deferred passages")
-                except (OSError, ValueError, KeyError) as exc:
+                    export = graph_export(job.name)
+                    state = graph_export_state(export, graph_export_version(export))
+                    if state == "partial":
+                        log.write("\nSaved graph is ready to publish from Imports. Retry to fill the gaps.\n")
+                except (OSError, ValueError, KeyError, TypeError) as exc:
                     log.write(f"\n{exc}. Retry this job to fill the gaps.\n")
                     state = "failed"
             marker(job, stage, state).touch()
@@ -169,7 +206,7 @@ def main() -> None:
     run = commands.add_parser("run", help="Use the existing workers when their pipeline is free")
     run.add_argument("stage", choices=STAGES)
     run.add_argument("--watch", action="store_true", help="Wait for the shared pipeline lock and future batches")
-    retry = commands.add_parser("retry", help="Requeue a failed stage and retain its checkpoints")
+    retry = commands.add_parser("retry", help="Requeue a failed or partial stage and retain its checkpoints")
     retry.add_argument("stage", choices=STAGES)
     retry.add_argument("job", help="Job ID or unique prefix from status")
     args = parser.parse_args()
@@ -194,9 +231,8 @@ def main() -> None:
                 print(f"{job.name[:12]}  " + "  ".join(stages) + f"  {title}")
         elif args.action == "retry":
             matches = [job for job in jobs_in_order(args.queue) if job.name.startswith(args.job)]
-            if len(matches) != 1 or stage_status(matches[0], args.stage) != "failed":
-                raise ValueError("Choose the unique ID of a job with a failed stage")
-            marker(matches[0], args.stage, "failed").unlink()
+            if len(matches) != 1 or not requeue_stage(matches[0], args.stage):
+                raise ValueError("Choose the unique ID of a job with a failed or partial stage")
         else:
             print(f"Watching {args.stage} queue at {args.queue}" if args.watch else f"Checking {args.stage} queue",
                   flush=True)

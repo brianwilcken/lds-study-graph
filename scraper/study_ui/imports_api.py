@@ -1,4 +1,4 @@
-"""Local file uploads, source titles and import status for the study UI."""
+"""File uploads, source titles and import status for the study UI."""
 
 from __future__ import annotations
 
@@ -18,14 +18,13 @@ from starlette.requests import ClientDisconnect
 
 from scraper.corpus_queue import DEFAULT_QUEUE, STAGES
 from scraper.import_store import (
-    FORMATS, ID_PATTERN, MAX_UPLOAD, ROOT, archive, clean_filename, fingerprint, import_root, inbox_id, public_status,
-    publish_upload, rename_source, stage_details,
+    FORMATS, ID_PATTERN, MAX_UPLOAD, PUBLISH_REQUEST, ROOT, archive, clean_filename, fingerprint, import_root,
+    inbox_id, public_status, publish_upload, rename_source, save_json, stage_details, unpublished_partial,
 )
-from scraper.pipeline_control import PAUSED_FILE, set_paused
+from scraper.pipeline_control import PAUSED_FILE, RESUME_FILE, set_paused
 from scraper.web_import import FetchError, fetch_page
 
 router = APIRouter(prefix="/api/imports")
-_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _AUDIO_MIME = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
                ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
 
@@ -42,19 +41,6 @@ class WebImport(BaseModel):
     url: str = Field(max_length=4096)
 
 
-def is_local(request: Request) -> bool:
-    return bool(request.client and request.client.host in _LOOPBACK and request.url.hostname in _LOOPBACK
-                and not any(name in request.headers for name in ("forwarded", "x-forwarded-for", "cf-connecting-ip"))
-                and request.headers.get("sec-fetch-site") != "cross-site"
-                and request.headers.get("origin", f"{request.url.scheme}://{request.url.netloc}")
-                == f"{request.url.scheme}://{request.url.netloc}")
-
-
-def local_only(request: Request) -> None:
-    if not is_local(request):
-        raise HTTPException(403, "Imports are available from the local workspace.")
-
-
 def record_for(identifier: str) -> tuple[Path, dict]:
     if not ID_PATTERN.fullmatch(identifier):
         raise HTTPException(404, "Import not found")
@@ -67,8 +53,7 @@ def record_for(identifier: str) -> tuple[Path, dict]:
 
 
 @router.get("")
-def status(request: Request) -> dict:
-    local_only(request)
+def status() -> dict:
     root = import_root()
     items = public_status(root, DEFAULT_QUEUE)
     paused = (DEFAULT_QUEUE / PAUSED_FILE).is_file()
@@ -77,7 +62,9 @@ def status(request: Request) -> dict:
         if watcher_running(root / "watch.lock"):
             draining |= any(item["state"] == "preparing" or item["stages"].get("neo4j") == "running"
                             for item in items)
-        state = "pausing" if draining else "paused"
+        selected = any(item.get("can_pause") and not item["paused"] and not item["paused_by_queue"]
+                       for item in items)
+        state = "selected" if selected else "pausing" if draining else "paused"
     else:
         running = running_watchers(root)
         active = any(item["stages"].get(stage) == "running" for item in items for stage in STAGES)
@@ -126,18 +113,18 @@ def ensure_runners(root: Path) -> None:
 
 
 @router.post("/pipeline", status_code=202)
-def control_pipeline(update: PauseRequest, request: Request) -> dict:
-    local_only(request)
+def control_pipeline(update: PauseRequest) -> dict:
     with pipeline_control():
         if not update.paused:
             ensure_runners(import_root())
         set_paused(DEFAULT_QUEUE / PAUSED_FILE, update.paused)
+        for marker in DEFAULT_QUEUE.glob(f"jobs/*/{RESUME_FILE}"):
+            marker.unlink(missing_ok=True)
     return {"paused": update.paused}
 
 
 @router.post("/{identifier}/pause", status_code=202)
-def control_import(identifier: str, update: PauseRequest, request: Request) -> dict:
-    local_only(request)
+def control_import(identifier: str, update: PauseRequest) -> dict:
     _, record = record_for(identifier)
     job_id = record.get("corpus_job") or ""
     if not ID_PATTERN.fullmatch(job_id):
@@ -145,18 +132,22 @@ def control_import(identifier: str, update: PauseRequest, request: Request) -> d
     job = DEFAULT_QUEUE / "jobs" / job_id
     if not (job / "corpus.json").is_file():
         raise HTTPException(409, "This import is still being prepared.")
-    if all(stage == "done" for stage in stage_details(import_root(), record, DEFAULT_QUEUE).values()):
-        raise HTTPException(409, "This import is complete.")
     with pipeline_control():
-        if not update.paused and not (DEFAULT_QUEUE / PAUSED_FILE).is_file():
+        if all(stage == "done" for stage in stage_details(import_root(), record, DEFAULT_QUEUE).values()):
+            raise HTTPException(409, "This import is complete.")
+        if update.paused:
+            set_paused(job / PAUSED_FILE, True)
+            (job / RESUME_FILE).unlink(missing_ok=True)
+        else:
             ensure_runners(import_root())
-        set_paused(job / PAUSED_FILE, update.paused)
+            if (DEFAULT_QUEUE / PAUSED_FILE).is_file():
+                (job / RESUME_FILE).touch()
+            set_paused(job / PAUSED_FILE, False)
     return {"paused": update.paused}
 
 
 @router.post("", status_code=202)
 async def upload(request: Request, filename: str) -> dict:
-    local_only(request)
     try:
         name = clean_filename(filename)
     except ValueError as exc:
@@ -193,8 +184,7 @@ async def upload(request: Request, filename: str) -> dict:
 
 
 @router.post("/url", status_code=202)
-def import_url(update: WebImport, request: Request) -> dict:
-    local_only(request)
+def import_url(update: WebImport) -> dict:
     try:
         page = fetch_page(update.url)
     except ValueError as exc:
@@ -218,8 +208,7 @@ def import_url(update: WebImport, request: Request) -> dict:
 
 
 @router.post("/{identifier}/title")
-def title(identifier: str, update: SourceTitle, request: Request) -> dict:
-    local_only(request)
+def title(identifier: str, update: SourceTitle) -> dict:
     try:
         renamed = rename_source(import_root(), identifier, update.title)
     except ValueError as exc:
@@ -230,8 +219,7 @@ def title(identifier: str, update: SourceTitle, request: Request) -> dict:
 
 
 @router.get("/{identifier}/source")
-def original(identifier: str, request: Request) -> FileResponse:
-    local_only(request)
+def original(identifier: str) -> FileResponse:
     _, record = record_for(identifier)
     filename = record.get("original")
     if not filename:
@@ -251,8 +239,25 @@ def original(identifier: str, request: Request) -> FileResponse:
 
 
 @router.post("/{identifier}/retry", status_code=202)
-def retry(identifier: str, request: Request) -> dict:
-    local_only(request)
+def retry(identifier: str) -> dict:
     directory, _ = record_for(identifier)
     (directory / "retry").touch()
     return {"status": "retry_requested"}
+
+
+@router.post("/{identifier}/publish", status_code=202)
+def publish_saved_graph(identifier: str) -> dict:
+    with pipeline_control():
+        directory, record = record_for(identifier)
+        job_id = record.get("corpus_job") or ""
+        if not ID_PATTERN.fullmatch(job_id):
+            raise HTTPException(409, "This import has no saved graph to publish.")
+        request = directory / PUBLISH_REQUEST
+        if not request.is_file():
+            version = unpublished_partial(DEFAULT_QUEUE / "jobs" / job_id, record)
+            if not version:
+                raise HTTPException(409, "This import has no unpublished partial graph.")
+            if not watcher_running(import_root() / "watch.lock"):
+                ensure_runners(import_root())
+            save_json(request, {"graph_version": version})
+    return {"status": "publication_requested"}

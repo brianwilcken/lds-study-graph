@@ -107,7 +107,7 @@ def fetch_page(url: str) -> WebPage:
                 with pool, pool.urlopen("GET", target, preload_content=False, redirect=False, retries=False,
                                         timeout=Timeout(connect=4, read=5), headers={
                                             "Host": authority, "Accept": "text/html, application/xhtml+xml",
-                                            "Accept-Encoding": "identity", "User-Agent": "LDS Study Graph",
+                                            "Accept-Encoding": "identity", "User-Agent": "ScriptureStudyGraph",
                                         }) as response:
                     if response.status in _REDIRECTS and (location := response.headers.get("Location")):
                         url = urljoin(url, location)

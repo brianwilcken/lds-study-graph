@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#16372d">
-  <title>LDS Study Graph</title>
+  <meta name="description" content="An independent study tool for Latter-day Saint scriptures, general conference talks, and Church history.">
+  <title>Scripture Study Graph</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/workspace.js"></script>
@@ -14,13 +15,13 @@
     <aside class="sidebar">
       <a href="#ask" class="brand">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>LDS Study Graph</span>
+        <span>Scripture Study Graph</span>
       </a>
       <nav class="navigation" aria-label="Workspace">
         <a href="#ask" class="nav-link" data-view="ask" aria-current="page">
           <span class="nav-icon icon-message" aria-hidden="true"></span>Ask
         </a>
-        <a href="#graph" class="nav-link" data-view="graph">
+        <a href="#graph" id="graph-nav" class="nav-link" data-view="graph" hidden>
           <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
         </a>
         <a href="#imports" id="imports-nav" class="nav-link" data-view="imports" hidden>
@@ -37,7 +38,10 @@
     <div class="workspace">
       <header class="topbar">
         <span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="current-view">Ask</strong></span>
-        <span class="workspace-mode" id="workspace-mode" hidden></span>
+        <div class="workspace-account">
+          <span class="workspace-mode" id="workspace-mode" hidden></span>
+          <button type="button" class="button quiet compact" id="sign-out" hidden>Sign out</button>
+        </div>
       </header>
       <main class="content">
         <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
@@ -45,7 +49,7 @@
         <section id="ask-view" aria-labelledby="ask-heading">
           <header class="page-heading">
             <h1 id="ask-heading">Ask the sources</h1>
-            <p>Explore how scriptures and conference talks connect.</p>
+            <p>An independent study tool for Latter-day Saint scriptures, general conference talks, and Church history.</p>
           </header>
 
           <form id="ask-form" class="composer">
@@ -61,7 +65,7 @@
                 Model
                 <select id="ask-model" name="model"></select>
               </label>
-              <button id="ask-button" class="button primary" type="submit"><span id="ask-label">Ask</span><span aria-hidden="true">↗</span></button>
+              <button id="ask-button" class="button primary" type="submit" disabled><span id="ask-label">Ask</span><span aria-hidden="true">↗</span></button>
             </div>
             <p id="ask-worker-status" class="ask-worker-status" hidden></p>
           </form>
@@ -95,7 +99,7 @@
                   <h2 id="connections-heading">Connections</h2>
                   <p class="count" id="graph-count"></p>
                 </div>
-                <a class="button quiet compact" href="#graph" aria-label="Inspect search graph">Inspect <span aria-hidden="true">↗</span></a>
+                <a id="inspect-graph" class="button quiet compact" href="#graph" aria-label="Inspect search graph" hidden>Inspect <span aria-hidden="true">↗</span></a>
               </div>
               <div class="graph-body">
                 <div id="ask-graph" class="graph-canvas" aria-label="Graph of related sources and topics"></div>

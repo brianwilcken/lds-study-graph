@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16372d">
+  <title>Sign in | Scripture Study Graph</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script defer src="/assets/login.js"></script>
+</head>
+<body>
+  <main class="login-shell">
+    <section class="card login-card" aria-labelledby="sign-in-heading">
+      <p class="login-brand">Scripture Study Graph</p>
+      <h1 id="sign-in-heading">Sign in</h1>
+      <form class="login-form" id="sign-in-form" method="post" action="/api/auth/login">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+        <p class="notice notice-error" id="sign-in-error" role="alert" hidden></p>
+        <button class="button primary" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

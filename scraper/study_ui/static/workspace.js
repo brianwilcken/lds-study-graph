@@ -5,13 +5,15 @@ const graphs = { ask: null, editor: null };
 let mode;
 let editorResult;
 let selectedId;
+let elevated = false;
 let importsEnabled = false;
-let refreshingImports = false;
+let importRefresh;
 let savedImports = [];
 let uploadingImports = [];
 let renamingImport;
 let importPipeline;
 let changingImportPipeline = false;
+const updatingImports = new Map();
 
 function element(tag, text, className) {
   const item = document.createElement(tag);
@@ -29,15 +31,19 @@ function sourceLink(passage) {
   return link;
 }
 
-async function send(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+async function checkResponse(response) {
+  if (response.status === 401) location.replace("/login");
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "The workspace could not complete the request.");
   }
   return response;
+}
+
+async function send(path, body) {
+  return checkResponse(await fetch(path, body === undefined ? { cache: "no-store" } : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Study-Request": "1" }, body: JSON.stringify(body),
+  }));
 }
 
 async function request(path, body) {
@@ -117,6 +123,7 @@ function renderGraph(which, data) {
   canvas.replaceChildren();
   if (!data.nodes.length) return;
   const onSelect = (id) => {
+    if (!elevated) return;
     selectedId = id;
     if (which === "ask") window.location.hash = "graph";
     else renderInspector();
@@ -284,7 +291,7 @@ function showGraphEmpty(which, result) {
 }
 
 function showView() {
-  const isGraph = location.hash === "#graph";
+  const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
   byId("ask-view").hidden = isGraph || isImports;
   byId("graph-view").hidden = !isGraph;
@@ -319,6 +326,7 @@ const importLabels = {
   waiting_html: "Waiting for HTML review",
   queued: "Prepared", complete: "Complete", pending: "Waiting", running: "Running",
   done: "Complete", failed: "Failed", paused: "Paused", pausing: "Pausing",
+  partial: "Partial", manual: "Ready to publish", publish_queued: "Publish queued",
 };
 const passageCount = new Intl.NumberFormat();
 const passagePercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
@@ -380,23 +388,30 @@ function renderImports() {
     const buttons = element("div", "", "import-row-actions");
     actions.append(buttons);
     if (item.can_pause) {
-      const label = item.paused ? "Resume" : "Pause";
-      const toggle = element("button", label, "button quiet compact");
+      const paused = item.paused || item.paused_by_queue;
+      const label = paused ? "Resume" : "Pause";
+      const name = item.title || item.name;
+      const progress = updatingImports.get(item.id);
+      const toggle = element("button", progress || label, "button quiet compact");
       toggle.type = "button";
-      toggle.setAttribute("aria-label", label + " " + (item.title || item.name));
+      toggle.disabled = Boolean(progress);
+      toggle.setAttribute("aria-label", label + " " + name);
+      if (item.paused_by_queue) toggle.title = "Resume only this import";
       toggle.addEventListener("click", async () => {
+        const progress = paused ? "Resuming…" : "Pausing…";
+        updatingImports.set(item.id, progress);
         toggle.disabled = true;
+        toggle.textContent = progress;
         showError("import-error");
         try {
-          await request("/api/imports/" + encodeURIComponent(item.id) + "/pause", { paused: !item.paused });
-          if (item.paused && importPipeline?.paused) {
-            byId("import-message").textContent = "Import is ready to resume when you resume the queues.";
-          }
-          await refreshImports();
+          await request("/api/imports/" + encodeURIComponent(item.id) + "/pause", { paused: !paused });
+          byId("import-message").textContent = paused ? `Resumed ${name}.` : `Paused ${name}.`;
+          await refreshAfterImportChange();
         } catch (error) {
           showError("import-error", error.message);
         } finally {
-          toggle.disabled = false;
+          updatingImports.delete(item.id);
+          renderImports();
         }
       });
       buttons.append(toggle);
@@ -408,9 +423,29 @@ function renderImports() {
       rename.addEventListener("click", () => openImportRename(item));
       buttons.append(rename);
     }
+    if (item.can_publish) {
+      const publish = element("button", "Publish saved graph", "button quiet compact");
+      publish.type = "button";
+      publish.setAttribute("aria-label", "Publish saved graph for " + (item.title || item.name));
+      publish.addEventListener("click", async () => {
+        publish.disabled = true;
+        showError("import-error");
+        try {
+          await request("/api/imports/" + encodeURIComponent(item.id) + "/publish", {});
+          byId("import-message").textContent = "Neo4j publication queued for " + (item.title || item.name) + ".";
+          await refreshAfterImportChange();
+        } catch (error) {
+          showError("import-error", error.message);
+        } finally {
+          publish.disabled = false;
+        }
+      });
+      buttons.append(publish);
+    }
     const failed = item.state === "failed" || Object.values(item.stages).includes("failed");
-    if (item.id && failed && item.kind !== "unsupported") {
-      const button = element("button", "Retry", "button quiet compact");
+    const partial = item.stages.graph === "partial";
+    if (item.id && (failed || partial) && item.kind !== "unsupported") {
+      const button = element("button", partial ? "Retry missing passages" : "Retry", "button quiet compact");
       button.type = "button";
       button.addEventListener("click", async () => {
         try {
@@ -433,9 +468,7 @@ function renderImports() {
   byId("import-table").hidden = rows.length === 0;
 }
 
-async function refreshImports() {
-  if (!importsEnabled || location.hash !== "#imports" || refreshingImports) return;
-  refreshingImports = true;
+async function updateImportStatus() {
   try {
     const { imports, pipeline } = await request("/api/imports");
     savedImports = imports;
@@ -444,9 +477,22 @@ async function refreshImports() {
     renderImports();
   } catch (error) {
     showError("import-error", error.message);
-  } finally {
-    refreshingImports = false;
   }
+}
+
+function refreshImports() {
+  if (!importsEnabled || location.hash !== "#imports") return;
+  importRefresh ??= updateImportStatus().finally(() => { importRefresh = null; });
+  return importRefresh;
+}
+
+async function refreshAfterImportChange() {
+  await importRefresh;
+  await refreshImports();
+}
+
+function canPauseQueues() {
+  return ["ready", "degraded", "selected"].includes(importPipeline?.state);
 }
 
 function renderImportPipeline() {
@@ -454,14 +500,13 @@ function renderImportPipeline() {
   const toggle = byId("import-pipeline-toggle");
   const resume = byId("import-pipeline-resume");
   badge.hidden = toggle.hidden = !importPipeline;
-  resume.hidden = importPipeline?.state !== "degraded";
+  resume.hidden = !["degraded", "selected"].includes(importPipeline?.state);
   if (!importPipeline) return;
   const status = { ready: "Queues running", degraded: "Some queues stopped", offline: "Queues stopped",
-    paused: "Queues paused", pausing: "Queues pausing" };
+    paused: "Queues paused", pausing: "Queues pausing", selected: "Only selected imports enabled" };
   badge.textContent = status[importPipeline.state];
   badge.dataset.state = importPipeline.state;
-  const canPause = ["ready", "degraded"].includes(importPipeline.state);
-  toggle.textContent = canPause ? "Pause queues" : "Resume queues";
+  toggle.textContent = canPauseQueues() ? "Pause queues" : "Resume queues";
   toggle.disabled = resume.disabled = changingImportPipeline;
 }
 
@@ -470,10 +515,14 @@ async function setImportPipelinePaused(paused) {
   changingImportPipeline = true;
   renderImportPipeline();
   showError("import-error");
+  const message = byId("import-message");
+  message.textContent = paused ? "Pausing queues…" : "Resuming queues…";
   try {
     await request("/api/imports/pipeline", { paused });
-    await refreshImports();
+    await refreshAfterImportChange();
+    message.textContent = paused ? "Queued work will pause after current requests finish." : "Queues resumed.";
   } catch (error) {
+    message.textContent = "";
     showError("import-error", error.message);
   } finally {
     changingImportPipeline = false;
@@ -516,12 +565,8 @@ async function saveImportTitle(event) {
 
 async function sendImport(file) {
   byId("import-message").textContent = "Uploading " + file.name + "…";
-  const response = await fetch("/api/imports?filename=" + encodeURIComponent(file.name),
-    { method: "POST", body: file });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.detail || "Upload failed.");
-  }
+  const response = await checkResponse(await fetch("/api/imports?filename=" + encodeURIComponent(file.name),
+    { method: "POST", headers: { "X-Study-Request": "1" }, body: file }));
   return response.json();
 }
 
@@ -587,7 +632,7 @@ function bindImports() {
   byId("import-url-form").addEventListener("submit", submitImportUrl);
   byId("import-refresh").addEventListener("click", refreshImports);
   byId("import-pipeline-toggle").addEventListener("click", () => {
-    setImportPipelinePaused(["ready", "degraded"].includes(importPipeline?.state));
+    setImportPipelinePaused(canPauseQueues());
   });
   byId("import-pipeline-resume").addEventListener("click", () => setImportPipelinePaused(false));
   byId("rename-import-form").addEventListener("submit", saveImportTitle);
@@ -707,8 +752,21 @@ async function previewRemoval() {
   }
 }
 
+async function signOut() {
+  const button = byId("sign-out");
+  button.disabled = true;
+  try {
+    await send("/api/auth/logout", {});
+    location.replace("/login");
+  } catch (error) {
+    showError("workspace-error", error.message);
+    button.disabled = false;
+  }
+}
+
 async function start() {
   byId("ask-form").addEventListener("submit", submitSearch);
+  byId("sign-out").addEventListener("click", signOut);
   byId("preview-button").addEventListener("click", previewRemoval);
   byId("graph-selection").addEventListener("change", (event) => {
     selectedId = event.target.value;
@@ -717,12 +775,21 @@ async function start() {
   for (const button of document.querySelectorAll("[data-fit]")) {
     button.addEventListener("click", () => fitGraph(button.dataset.fit));
   }
-  window.addEventListener("resize", () => fitGraph(location.hash === "#graph" ? "editor" : "ask"));
+  window.addEventListener("resize", () => fitGraph(elevated && location.hash === "#graph" ? "editor" : "ask"));
   window.addEventListener("hashchange", showView);
+  window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
   try {
     const workspace = await request("/api/workspace");
+    const role = workspace.user?.role;
+    if (role !== "normal" && role !== "elevated") {
+      throw new Error("The server did not provide your account role. Reload the page after the web service restarts.");
+    }
     mode = workspace.mode;
-    importsEnabled = Boolean(workspace.imports);
+    elevated = role === "elevated";
+    byId("graph-nav").hidden = !elevated;
+    byId("inspect-graph").hidden = !elevated;
+    byId("sign-out").hidden = false;
+    importsEnabled = elevated && Boolean(workspace.imports);
     if (importsEnabled) {
       byId("imports-nav").hidden = false;
       bindImports();
@@ -748,12 +815,12 @@ async function start() {
     for (const label of document.querySelectorAll(".entity-label")) label.textContent = isSample ? "Topic" : "Entity";
     for (const label of document.querySelectorAll(".book-legend")) label.hidden = isSample;
     const sources = Object.entries(workspace.collections);
+    byId("ask-button").disabled = !sources.length;
     if (!sources.length) {
       const notice = byId("source-notice");
       notice.textContent = workspace.collections_notice || "No sources are ready to search yet.";
       notice.hidden = false;
       byId("source-filters").hidden = true;
-      byId("ask-button").disabled = true;
     }
     for (const [id, name] of sources) {
       const label = element("label", "", "source-option");

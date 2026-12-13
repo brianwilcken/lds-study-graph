@@ -1,1 +1,1 @@
-"""Local research workspace for LDS Study Graph."""
+"""Local research workspace for Scripture Study Graph."""

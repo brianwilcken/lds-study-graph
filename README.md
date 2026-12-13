@@ -1,7 +1,7 @@
-# LDS Study Graph
+# Scripture Study Graph
 
-Prepares General Conference talks, scriptures, and historical works for
-passage retrieval and knowledge graph research.
+An independent study tool for Latter-day Saint scriptures, general conference
+talks, and Church history.
 
 ## Project status
 
@@ -45,13 +45,20 @@ python3 -m venv .venv
 
 ## Local research workspace
 
+Create the first account from the checkout before opening the workspace.
+The command prompts for a password of 15 to 256 characters.
+
+```bash
+.venv/bin/python -m scraper.study_ui.auth create your-username elevated
+```
+
 ```bash
 docker compose up -d --wait neo4j qdrant
 .venv/bin/python -m uvicorn scraper.study_ui.app:app --host 127.0.0.1 --port 8080
 ```
 
-Open [the study workspace](http://127.0.0.1:8080), choose your sources, and ask
-a question. The workspace uses [NEPTUNE](#serve-embeddings-on-neptune) for
+Open [the study workspace](http://127.0.0.1:8080), sign in, choose your sources,
+and ask a question. The workspace uses [NEPTUNE](#serve-embeddings-on-neptune) for
 dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
 if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
 digest as the Qdrant index. Qdrant combines the two
@@ -80,11 +87,38 @@ to populate Qdrant and the [graph import](#import-into-neo4j) to load Neo4j.
 Live results display source text, relationship evidence, and links to the
 original publications. The live graph inspector is read-only.
 
-Use the local workspace’s **Imports** page to drop files and track text
+Use the workspace’s **Imports** page with an elevated account to drop files and track text
 preparation, graph extraction, Qdrant, and Neo4j. The desktop drop folder
 feeds the same pipeline. See the [import runbook](OPERATIONS.md#import-files-from-the-drop-folder).
 On Ceres, run `bash scripts/start_import_pipeline.sh` to start the pipeline.
 The historical conference reports resume through this queue.
+
+### Accounts and roles
+
+| Role | Access |
+| --- | --- |
+| `normal` | Ask, including graph-assisted answers and Connections within Ask. |
+| `elevated` | Ask, the Graph inspector, Imports, and Ask access to the Imported files collection. |
+
+Manage accounts on the machine hosting the workspace. Run these commands as
+the same OS user as the web service. Use the same `LDS_STUDY_AUTH_DB` path if
+the service overrides the default `data/study-auth.sqlite3`.
+
+```bash
+.venv/bin/python -m scraper.study_ui.auth create reader normal
+.venv/bin/python -m scraper.study_ui.auth list
+.venv/bin/python -m scraper.study_ui.auth set-password reader
+.venv/bin/python -m scraper.study_ui.auth set-role reader elevated
+.venv/bin/python -m scraper.study_ui.auth remove reader
+```
+
+Accounts are provisioned through the command line. Sessions last up to 24 hours.
+Changing a password or role, or removing an account, revokes its sessions.
+Restart Uvicorn after updating the checkout so the API and browser UI use the same version.
+For Jupiter, keep Uvicorn bound to `127.0.0.1` and use HTTPS at Cloudflare.
+Create the first elevated account on Jupiter using the same command above.
+
+### Service configuration
 
 | Environment variable | Default |
 | --- | --- |
@@ -99,6 +133,7 @@ The historical conference reports resume through this queue.
 | `LDS_STUDY_NEO4J_URL` | `http://127.0.0.1:7474` |
 | `LDS_STUDY_NEO4J_DATABASE` | `neo4j` |
 | `LDS_STUDY_NEO4J_AUTH_FILE` | `data/neo4j/auth.txt` in the repository |
+| `LDS_STUDY_AUTH_DB` | `data/study-auth.sqlite3` in the repository |
 
 Dense and sparse query encoding default to Neptune, Callisto, Saturn, Jupiter,
 Venus, then Pluto. Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to override the dense

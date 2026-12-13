@@ -14,13 +14,14 @@ from tempfile import NamedTemporaryFile
 from time import time
 from uuid import uuid4
 
-from scraper.corpus_queue import DEFAULT_QUEUE, STAGES, jobs_in_order, stage_progress, stage_status
-from scraper.pipeline_control import PAUSED_FILE, pause_requested
+from scraper.corpus_queue import DEFAULT_QUEUE, STAGES, graph_export, graph_export_version, jobs_in_order, stage_progress, stage_status
+from scraper.pipeline_control import PAUSED_FILE, job_paused, paused_by_queue
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT = ROOT / "data/retrieval/imports"
 MAX_UPLOAD = 512 * 1024 * 1024
 MAX_TITLE = 200
+PUBLISH_REQUEST = "publish.json"
 FORMATS = {
     **dict.fromkeys((".txt", ".md", ".markdown"), "text"),
     **dict.fromkeys((".html", ".htm"), "html"),
@@ -224,22 +225,37 @@ def stage_details(root: Path, record: dict, queue: Path = DEFAULT_QUEUE) -> dict
         for stage in STAGES:
             stages[stage] = stage_status(job, stage)
     neo4j = record.get("neo4j", "pending")
-    markers = (queue / PAUSED_FILE, job / PAUSED_FILE) if job_id else (queue / PAUSED_FILE,)
-    if neo4j == "pending" and pause_requested(markers):
+    paused = job_paused(job) if job_id else (queue / PAUSED_FILE).is_file()
+    if neo4j == "pending" and paused:
         neo4j = "paused"
     return {**stages, "neo4j": neo4j}
+
+
+def unpublished_partial(job: Path, record: dict) -> str | None:
+    if stage_status(job, "graph") != "partial":
+        return None
+    try:
+        version = graph_export_version(graph_export(job.name))
+    except FileNotFoundError:
+        return None
+    return version if version != record.get("neo4j_graph_version") else None
 
 
 def public_status(root: Path, queue: Path = DEFAULT_QUEUE) -> list[dict]:
     active = []
     titles = source_titles(root)
-    for _, record in records(root):
+    for directory, record in records(root):
         stages = stage_details(root, record, queue)
         counts = {}
-        if record.get("corpus_job") and record.get("passages"):
-            job = queue / "jobs" / record["corpus_job"]
-            counts = {stage: stage_progress(job, stage, record["passages"], stages[stage]) for stage in STAGES}
         job_id = record.get("corpus_job")
+        job = queue / "jobs" / job_id if job_id else None
+        if job is not None and record.get("passages"):
+            counts = {stage: stage_progress(job, stage, record["passages"], stages[stage]) for stage in STAGES}
+        ready_to_publish = job is not None and bool(unpublished_partial(job, record))
+        if (directory / PUBLISH_REQUEST).is_file() and stages["neo4j"] != "running":
+            stages["neo4j"] = "publish_queued"
+        elif ready_to_publish and stages["neo4j"] in {"pending", "paused"}:
+            stages["neo4j"] = "manual"
         resumable = bool(job_id and record["state"] != "complete" and any(state != "done" for state in stages.values()))
         active.append({key: record[key] for key in (
             "id", "name", "kind", "created", "state", "updated", "worker", "error", "progress", "passages",
@@ -247,7 +263,9 @@ def public_status(root: Path, queue: Path = DEFAULT_QUEUE) -> list[dict]:
         ) if key in record} | {"title": titles.get(record["id"]), "stages": stages,
                               "completed_passages": counts, "has_original": "original" in record,
                               "can_pause": resumable,
-                              "paused": bool(job_id and pause_requested((queue / "jobs" / job_id / PAUSED_FILE,)))})
+                              "can_publish": ready_to_publish and stages["neo4j"] not in {"publish_queued", "running"},
+                              "paused": job is not None and (job / PAUSED_FILE).is_file(),
+                              "paused_by_queue": job is not None and paused_by_queue(job)})
     for path in inbox_paths(root):
         try:
             info = path.stat()

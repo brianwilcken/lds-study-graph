@@ -24,7 +24,7 @@ from urllib3.util import Retry
 from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
 from scraper.passage_progress import save_count
-from scraper.pipeline_control import JobPaused, PAUSED_EXIT, pause_requested
+from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
 from scraper.study_ui import ask_workers
 from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints, worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
@@ -295,7 +295,7 @@ def _fallback_batch(workers, pending, digest):
 
 def _index_batches(session, points_url, batches, workers, via_windows, collection, *,
                    initial_reused=0, report: Callable[[int], None] | None = None,
-                   pause_files: tuple[Path, ...] = (), fallback_workers=(), digest=None):
+                   pause_files: tuple[Path, ...] | PauseFiles = (), fallback_workers=(), digest=None):
     written = 0
     skipped = initial_reused
     retry_batches = deque()
@@ -416,6 +416,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--limit-per-source", type=int, help="Index only the first N chunks of each supplied input")
     parser.add_argument("--progress-file", type=Path, help="Write the number of indexed passages to this file")
     parser.add_argument("--pause-file", type=Path, action="append", default=[])
+    parser.add_argument("--intake-job", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     sources = []
@@ -441,7 +442,7 @@ def main(argv: list[str] | None = None) -> None:
         workers = embedding_endpoints(EMBEDDING_PRIMARY)
         fallback_workers = embedding_endpoints(EMBEDDING_FALLBACK)
     points_url = f"{collection_url}/points"
-    pause_files = tuple(args.pause_file)
+    pause_files = PauseFiles(tuple(args.pause_file), args.intake_job)
     try:
         if pause_requested(pause_files):
             raise JobPaused

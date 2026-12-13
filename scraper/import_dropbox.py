@@ -14,20 +14,21 @@ import subprocess
 from threading import Event
 import time
 
-from scraper.corpus_queue import DEFAULT_QUEUE, GRAPH_EXPORTS, STAGES, enqueue, marker, pause_files, stage_status
+from scraper.corpus_queue import DEFAULT_QUEUE, STAGES, enqueue, graph_export, graph_export_version, requeue_stage
 from scraper.export_neo4j import export_neo4j
 from scraper.html_review import review_html
 from scraper.import_media import inspect_original, prepare
 from scraper.import_store import (
-    ROOT, archive, fingerprint, import_root, inbox_paths, records, register_prepared_jobs, save_json, stage_details,
+    PUBLISH_REQUEST, ROOT, archive, fingerprint, import_root, inbox_paths, records, register_prepared_jobs,
+    save_json, stage_details, unpublished_partial,
 )
-from scraper.import_workers import MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
-from scraper.pipeline_control import PAUSED_FILE, pause_requested
+from scraper.import_workers import SPEECH_HOSTS, MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
+from scraper.pipeline_control import PAUSED_FILE, job_paused
 from scripts import worker_pools
 
 POLL = 3
 PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError)
-MEDIA_PREFERENCES = {"speech": "Pluto", "vision": "Saturn", "html": "Jupiter"}
+MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": "Saturn", "html": "Jupiter"}
 WAITING_MEDIA = {f"waiting_{kind}" for kind in MEDIA_PREFERENCES}
 
 
@@ -36,15 +37,19 @@ def update(directory: Path, record: dict, **fields) -> None:
     save_json(directory / "state.json", record)
 
 
-def upload_graph(job: str, directory: Path) -> None:
-    source = GRAPH_EXPORTS / job / "knowledge-graph-corpus.json"
+def upload_graph(job: str, directory: Path, *, graph_version: str | None = None) -> None:
+    source = graph_export(job)
     cypher = directory / "neo4j-import.cypher"
     command = ["docker", "compose", "exec", "-T", "neo4j", "sh", "-c",
                'export NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")"; '
                'exec cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j']
     with (directory / "neo4j.log").open("a", encoding="utf-8") as log:
         try:
+            if graph_version and graph_export_version(source) != graph_version:
+                raise ValueError("The saved graph changed. Publish the current graph from Imports.")
             export_neo4j(source, cypher)
+            if graph_version and graph_export_version(source) != graph_version:
+                raise ValueError("The saved graph changed. Publish the current graph from Imports.")
             with cypher.open("rb") as script:
                 subprocess.run(command, stdin=script, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT,
                                timeout=900, check=True)
@@ -74,6 +79,7 @@ class Running:
     future: Future
     kind: str
     worker: MediaWorker | None = None
+    graph_version: str | None = None
 
 
 class Controller:
@@ -170,6 +176,32 @@ class Controller:
             break
         return None
 
+    def _start_neo4j(self, executor, directory: Path, record: dict, graph_version: str | None = None) -> None:
+        update(directory, record, neo4j="running", error="")
+        future = executor.submit(upload_graph, record["corpus_job"], directory, graph_version=graph_version)
+        self.active[record["id"]] = Running(future, "neo4j", graph_version=graph_version)
+
+    def _manual_publication(self, executor, directory: Path, record: dict) -> bool:
+        request = directory / PUBLISH_REQUEST
+        try:
+            version = json.loads(request.read_text(encoding="utf-8"))["graph_version"]
+        except FileNotFoundError:
+            return False
+        except (ValueError, KeyError, TypeError):
+            update(directory, record, error="The saved publication request is invalid. Request publication again.")
+            request.unlink(missing_ok=True)
+            return False
+        if any(job.kind == "neo4j" for job in self.active.values()):
+            return True
+        job = self.queue / "jobs" / record["corpus_job"]
+        if not version or version != unpublished_partial(job, record):
+            if version != record.get("neo4j_graph_version"):
+                update(directory, record, error="The saved graph changed. Publish the current graph from Imports.")
+            request.unlink(missing_ok=True)
+            return False
+        self._start_neo4j(executor, directory, record, graph_version=version)
+        return True
+
     def tick(self, executor, controls) -> None:
         self.scan()
         register_prepared_jobs(self.root, self.queue)
@@ -186,10 +218,16 @@ class Controller:
                 else:
                     try:
                         running.future.result()
-                        update(directory, record, neo4j="done", error="")
+                        update(directory, record, neo4j="partial" if running.graph_version else "done",
+                               neo4j_graph_version=running.graph_version, error="")
                     except PUBLICATION_ERRORS as exc:
                         detail = f" {exc}" if isinstance(exc, (ValueError, KeyError, TypeError)) else ""
                         update(directory, record, neo4j="failed", error=f"Neo4j import failed.{detail} See neo4j.log.")
+                    if running.graph_version:
+                        (directory / PUBLISH_REQUEST).unlink(missing_ok=True)
+                continue
+
+            if self._manual_publication(executor, directory, record):
                 continue
 
             if (directory / "retry").is_file():
@@ -201,17 +239,21 @@ class Controller:
                 if job_id := record.get("corpus_job"):
                     job = self.queue / "jobs" / job_id
                     for stage in STAGES:
-                        if stage_status(job, stage) == "failed":
-                            marker(job, stage, "failed").unlink(missing_ok=True)
+                        requeue_stage(job, stage)
                 (directory / "retry").unlink(missing_ok=True)
 
             if record["state"] == "preparing":
                 if not _restore(directory, record):
                     continue
                 update(directory, record, state="received", progress="")
+            if record["state"] in WAITING_MEDIA and (host := record.get("worker")):
+                if not any(worker.host == host and worker.kind == record["conversion"] for worker in self.workers):
+                    if not _restore(directory, record):
+                        continue
+                    update(directory, record, worker=None, progress="")
             job_id = record.get("corpus_job")
-            markers = pause_files(self.queue / "jobs" / job_id) if job_id else (self.queue / PAUSED_FILE,)
-            if pause_requested(markers):
+            paused = job_paused(self.queue / "jobs" / job_id) if job_id else (self.queue / PAUSED_FILE).is_file()
+            if paused:
                 _restore(directory, record)
                 if record.get("neo4j") == "running":
                     # No publication future belongs to this controller, so the stored state is stale.
@@ -248,11 +290,9 @@ class Controller:
                                                   "prepare", worker)
             elif record["state"] == "queued":
                 stages = stage_details(self.root, record, self.queue)
-                if record.get("neo4j") in (None, "pending", "running") and stages["graph"] == "done" \
+                if record.get("neo4j") in (None, "pending", "running", "partial") and stages["graph"] == "done" \
                         and not any(job.kind == "neo4j" for job in self.active.values()):
-                    update(directory, record, neo4j="running", error="")
-                    self.active[identifier] = Running(executor.submit(upload_graph, record["corpus_job"], directory),
-                                                      "neo4j")
+                    self._start_neo4j(executor, directory, record)
                 elif all(state == "done" for state in stages.values()):
                     update(directory, record, state="complete", progress="")
 

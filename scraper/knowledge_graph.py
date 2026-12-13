@@ -22,7 +22,7 @@ import requests
 
 from scraper.parser import conference_navigation_ends
 from scraper.passage_progress import save_count
-from scraper.pipeline_control import JobPaused, PAUSED_EXIT, pause_requested
+from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
 from scraper.reconcile_entities import entity_id
 from scripts.cluster_hosts import worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
@@ -350,7 +350,7 @@ def _completed_extractions(
     session: requests.Session, urls: list[str], model: str, model_digest: str,
     jobs: Iterable[tuple[int, SourceChunk]], timeout: float, title: str = "Graph extraction",
     offline: Iterable[str] = (),
-    pause_files: tuple[Path, ...] = (),
+    pause_files: tuple[Path, ...] | PauseFiles = (),
 ) -> Iterator[tuple[int, str, dict | RuntimeError]]:
     if len(urls) == 1:
         with worker_pool(title, urls) as controls:
@@ -524,7 +524,7 @@ def build_knowledge_graph(
     reuse_checkpoint: tuple[str, str] | None = None,
     corpus: Path | None = None,
     progress_file: Path | None = None,
-    pause_files: tuple[Path, ...] = (),
+    pause_files: tuple[Path, ...] | PauseFiles = (),
 ) -> Path:
     """Resume chunk extraction from SQLite and export a directed graph to JSON."""
     if bool(input_paths) == (corpus is not None):
@@ -754,6 +754,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--timeout", type=float, default=300, help="Read timeout in seconds per request (default: 300)")
     parser.add_argument("--progress-file", type=Path, help="Write the number of checkpointed passages to this file")
     parser.add_argument("--pause-file", type=Path, action="append", default=[])
+    parser.add_argument("--intake-job", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     output_dir = args.output_dir or Path("data/knowledge-graph")
@@ -765,7 +766,8 @@ def main(argv: list[str] | None = None) -> None:
             chunk_chars=args.chunk_chars, overlap_chars=args.overlap_chars, timeout=args.timeout,
             conference=args.conference, limit_chunks=args.limit_chunks, newest_first=args.newest_first,
             reuse_checkpoint=tuple(args.reuse_checkpoint) if args.reuse_checkpoint else None,
-            corpus=args.corpus, progress_file=args.progress_file, pause_files=tuple(args.pause_file),
+            corpus=args.corpus, progress_file=args.progress_file,
+            pause_files=PauseFiles(tuple(args.pause_file), args.intake_job),
         )
     except JobPaused:
         parser.exit(PAUSED_EXIT, "Paused with completed graph extractions checkpointed.\n")

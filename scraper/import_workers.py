@@ -17,6 +17,8 @@ import requests
 
 from scripts.cluster_hosts import WORKERS, ssh_command
 
+SPEECH_HOSTS = ("Jupiter", "Venus", "Saturn")
+
 
 class WorkerUnavailable(RuntimeError):
     """The worker could not accept a file."""
@@ -37,7 +39,7 @@ class MediaWorker:
     def container(self) -> str:
         if self.kind == "vision":
             return "vllm-vllm-1"
-        return "vllm-speech-cpu-1" if self.host == "Pluto" else "vllm-speech-cuda-1"
+        return "vllm-speech-cuda-1"
 
     def command(self, script: str) -> list[str]:
         user = "root" if self.host in {"Venus", "Pluto"} else "bmwin"
@@ -49,8 +51,10 @@ class MediaWorker:
 
 def workers_for(kind: str, endpoints: list[str]) -> list[MediaWorker]:
     roster = dict(WORKERS[:4])
+    if kind == "speech":
+        roster = {host: roster[host] for host in SPEECH_HOSTS}
     if not endpoints:
-        # Vision uses the two prepared workers. Speech and HTML review use the full roster.
+        # Vision uses the two prepared workers by default.
         names = ("Jupiter", "Saturn") if kind == "vision" else tuple(roster)
         return [MediaWorker(host, roster[host], kind) for host in names]
     workers = []
@@ -58,7 +62,7 @@ def workers_for(kind: str, endpoints: list[str]) -> list[MediaWorker]:
         host, separator, endpoint = argument.partition("=")
         host = next((name for name in roster if name.casefold() == host.casefold()), host)
         if host not in roster or not separator or not endpoint.startswith(("http://", "https://")):
-            raise ValueError(f"Use an existing cluster name and base URL for {kind}, such as Jupiter=http://127.0.0.1:18002")
+            raise ValueError(f"Use NAME=URL for {kind} with one of these workers: {', '.join(roster)}")
         workers.append(MediaWorker(host, roster[host], kind, endpoint.rstrip("/").removesuffix("/v1")))
     return workers
 
