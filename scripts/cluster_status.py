@@ -1,4 +1,4 @@
-"""Show live status for the inference workers and the Ceres controller."""
+"""Show live status for the inference workers and the Jupiter coordinator."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import subprocess
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, build_opener
 
-from cluster_hosts import WORKERS, ssh_command
+from cluster_hosts import COORDINATOR, WORKERS, on_coordinator, ssh_command
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +29,25 @@ def http_probe(url: str, *, read_json: bool = False) -> tuple[str, dict]:
         return f"HTTP {error.code}", {}
     except (OSError, URLError, ValueError):
         return "No response", {}
+
+
+def worker_probe(address: str, location: str, *, read_json: bool = False) -> tuple[str, dict]:
+    url = f"http://{address}:{location}"
+    state, data = http_probe(url, read_json=read_json)
+    if state != "No response" or address != COORDINATOR[1]:
+        return state, data
+    # Windows can reach its own LAN-bound services when WSL NAT cannot.
+    try:
+        result = subprocess.run(
+            ["curl.exe", "--noproxy", "*", "--silent", "--max-time", "3", "--write-out", r"\n%{http_code}", url],
+            capture_output=True, text=True, check=True, timeout=5,
+        )
+        body, code = result.stdout.rsplit("\n", 1)
+        if code == "200":
+            return "Ready", json.loads(body) if read_json else {}
+        return f"HTTP {code}", {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return state, data
 
 
 def ssh_sessions(address: str, probe: str) -> tuple[str, str]:
@@ -49,21 +68,21 @@ def ssh_sessions(address: str, probe: str) -> tuple[str, str]:
 
 
 def ollama_status(address: str) -> str:
-    state, data = http_probe(f"http://{address}:11434/api/ps", read_json=True)
+    state, data = worker_probe(address, "11434/api/ps", read_json=True)
     if state == "Ready":
         return ", ".join(model["name"] for model in data.get("models", [])) or "Ready (empty)"
     return state
 
 
 def sparse_status(address: str) -> str:
-    state, data = http_probe(f"http://{address}:8001/health", read_json=True)
+    state, data = worker_probe(address, "8001/health", read_json=True)
     if state == "Ready":
         providers = {"DmlExecutionProvider": "DirectML", "CUDAExecutionProvider": "CUDA", "CPUExecutionProvider": "CPU"}
         return providers.get(data.get("sparse_provider"), "Ready")
     return state
 
 
-def local_job(log: Path, module: str, progress: str) -> str:
+def local_job(log: Path, module: str, progress: str | None = None) -> str:
     active = False
     try:
         pid = int(log.with_suffix(".pid").read_text())
@@ -72,6 +91,8 @@ def local_job(log: Path, module: str, progress: str) -> str:
     except (OSError, ValueError):
         pass
     state = "Running" if active else "Idle"
+    if progress is None:
+        return state
     try:
         with log.open("rb") as file:
             file.seek(max(0, log.stat().st_size - 8192))
@@ -85,15 +106,16 @@ def local_job(log: Path, module: str, progress: str) -> str:
 
 def snapshot() -> None:
     probe = SESSION_PROBE.read_text(encoding="utf-8")
-    with ThreadPoolExecutor(max_workers=4 * len(WORKERS) + 2) as pool:
+    with ThreadPoolExecutor(max_workers=4 * len(WORKERS) + 3) as pool:
         results = [
             (name, address, pool.submit(ssh_sessions, address, probe),
              pool.submit(ollama_status, address), pool.submit(sparse_status, address),
-             pool.submit(http_probe, f"http://{address}:8002/health"))
+             pool.submit(worker_probe, address, "8002/health"))
             for name, address in WORKERS
         ]
         qdrant = pool.submit(http_probe, "http://127.0.0.1:6333/readyz")
         neo4j = pool.submit(http_probe, "http://127.0.0.1:7474/")
+        web = pool.submit(http_probe, "http://127.0.0.1:8080/login")
         rows = [("Worker", "LAN address", "SSH", "Ollama / loaded models", "SPLADE++", "vLLM", "Windows sessions")]
         for name, address, ssh, ollama, sparse, vision in results:
             status, sessions = ssh.result()
@@ -102,7 +124,13 @@ def snapshot() -> None:
         widths = [max(len(cell) for cell in column) for column in zip(*rows, strict=True)]
         for row in rows:
             print("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
-        print(f"\nCeres controller      Qdrant {qdrant.result()[0]}  |  Neo4j HTTP {neo4j.result()[0]}")
+        print(f"\n{COORDINATOR[0]} coordinator    Web {web.result()[0]}  |  Qdrant {qdrant.result()[0]}  |  Neo4j HTTP {neo4j.result()[0]}")
+    intake = ROOT / "data/retrieval/intake"
+    inbox = local_job(ROOT / "data/retrieval/imports/watch.log", "scraper.import_dropbox")
+    graph_queue = local_job(intake / "graph-watch.log", "scraper.corpus_queue")
+    embedding_queue = local_job(intake / "embeddings-watch.log", "scraper.corpus_queue")
+    paused = " · Queues paused" if (intake / "paused").is_file() else ""
+    print(f"Imports{paused}    Inbox {inbox}  |  Graph {graph_queue}  |  Embeddings {embedding_queue}")
     graph_log = ROOT / "data/knowledge-graph/historical-conference-reports/run.log"
     index_log = ROOT / "data/retrieval/qdrant-index.log"
     graph = local_job(graph_log, "scraper.knowledge_graph",
@@ -112,18 +140,21 @@ def snapshot() -> None:
     print(f"Qdrant indexing       {indexing}")
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="Print one snapshot and exit")
     args = parser.parse_args()
+    if not on_coordinator():
+        print(f"Open Cluster Status on {COORDINATOR[0]} to view the coordinator and its workers.")
+        return 1
     try:
         while True:
             snapshot()
             if args.once or input("\nEnter to refresh or Q to close. ").strip().casefold() == "q":
-                return
+                return 0
     except (EOFError, KeyboardInterrupt):
-        return
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

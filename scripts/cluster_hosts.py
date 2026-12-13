@@ -1,17 +1,20 @@
-"""Ceres worker roster and SSH connection settings."""
+"""Cluster roster, coordinator, and SSH connection settings."""
 
 from pathlib import Path
+from socket import gethostname
 from urllib.parse import urlsplit
 
 
+COORDINATOR = ("Jupiter", "192.168.68.70")
 WORKERS = (
-    ("Jupiter", "192.168.68.70"),
+    COORDINATOR,
     ("Saturn", "192.168.68.68"),
     ("Venus", "192.168.68.57"),
     ("Pluto", "192.168.68.58"),
     ("Neptune", "192.168.68.59"),
     ("Callisto", "192.168.68.74"),
 )
+SHUTDOWN_WORKERS = tuple(worker for worker in WORKERS if worker != COORDINATOR)
 SSH_DIR = Path.home() / ".ssh"
 IDENTITY = SSH_DIR / "lds_cluster"
 HOST_KEYS = SSH_DIR / "lds_cluster_known_hosts"
@@ -19,6 +22,10 @@ _NAMES_BY_ADDRESS = {address: name for name, address in WORKERS}
 _ADDRESSES_BY_NAME = dict(WORKERS)
 EMBEDDING_PRIMARY = ("Neptune", "Callisto")
 EMBEDDING_FALLBACK = ("Saturn", "Jupiter", "Venus", "Pluto")
+
+
+def on_coordinator() -> bool:
+    return gethostname().partition(".")[0].casefold() == COORDINATOR[0].casefold()
 
 
 def embedding_endpoints(hosts):
