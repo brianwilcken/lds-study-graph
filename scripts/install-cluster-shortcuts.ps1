@@ -13,6 +13,7 @@ if ($env:COMPUTERNAME -ine 'Jupiter') {
 
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+$consoleHost = Join-Path $env:SystemRoot 'System32\conhost.exe'
 $shell = New-Object -ComObject WScript.Shell
 $tools = [ordered]@{
     'Cluster Status' = @{
@@ -43,8 +44,10 @@ foreach ($name in $tools.Keys) {
     $tool = $tools[$name]
     $file = Join-Path $desktop "$name.lnk"
     $shortcut = $shell.CreateShortcut($file)
-    $shortcut.TargetPath = $wsl
-    $shortcut.Arguments = "--distribution `"$Distribution`" --user `"$LinuxUser`" --cd `"$Repository`" --exec /usr/bin/python3 $($tool.Command)"
+    # Direct WSL shortcuts on Jupiter fail to launch with quoted distribution or user arguments.
+    $shortcut.TargetPath = $consoleHost
+    $shortcut.Arguments = "`"$wsl`" --distribution `"$Distribution`" --user `"$LinuxUser`" --cd `"$Repository`" --exec /usr/bin/python3 $($tool.Command)"
+    $shortcut.IconLocation = "$wsl,0"
     $shortcut.WorkingDirectory = $env:USERPROFILE
     $shortcut.Description = $tool.Description
     $shortcut.Save()
