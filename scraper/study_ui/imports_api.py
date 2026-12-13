@@ -1,0 +1,227 @@
+"""Local file uploads, source titles and import status for the study UI."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import fcntl
+import json
+from pathlib import Path
+import subprocess
+from tempfile import NamedTemporaryFile
+from time import monotonic, sleep
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from starlette.requests import ClientDisconnect
+
+from scraper.corpus_queue import DEFAULT_QUEUE, STAGES
+from scraper.import_store import (
+    FORMATS, ID_PATTERN, MAX_UPLOAD, ROOT, clean_filename, import_root, inbox_id, public_status,
+    publish_upload, rename_source, stage_details,
+)
+from scraper.pipeline_control import PAUSED_FILE, set_paused
+
+router = APIRouter(prefix="/api/imports")
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+_AUDIO_MIME = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+               ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
+
+
+class SourceTitle(BaseModel):
+    title: str
+
+
+class PauseRequest(BaseModel):
+    paused: bool
+
+
+def is_local(request: Request) -> bool:
+    return bool(request.client and request.client.host in _LOOPBACK and request.url.hostname in _LOOPBACK
+                and not any(name in request.headers for name in ("forwarded", "x-forwarded-for", "cf-connecting-ip"))
+                and request.headers.get("sec-fetch-site") != "cross-site"
+                and request.headers.get("origin", f"{request.url.scheme}://{request.url.netloc}")
+                == f"{request.url.scheme}://{request.url.netloc}")
+
+
+def local_only(request: Request) -> None:
+    if not is_local(request):
+        raise HTTPException(403, "Imports are available from the local workspace.")
+
+
+def record_for(identifier: str) -> tuple[Path, dict]:
+    if not ID_PATTERN.fullmatch(identifier):
+        raise HTTPException(404, "Import not found")
+    directory = import_root() / "records" / identifier
+    try:
+        record = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Import not found") from exc
+    return directory, record
+
+
+@router.get("")
+def status(request: Request) -> dict:
+    local_only(request)
+    root = import_root()
+    items = public_status(root, DEFAULT_QUEUE)
+    paused = (DEFAULT_QUEUE / PAUSED_FILE).is_file()
+    if paused:
+        draining = any(item["stages"].get(stage) == "pausing" for item in items for stage in STAGES)
+        if watcher_running(root / "watch.lock"):
+            draining |= any(item["state"] == "preparing" or item["stages"].get("neo4j") == "running"
+                            for item in items)
+        state = "pausing" if draining else "paused"
+    else:
+        running = running_watchers(root)
+        active = any(item["stages"].get(stage) == "running" for item in items for stage in STAGES)
+        state = "ready" if running == len(STAGES) + 1 else "degraded" if running or active else "offline"
+    return {"imports": items, "pipeline": {"state": state, "paused": paused}}
+
+
+def watcher_running(path: Path) -> bool:
+    try:
+        with path.open("r") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def running_watchers(root: Path) -> int:
+    paths = (root / "watch.lock", *(DEFAULT_QUEUE / f"{stage}-watch.lock" for stage in STAGES))
+    return sum(watcher_running(path) for path in paths)
+
+
+@contextmanager
+def pipeline_control():
+    DEFAULT_QUEUE.mkdir(parents=True, exist_ok=True)
+    with (DEFAULT_QUEUE / "control.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def ensure_runners(root: Path) -> None:
+    expected = len(STAGES) + 1
+    if running_watchers(root) == expected:
+        return
+    try:
+        subprocess.run(["bash", str(ROOT / "scripts/start_import_pipeline.sh"), "--workers-only"],
+                       cwd=ROOT, check=True, timeout=75, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(503, "Could not start the import runners. Check Docker and the import logs.") from exc
+    deadline = monotonic() + 5
+    while running_watchers(root) != expected:
+        if monotonic() >= deadline:
+            raise HTTPException(503, "Some import runners did not stay online. Check the import logs.")
+        sleep(0.1)
+
+
+@router.post("/pipeline", status_code=202)
+def control_pipeline(update: PauseRequest, request: Request) -> dict:
+    local_only(request)
+    with pipeline_control():
+        if not update.paused:
+            ensure_runners(import_root())
+        set_paused(DEFAULT_QUEUE / PAUSED_FILE, update.paused)
+    return {"paused": update.paused}
+
+
+@router.post("/{identifier}/pause", status_code=202)
+def control_import(identifier: str, update: PauseRequest, request: Request) -> dict:
+    local_only(request)
+    _, record = record_for(identifier)
+    job_id = record.get("corpus_job") or ""
+    if not ID_PATTERN.fullmatch(job_id):
+        raise HTTPException(409, "This import is still being prepared.")
+    job = DEFAULT_QUEUE / "jobs" / job_id
+    if not (job / "corpus.json").is_file():
+        raise HTTPException(409, "This import is still being prepared.")
+    if all(stage == "done" for stage in stage_details(import_root(), record, DEFAULT_QUEUE).values()):
+        raise HTTPException(409, "This import is complete.")
+    with pipeline_control():
+        if not update.paused and not (DEFAULT_QUEUE / PAUSED_FILE).is_file():
+            ensure_runners(import_root())
+        set_paused(job / PAUSED_FILE, update.paused)
+    return {"paused": update.paused}
+
+
+@router.post("", status_code=202)
+async def upload(request: Request, filename: str) -> dict:
+    local_only(request)
+    try:
+        name = clean_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if Path(name).suffix.casefold() not in FORMATS:
+        raise HTTPException(415, "Choose plain text, Markdown, HTML, PDF, or a supported audio file.")
+    try:
+        announced = int(request.headers.get("content-length", "0"))
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid upload length.") from exc
+    if announced > MAX_UPLOAD:
+        raise HTTPException(413, "Each upload can be up to 512 MiB.")
+    inbox = import_root() / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=inbox, prefix=".", suffix=".part", delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            written = 0
+            async for data in request.stream():
+                written += len(data)
+                if written > MAX_UPLOAD:
+                    raise HTTPException(413, "Each upload can be up to 512 MiB.")
+                file.write(data)
+            if not written:
+                raise HTTPException(422, "The file is empty.")
+            file.flush()
+            destination = publish_upload(temporary, inbox, name)
+            identifier = inbox_id(destination.name, temporary.stat().st_ino)
+        except ClientDisconnect as exc:
+            raise HTTPException(400, "The upload was interrupted.") from exc
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {"id": identifier, "name": destination.name, "state": "inbox"}
+
+
+@router.post("/{identifier}/title")
+def title(identifier: str, update: SourceTitle, request: Request) -> dict:
+    local_only(request)
+    try:
+        renamed = rename_source(import_root(), identifier, update.title)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not renamed:
+        raise HTTPException(404, "Uploaded source not found.")
+    return {"title": update.title.strip() or None}
+
+
+@router.get("/{identifier}/source")
+def original(identifier: str, request: Request) -> FileResponse:
+    local_only(request)
+    _, record = record_for(identifier)
+    filename = record.get("original")
+    if not filename:
+        raise HTTPException(404, "Archived file not found")
+    path = import_root() / filename
+    if not path.is_file():
+        raise HTTPException(404, "Archived file not found")
+    kind = record["kind"]
+    if kind == "unsupported":
+        raise HTTPException(415, "This file type is available in the archive.")
+    if kind == "html":
+        return FileResponse(path, media_type="application/octet-stream", filename=path.name,
+                            headers={"X-Content-Type-Options": "nosniff"})
+    mime = {"text": "text/plain", "pdf": "application/pdf"}.get(kind, _AUDIO_MIME.get(path.suffix.lower()))
+    return FileResponse(path, media_type=mime, filename=path.name, content_disposition_type="inline",
+                        headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/{identifier}/retry", status_code=202)
+def retry(identifier: str, request: Request) -> dict:
+    local_only(request)
+    directory, _ = record_for(identifier)
+    (directory / "retry").touch()
+    return {"status": "retry_requested"}

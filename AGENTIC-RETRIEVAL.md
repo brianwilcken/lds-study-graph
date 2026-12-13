@@ -1,18 +1,21 @@
 # Agentic retrieval design
 
-Start the pilot on Pluto once its corpus node and edge extraction finishes.
-Use Pluto's Gemma 4 26B endpoint at `http://192.168.68.58:11434` as the sole
-routing worker for the first tests. Add Jupiter, Saturn, and Venus to the
-routing pool after their Docling run finishes. Keep background node and edge
-extraction idle during interactive testing.
+Start the Gemma 4 26B pilot on Pluto at `http://192.168.68.58:11434`.
+Run the E4B and 12B pilots on workers with those models installed. Keep
+background node and edge extraction idle during the initial measurements.
 
 ## Search controls
 
 | Effort | Maximum graph depth | Exploration time | Routing |
 | --- | --- | --- | --- |
 | Low (default) | 1 hop | Existing fast path | Existing one-hop traversal |
-| Medium | 3 hops | 45 seconds | Gemma 4 26B |
-| High | 5 hops | 120 seconds | Gemma 4 26B |
+| Medium | 3 hops | 45 seconds | Selected model |
+| High | 5 hops | 120 seconds | Selected model |
+
+The **Model** selector is independent of effort. Ask sends the selection in
+the `model` request field as `gemma4:e4b`, `gemma4:12b`, or `gemma4:26b`.
+Pass that same choice to the traversal scorer and cited commentary. A
+worker must have the selected model installed to receive the request.
 
 One hop follows one entity-to-entity relationship and fetches its supporting
 excerpts. The time budgets cover graph exploration after the initial Qdrant
@@ -32,7 +35,7 @@ search within the selected sources.
    of entities in a batched Neo4j read. Give Medium and High a broader candidate
    set than the current three-relationship limit per seed.
 3. Have a LangGraph scoring step send batches to a shared pool of up to four
-   available Gemma 4 26B hosts. Each batch supplies the question, paths so far,
+   available hosts with the selected model. Each batch supplies the question, paths so far,
    and candidate evidence. The model returns candidate IDs to explore and
    evidence IDs to retain based on relevance, how directly the excerpts support
    the claims, and whether they add something new.
@@ -58,7 +61,7 @@ progresses. Add verified passages and graph connections as each hop finishes.
 **Stop exploration** cancels queued work for that search and retains the
 evidence already collected. When exploration completes, reaches its deadline,
 or is stopped, freeze the evidence set and show **Writing the cited answer**.
-Use Gemma 4 E4B as the initial commentary model. Stream complete paragraphs
+Use the selected model for commentary. Stream complete paragraphs
 after verifying that their citation IDs resolve to the displayed evidence.
 
 ## Evaluation

@@ -5,6 +5,13 @@ const graphs = { ask: null, editor: null };
 let mode;
 let editorResult;
 let selectedId;
+let importsEnabled = false;
+let refreshingImports = false;
+let savedImports = [];
+let uploadingImports = [];
+let renamingImport;
+let importPipeline;
+let changingImportPipeline = false;
 
 function element(tag, text, className) {
   const item = document.createElement(tag);
@@ -145,24 +152,31 @@ function renderGraph(which, data) {
   fitGraph(which);
 }
 
-function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
-  const explanation = byId("explanation");
-  explanation.replaceChildren();
-  byId("explanation-card").hidden = !notice && !paragraphs.length;
-  byId("explanation-meta").textContent = metadata;
-  if (notice) explanation.append(element("p", notice, "explanation-notice"));
-  for (const item of paragraphs) {
-    const paragraph = element("p", item.text);
-    for (const sourceId of item.citations) {
-      if (!numbers.has(sourceId)) continue;
-      const number = numbers.get(sourceId);
-      const citation = element("a", String(number), "citation");
-      citation.href = "#passage-" + sourceId;
-      citation.setAttribute("aria-label", `Go to supporting passage ${number}`);
-      paragraph.append(citation);
-    }
-    explanation.append(paragraph);
+function appendExplanation(item, numbers) {
+  const paragraph = element("p", item.text);
+  for (const sourceId of item.citations) {
+    if (!numbers.has(sourceId)) continue;
+    const number = numbers.get(sourceId);
+    const citation = element("a", String(number), "citation");
+    citation.href = "#passage-" + sourceId;
+    citation.setAttribute("aria-label", `Go to supporting passage ${number}`);
+    paragraph.append(citation);
   }
+  byId("explanation").append(paragraph);
+}
+
+function showCommentaryNotice(message) {
+  const notice = byId("explanation-notice");
+  notice.textContent = message;
+  notice.hidden = !message;
+  byId("explanation-card").hidden = !message && !byId("explanation").childElementCount;
+}
+
+function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
+  byId("explanation").replaceChildren();
+  byId("explanation-meta").textContent = metadata;
+  for (const item of paragraphs) appendExplanation(item, numbers);
+  showCommentaryNotice(notice);
 }
 
 function renderResult(result) {
@@ -271,12 +285,15 @@ function showGraphEmpty(which, result) {
 
 function showView() {
   const isGraph = location.hash === "#graph";
-  byId("ask-view").hidden = isGraph;
+  const isImports = importsEnabled && location.hash === "#imports";
+  byId("ask-view").hidden = isGraph || isImports;
   byId("graph-view").hidden = !isGraph;
-  byId("source-section").hidden = isGraph;
-  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent : "Ask";
+  byId("imports-view").hidden = !isImports;
+  byId("source-section").hidden = isGraph || isImports;
+  const view = isGraph ? "graph" : isImports ? "imports" : "ask";
+  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent : isImports ? "Imports" : "Ask";
   for (const link of document.querySelectorAll(".nav-link")) {
-    if (link.dataset.view === (isGraph ? "graph" : "ask")) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   if (isGraph) {
@@ -288,10 +305,273 @@ function showView() {
       ? `${graph.nodes.length} nodes · ${graph.edges.length} relationships` : "";
     showGraphEmpty("editor", editorResult);
     renderInspector();
+  } else if (isImports) {
+    refreshImports();
   } else {
     fitGraph("ask");
     if (location.hash.startsWith("#passage-")) byId(location.hash.slice(1))?.scrollIntoView();
   }
+}
+
+const importLabels = {
+  uploading: "Uploading", inbox: "In drop folder", received: "Received", ready: "Ready", preparing: "Preparing",
+  waiting_vision: "Waiting for vision", waiting_speech: "Waiting for transcription",
+  waiting_html: "Waiting for HTML review",
+  queued: "Prepared", complete: "Complete", pending: "Waiting", running: "Running",
+  done: "Complete", failed: "Failed", paused: "Paused", pausing: "Pausing",
+};
+const passageCount = new Intl.NumberFormat();
+const passagePercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+
+function importCell(state, completed, total) {
+  const cell = element("td");
+  const badge = element("span", importLabels[state] || "Waiting", "import-badge");
+  badge.dataset.state = state || "pending";
+  cell.append(badge);
+  if (Number.isInteger(completed) && total > 0) {
+    const meter = element("progress", "", "import-meter");
+    meter.setAttribute("aria-label", "Passages completed");
+    meter.max = total;
+    meter.value = completed;
+    const fraction = completed / total;
+    const percent = passagePercent.format(fraction < 1 ? Math.min(fraction, 0.999) : fraction);
+    const counts = `${passageCount.format(completed)} / ${passageCount.format(total)} · ${percent}`;
+    cell.append(meter, element("span", counts, "import-count"));
+  } else if (state === "running" || state === "pausing") {
+    const meter = element("progress", "", "import-meter");
+    meter.setAttribute("aria-label", "Work in progress");
+    cell.append(meter);
+  }
+  return cell;
+}
+
+function renderImports() {
+  const savedIds = new Set(savedImports.map((item) => item.id));
+  const rows = [...uploadingImports.filter((item) => !savedIds.has(item.id)), ...savedImports].map((item) => {
+    const row = element("tr");
+    const title = element("td", "", "import-name");
+    const canOpen = item.has_original && item.kind !== "unsupported";
+    const name = element(canOpen ? "a" : "strong", item.title || item.name);
+    if (canOpen) {
+      name.href = "/api/imports/" + encodeURIComponent(item.id) + "/source";
+      name.target = "_blank";
+      name.rel = "noopener noreferrer";
+      if (item.kind === "html") name.title = "Download original HTML";
+    }
+    const details = [item.title && item.name, item.kind, item.passages && `${item.passages} ${item.passages === 1 ? "passage" : "passages"}`, item.worker]
+      .filter(Boolean).join(" · ");
+    title.append(name, element("p", details, "import-detail"));
+    if (item.progress) title.append(element("p", item.progress, "import-detail"));
+    if (item.html_review) {
+      const { kept, reviewed } = item.html_review;
+      title.append(element("p", `HTML review kept ${passageCount.format(kept)} of ${passageCount.format(reviewed)} passages`, "import-detail"));
+    }
+    if (item.error) title.append(element("p", item.error, "import-problem"));
+    const actions = element("td");
+    const buttons = element("div", "", "import-row-actions");
+    actions.append(buttons);
+    if (item.can_pause) {
+      const label = item.paused ? "Resume" : "Pause";
+      const toggle = element("button", label, "button quiet compact");
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", label + " " + (item.title || item.name));
+      toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
+        showError("import-error");
+        try {
+          await request("/api/imports/" + encodeURIComponent(item.id) + "/pause", { paused: !item.paused });
+          if (item.paused && importPipeline?.paused) {
+            byId("import-message").textContent = "Import is ready to resume when you resume the queues.";
+          }
+          await refreshImports();
+        } catch (error) {
+          showError("import-error", error.message);
+        } finally {
+          toggle.disabled = false;
+        }
+      });
+      buttons.append(toggle);
+    }
+    if (item.has_original || item.state === "inbox" || item.state === "uploading") {
+      const rename = element("button", "Rename", "button quiet compact");
+      rename.type = "button";
+      rename.setAttribute("aria-label", "Rename " + (item.title || item.name));
+      rename.addEventListener("click", () => openImportRename(item));
+      buttons.append(rename);
+    }
+    const failed = item.state === "failed" || Object.values(item.stages).includes("failed");
+    if (item.id && failed && item.kind !== "unsupported") {
+      const button = element("button", "Retry", "button quiet compact");
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        try {
+          await request("/api/imports/" + encodeURIComponent(item.id) + "/retry", {});
+          byId("import-message").textContent = "Retry queued.";
+          await refreshImports();
+        } catch (error) {
+          showError("import-error", error.message);
+        }
+      });
+      buttons.append(button);
+    }
+    const counts = item.completed_passages || {};
+    row.append(title, importCell(item.state), importCell(item.stages.graph, counts.graph, item.passages),
+      importCell(item.stages.embeddings, counts.embeddings, item.passages), importCell(item.stages.neo4j), actions);
+    return row;
+  });
+  byId("import-rows").replaceChildren(...rows);
+  byId("import-empty").hidden = rows.length > 0;
+  byId("import-table").hidden = rows.length === 0;
+}
+
+async function refreshImports() {
+  if (!importsEnabled || location.hash !== "#imports" || refreshingImports) return;
+  refreshingImports = true;
+  try {
+    const { imports, pipeline } = await request("/api/imports");
+    savedImports = imports;
+    importPipeline = pipeline;
+    renderImportPipeline();
+    renderImports();
+  } catch (error) {
+    showError("import-error", error.message);
+  } finally {
+    refreshingImports = false;
+  }
+}
+
+function renderImportPipeline() {
+  const badge = byId("import-pipeline-status");
+  const toggle = byId("import-pipeline-toggle");
+  const resume = byId("import-pipeline-resume");
+  badge.hidden = toggle.hidden = !importPipeline;
+  resume.hidden = importPipeline?.state !== "degraded";
+  if (!importPipeline) return;
+  const status = { ready: "Queues running", degraded: "Some queues stopped", offline: "Queues stopped",
+    paused: "Queues paused", pausing: "Queues pausing" };
+  badge.textContent = status[importPipeline.state];
+  badge.dataset.state = importPipeline.state;
+  const canPause = ["ready", "degraded"].includes(importPipeline.state);
+  toggle.textContent = canPause ? "Pause queues" : "Resume queues";
+  toggle.disabled = resume.disabled = changingImportPipeline;
+}
+
+async function setImportPipelinePaused(paused) {
+  if (!importPipeline || changingImportPipeline) return;
+  changingImportPipeline = true;
+  renderImportPipeline();
+  showError("import-error");
+  try {
+    await request("/api/imports/pipeline", { paused });
+    await refreshImports();
+  } catch (error) {
+    showError("import-error", error.message);
+  } finally {
+    changingImportPipeline = false;
+    renderImportPipeline();
+  }
+}
+
+function openImportRename(item) {
+  renamingImport = item;
+  const input = byId("rename-import-title");
+  input.value = item.title || "";
+  input.placeholder = item.name;
+  showError("rename-import-error");
+  byId("rename-import-dialog").showModal();
+  input.select();
+}
+
+async function saveImportTitle(event) {
+  event.preventDefault();
+  const item = renamingImport;
+  const title = byId("rename-import-title").value;
+  const button = byId("rename-import-save");
+  const dialog = byId("rename-import-dialog");
+  showError("rename-import-error");
+  if (item.upload) dialog.close();
+  else button.disabled = true;
+  try {
+    const receipt = item.upload ? await item.upload : item;
+    const result = await request("/api/imports/" + encodeURIComponent(receipt.id) + "/title", { title });
+    item.title = result.title;
+    if (!item.upload && renamingImport === item) dialog.close();
+    await refreshImports();
+  } catch (error) {
+    showError(!item.upload && dialog.open && renamingImport === item ? "rename-import-error" : "import-error",
+      error.message);
+  } finally {
+    if (!item.upload) button.disabled = false;
+  }
+}
+
+async function sendImport(file) {
+  byId("import-message").textContent = "Uploading " + file.name + "…";
+  const response = await fetch("/api/imports?filename=" + encodeURIComponent(file.name),
+    { method: "POST", body: file });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || "Upload failed.");
+  }
+  return response.json();
+}
+
+async function uploadImports(files) {
+  const button = byId("import-pick");
+  if (!importsEnabled || button.disabled || !files.length) return;
+  button.disabled = true;
+  showError("import-error");
+  let previous = Promise.resolve();
+  uploadingImports = files.map((file) => {
+    const item = { name: file.name, state: "uploading", stages: {} };
+    item.upload = previous.then(() => sendImport(file)).then((receipt) => {
+      Object.assign(item, receipt);
+      renderImports();
+      return receipt;
+    });
+    previous = item.upload.catch(() => {});
+    return item;
+  });
+  renderImports();
+  try {
+    const results = await Promise.allSettled(uploadingImports.map((item) => item.upload));
+    const problems = results.flatMap((result, index) => result.status === "rejected"
+      ? [files[index].name + " — " + result.reason.message] : []);
+    const sent = files.length - problems.length;
+    byId("import-message").textContent = sent ? `${sent} ${sent === 1 ? "file" : "files"} added to the drop folder.` : "";
+    if (problems.length) showError("import-error", problems.join(" "));
+  } finally {
+    uploadingImports = [];
+    renderImports();
+    await refreshImports();
+    button.disabled = false;
+    byId("import-files").value = "";
+  }
+}
+
+function bindImports() {
+  const drop = byId("import-drop");
+  byId("import-pick").addEventListener("click", () => byId("import-files").click());
+  byId("import-files").addEventListener("change", (event) => uploadImports(Array.from(event.target.files)));
+  byId("import-refresh").addEventListener("click", refreshImports);
+  byId("import-pipeline-toggle").addEventListener("click", () => {
+    setImportPipelinePaused(["ready", "degraded"].includes(importPipeline?.state));
+  });
+  byId("import-pipeline-resume").addEventListener("click", () => setImportPipelinePaused(false));
+  byId("rename-import-form").addEventListener("submit", saveImportTitle);
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("is-dragging");
+  });
+  drop.addEventListener("dragleave", (event) => {
+    if (!drop.contains(event.relatedTarget)) drop.classList.remove("is-dragging");
+  });
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("is-dragging");
+    uploadImports(Array.from(event.dataTransfer.files));
+  });
+  window.setInterval(refreshImports, 3500);
 }
 
 async function submitSearch(event) {
@@ -303,23 +583,49 @@ async function submitSearch(event) {
     return;
   }
   const button = byId("ask-button");
+  const workerStatus = byId("ask-worker-status");
   button.disabled = true;
   byId("ask-label").textContent = "Searching…";
   byId("search-status").textContent = "Searching passages.";
   let numbers;
   let waitingForCommentary = false;
+  let commentaryStatus = "Preparing commentary…";
+  let streamedParagraphs = 0;
   try {
     for await (const update of searchUpdates({
       question: byId("question").value,
       collections,
       expand: byId("expand-graph").checked,
+      ...(byId("ask-model").value ? { model: byId("ask-model").value } : {}),
     })) {
       if (update.type === "retrieval") {
         numbers = renderResult(update.result);
         waitingForCommentary = mode === "live" && numbers.size > 0;
         if (waitingForCommentary) byId("ask-label").textContent = "Writing commentary…";
+      } else if (update.type === "status") {
+        commentaryStatus = update.message;
+        byId("ask-label").textContent = "Working…";
+        byId("search-status").textContent = update.message;
+        workerStatus.textContent = update.message;
+        workerStatus.hidden = false;
+        if (waitingForCommentary) showCommentaryNotice(update.message);
+      } else if (update.type === "commentary_paragraph" && waitingForCommentary) {
+        appendExplanation(update.paragraph, numbers);
+        byId("explanation-meta").textContent = update.model;
+        streamedParagraphs++;
+        commentaryStatus = "Receiving commentary…";
+        workerStatus.textContent = commentaryStatus;
+        showCommentaryNotice(commentaryStatus);
+        byId("search-status").textContent = `Commentary paragraph ${streamedParagraphs} ready.`;
+      } else if (update.type === "commentary_heartbeat" && waitingForCommentary) {
+        const elapsed = `${commentaryStatus} · ${update.elapsed_seconds}s elapsed`;
+        workerStatus.textContent = elapsed;
+        workerStatus.hidden = false;
+        showCommentaryNotice(elapsed);
       } else if (update.type === "commentary" && numbers) {
-        renderExplanation(update.explanation, numbers, update.notice, update.model);
+        for (const paragraph of update.explanation.slice(streamedParagraphs)) appendExplanation(paragraph, numbers);
+        if (update.model) byId("explanation-meta").textContent = update.model;
+        showCommentaryNotice(update.notice);
         waitingForCommentary = false;
         byId("search-status").textContent = update.notice || "Cited commentary ready.";
       }
@@ -327,14 +633,17 @@ async function submitSearch(event) {
     if (waitingForCommentary || !numbers) throw new Error("The search connection was interrupted.");
   } catch (error) {
     if (waitingForCommentary) {
-      const notice = "The commentary connection was interrupted. The retrieved passages are ready to read.";
-      renderExplanation([], numbers, notice);
+      const notice = streamedParagraphs
+        ? "The commentary connection was interrupted. The cited paragraphs received so far are shown."
+        : "The commentary connection was interrupted. The retrieved passages are ready to read.";
+      showCommentaryNotice(notice);
       byId("search-status").textContent = notice;
     } else {
       showError("search-error", error.message);
       byId("search-status").textContent = "";
     }
   } finally {
+    workerStatus.hidden = true;
     byId("ask-label").textContent = "Ask";
     button.disabled = false;
   }
@@ -381,7 +690,22 @@ async function start() {
   try {
     const workspace = await request("/api/workspace");
     mode = workspace.mode;
+    importsEnabled = Boolean(workspace.imports);
+    if (importsEnabled) {
+      byId("imports-nav").hidden = false;
+      bindImports();
+    }
     const isSample = mode === "sample";
+    if (workspace.models) {
+      const selector = byId("ask-model");
+      for (const [id, title] of Object.entries(workspace.models)) {
+        const option = element("option", title);
+        option.value = id;
+        selector.append(option);
+      }
+      selector.value = workspace.default_model;
+      byId("ask-model-control").hidden = false;
+    }
     byId("explanation-title").textContent = isSample ? "Explanation" : "Commentary";
     byId("workspace-mode").textContent = isSample ? "Sample data" : "Live search";
     byId("workspace-mode").dataset.mode = mode;
@@ -391,7 +715,15 @@ async function start() {
     byId("editor-graph-heading").textContent = isSample ? "Sample graph" : "Connections";
     for (const label of document.querySelectorAll(".entity-label")) label.textContent = isSample ? "Topic" : "Entity";
     for (const label of document.querySelectorAll(".book-legend")) label.hidden = isSample;
-    for (const [id, name] of Object.entries(workspace.collections)) {
+    const sources = Object.entries(workspace.collections);
+    if (!sources.length) {
+      const notice = byId("source-notice");
+      notice.textContent = workspace.collections_notice || "No sources are ready to search yet.";
+      notice.hidden = false;
+      byId("source-filters").hidden = true;
+      byId("ask-button").disabled = true;
+    }
+    for (const [id, name] of sources) {
       const label = element("label", "", "source-option");
       const input = element("input");
       input.type = "checkbox";

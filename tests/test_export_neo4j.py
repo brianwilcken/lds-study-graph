@@ -61,6 +61,27 @@ def test_export_rejects_dangling_relationships_before_replacing_file(tmp_path):
     assert output_path.read_text(encoding="utf-8") == "previous export"
 
 
+def test_corpus_export_keeps_fractional_audio_offsets(tmp_path):
+    graph_path = tmp_path / "graph.json"
+    output_path = tmp_path / "import.cypher"
+    data = {
+        "documents": [{"id": "speech", "title": "A speech", "kind": "speech"}],
+        "chunks": [{"id": "part", "document_id": "speech", "time_start": 12.375, "time_end": 25.125}],
+        "nodes": [],
+        "edges": [],
+    }
+    graph_path.write_text(json.dumps(data))
+    assert export_neo4j(graph_path, output_path)["corpus chunks"] == 1
+    script = output_path.read_text()
+    assert "time_start: 12.375, time_end: 25.125" in script
+
+    data["chunks"][0]["time_end"] = float("inf")
+    graph_path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        export_neo4j(graph_path, output_path)
+    assert output_path.read_text() == script
+
+
 def test_export_recovers_legacy_authors_by_url_and_preserves_talk_ids(tmp_path):
     navigation = "Saturday Morning Session\n\nTalk One\n\nTalk Two\n\nSunday Morning Session\n\n"
     sources = tmp_path / "raw.json"

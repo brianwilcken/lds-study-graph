@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 import requests
 
 from scraper.parser import conference_navigation_ends
+from scraper.passage_progress import save_count
+from scraper.pipeline_control import JobPaused, PAUSED_EXIT, pause_requested
 from scraper.reconcile_entities import entity_id
 from scripts.cluster_hosts import worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
@@ -328,6 +330,13 @@ def _extract(
                     }
                     print(f"Retrying {chunk.title} with adjusted sampling after Ollama's token repeat limit.",
                           file=sys.stderr)
+            if attempt < 2 and detail.startswith("Duplicate entity ID "):
+                request["options"] = {**_OPTIONS, "temperature": 0.2, "seed": _OPTIONS["seed"] + attempt + 1}
+                request["messages"] = [
+                    {"role": "system", "content": prompt + " Assign each entity a unique ID using numbered strings "
+                                                  "such as e1, e2, and e3. Use those same IDs in every relation."},
+                    request["messages"][1],
+                ]
             if attempt == 2:
                 error = ChunkExtractionError if chunk_failed else RuntimeError
                 raise error(f"Extraction failed after three attempts: {detail}") from exc
@@ -341,17 +350,23 @@ def _completed_extractions(
     session: requests.Session, urls: list[str], model: str, model_digest: str,
     jobs: Iterable[tuple[int, SourceChunk]], timeout: float, title: str = "Graph extraction",
     offline: Iterable[str] = (),
+    pause_files: tuple[Path, ...] = (),
 ) -> Iterator[tuple[int, str, dict | RuntimeError]]:
     if len(urls) == 1:
         with worker_pool(title, urls) as controls:
             for index, chunk in jobs:
-                controls.wait_for_slot(urls[0], f"chunk {index:,}")
+                while True:
+                    if pause_requested(pause_files):
+                        raise JobPaused
+                    if controls.start(urls[0], f"chunk {index:,}"):
+                        break
+                    time.sleep(POLL_SECONDS)
                 try:
                     result = _extract(session, urls[0], model, chunk, timeout)
                 except RuntimeError as exc:
                     result = exc
-                controls.finish(urls[0])
                 yield index, urls[0], result
+                controls.finish(urls[0])
         return
 
     def extract(url: str, chunk: SourceChunk) -> dict:
@@ -373,8 +388,11 @@ def _completed_extractions(
         for url in retry_at:
             controls.finish(url, offline=True)
         while queued or in_flight:
+            paused = pause_requested(pause_files)
+            if paused and not (in_flight or probes):
+                raise JobPaused
             for _ in range(len(idle)):
-                if not queued:
+                if not queued or paused or pause_requested(pause_files):
                     break
                 url = idle.popleft()
                 if not controls.start(url, f"chunk {queued[0][0]:,}"):
@@ -385,7 +403,7 @@ def _completed_extractions(
 
             # Probe on the offline worker's thread so healthy replies can still be checkpointed.
             probe_delay = POLL_SECONDS if idle and queued else None
-            if queued:
+            if queued and not paused:
                 now = time.monotonic()
                 for url, deadline in list(retry_at.items()):
                     if deadline <= now:
@@ -398,6 +416,8 @@ def _completed_extractions(
                     probe_delay = min(POLL_SECONDS, max(0, min(retry_at.values()) - now))
             pending = in_flight.keys() | probes.keys()
             if not pending:
+                if pause_requested(pause_files):
+                    raise JobPaused
                 assert probe_delay is not None
                 time.sleep(probe_delay)
                 continue
@@ -436,10 +456,11 @@ def _completed_extractions(
                           f"Requeuing the chunk and checking the server every {_WORKER_RECONNECT_SECONDS} seconds. "
                           f"{exc}", file=sys.stderr)
                     continue
+                completed.append((index, url, result))
+            for index, url, result in completed:
+                yield index, url, result
                 controls.finish(url)
                 idle.append(url)
-                completed.append((index, url, result))
-            yield from completed
 
 
 def _add_extraction(chunk: SourceChunk, result: dict, nodes: dict, edges: dict) -> None:
@@ -502,6 +523,8 @@ def build_knowledge_graph(
     newest_first: bool = False,
     reuse_checkpoint: tuple[str, str] | None = None,
     corpus: Path | None = None,
+    progress_file: Path | None = None,
+    pause_files: tuple[Path, ...] = (),
 ) -> Path:
     """Resume chunk extraction from SQLite and export a directed graph to JSON."""
     if bool(input_paths) == (corpus is not None):
@@ -556,6 +579,8 @@ def build_knowledge_graph(
         _write_graph(output_path, graph)
         print(f"Exported {len(nodes):,} entities and {len(edges):,} relations.", file=sys.stderr)
 
+    if pause_requested(pause_files):
+        raise JobPaused
     with requests.Session() as session:
         session.trust_env = False
         offline = set()
@@ -629,11 +654,15 @@ def build_knowledge_graph(
                 order = "newest first" if newest_first else "in corpus order"
                 print(f"Using {sum(key in saved for key in keys):,} cached chunks. Processing {order}.", file=sys.stderr)
             initially_saved = saved.copy()
+            if progress_file is not None:
+                completed_count = sum(key in saved for key in keys)
+                save_count(progress_file, completed_count)
             jobs = ((index, chunk) for index, (chunk, key) in enumerate(zip(selected, keys), 1)
                     if key not in initially_saved)
             failures = {}
             title = f"Graph extraction / {corpus.stem if corpus else input_paths[0].stem}"
-            with closing(_completed_extractions(session, urls, model, model_digest, jobs, timeout, title, offline)) as completed:
+            with closing(_completed_extractions(session, urls, model, model_digest, jobs, timeout, title,
+                                                offline, pause_files)) as completed:
                 for index, (chunk, key) in enumerate(zip(selected, keys), 1):
                     # Save completed results as they arrive and assemble the graph in source order.
                     while key not in saved and index not in failures:
@@ -657,6 +686,9 @@ def build_knowledge_graph(
                             )
                             db.execute("DELETE FROM extraction_failures WHERE key = ?", (finished_key,))
                         saved.add(finished_key)
+                        if progress_file is not None:
+                            completed_count += 1
+                            save_count(progress_file, completed_count)
                         if len(urls) > 1:
                             print(f"Checkpointed chunk {finished:,}/{len(selected):,} from {worker_label(url)}",
                                   file=sys.stderr)
@@ -720,6 +752,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--overlap-chars", type=int, default=400, help="Characters to repeat between talk chunks (default: 400)")
     parser.add_argument("--limit-chunks", type=int, help="Process only the first N chunks of the selection")
     parser.add_argument("--timeout", type=float, default=300, help="Read timeout in seconds per request (default: 300)")
+    parser.add_argument("--progress-file", type=Path, help="Write the number of checkpointed passages to this file")
+    parser.add_argument("--pause-file", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
 
     output_dir = args.output_dir or Path("data/knowledge-graph")
@@ -731,8 +765,10 @@ def main(argv: list[str] | None = None) -> None:
             chunk_chars=args.chunk_chars, overlap_chars=args.overlap_chars, timeout=args.timeout,
             conference=args.conference, limit_chunks=args.limit_chunks, newest_first=args.newest_first,
             reuse_checkpoint=tuple(args.reuse_checkpoint) if args.reuse_checkpoint else None,
-            corpus=args.corpus,
+            corpus=args.corpus, progress_file=args.progress_file, pause_files=tuple(args.pause_file),
         )
+    except JobPaused:
+        parser.exit(PAUSED_EXIT, "Paused with completed graph extractions checkpointed.\n")
     except (OSError, sqlite3.Error, ValueError, RuntimeError, KeyError, TypeError) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
     print(f"Saved knowledge graph to {output}")

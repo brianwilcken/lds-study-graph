@@ -1,0 +1,298 @@
+"""Watch the drop folder and carry each import through the study graph pipeline."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+import fcntl
+import json
+from pathlib import Path
+import signal
+import sqlite3
+import subprocess
+from threading import Event
+import time
+
+from scraper.corpus_queue import DEFAULT_QUEUE, GRAPH_EXPORTS, STAGES, enqueue, marker, pause_files, stage_status
+from scraper.export_neo4j import export_neo4j
+from scraper.html_review import review_html
+from scraper.import_media import inspect_original, prepare
+from scraper.import_store import (
+    ROOT, archive, fingerprint, import_root, inbox_paths, records, register_prepared_jobs, save_json, stage_details,
+)
+from scraper.import_workers import MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
+from scraper.pipeline_control import PAUSED_FILE, pause_requested
+from scripts import worker_pools
+
+POLL = 3
+PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError)
+MEDIA_PREFERENCES = {"speech": "Pluto", "vision": "Saturn", "html": "Jupiter"}
+WAITING_MEDIA = {f"waiting_{kind}" for kind in MEDIA_PREFERENCES}
+
+
+def update(directory: Path, record: dict, **fields) -> None:
+    record.update(fields, updated=time.time())
+    save_json(directory / "state.json", record)
+
+
+def upload_graph(job: str, directory: Path) -> None:
+    source = GRAPH_EXPORTS / job / "knowledge-graph-corpus.json"
+    cypher = directory / "neo4j-import.cypher"
+    command = ["docker", "compose", "exec", "-T", "neo4j", "sh", "-c",
+               'export NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")"; '
+               'exec cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j']
+    with (directory / "neo4j.log").open("a", encoding="utf-8") as log:
+        try:
+            export_neo4j(source, cypher)
+            with cypher.open("rb") as script:
+                subprocess.run(command, stdin=script, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT,
+                               timeout=900, check=True)
+        except PUBLICATION_ERRORS as exc:
+            log.write(f"{type(exc).__name__}: {exc}\n")
+            raise
+
+
+def _borrowed_row(record: dict):
+    if lease := record.get("borrowed"):
+        return next((row for row in worker_pools.snapshot()
+                     if row["run"] == lease["run"] and row["slot"] == lease["slot"]), None)
+    return None
+
+
+def _restore(directory: Path, record: dict) -> bool:
+    row = _borrowed_row(record)
+    if row is not None and row["removed"] and not worker_pools.toggle(row):
+        return False
+    if record.pop("borrowed", None):
+        update(directory, record)
+    return True
+
+
+@dataclass
+class Running:
+    future: Future
+    kind: str
+    worker: MediaWorker | None = None
+
+
+class Controller:
+    def __init__(self, root: Path, queue: Path, workers: list[MediaWorker], *, borrow: bool):
+        self.root = root
+        self.queue = queue
+        self.workers = workers
+        self.borrow = borrow
+        self.files = {}
+        self.active: dict[str, Running] = {}
+        self.cooldown = {}
+
+    def scan(self) -> None:
+        present = {}
+        for path in inbox_paths(self.root):
+            if info := fingerprint(path):
+                try:
+                    if self.files.get(path) == info:
+                        archive(self.root, path, info)
+                    else:
+                        present[path] = info
+                except (OSError, ValueError, sqlite3.Error) as exc:
+                    print(f"Could not archive {path.name}: {exc}", flush=True)
+        self.files = present
+
+    def _prepare(self, directory: Path, record: dict, worker: MediaWorker | None) -> tuple[dict, dict | None]:
+        def report(message: str) -> None:
+            update(directory, record, progress=message)
+
+        if record["conversion"] == "html":
+            if worker is None:
+                raise ValueError("HTML review requires a reserved worker.")
+            corpus = prepare(record, self.root, directory, None, report)
+            return review_html(corpus, directory, f"{worker.slot}:11434", report)
+        if worker is None:
+            return prepare(record, self.root, directory, None, report), None
+        if record.get("borrowed") and not worker.endpoint:
+            report("Releasing the graph model")
+            release_graph_model(worker)
+        report("Connecting to Docling")
+        with open_endpoint(worker) as endpoint:
+            return prepare(record, self.root, directory, endpoint, report), None
+
+    def _poll_preparation(self, directory: Path, record: dict, running: Running, controls) -> None:
+        worker = running.worker
+        try:
+            corpus, review = running.future.result()
+            job, _ = enqueue(self.queue, corpus)
+            fields = {"html_review": review} if review is not None else {}
+            update(directory, record, state="queued", corpus_job=job.name,
+                   passages=len(corpus["chunks"]), progress="", error="", **fields)
+        except WorkerUnavailable as exc:
+            self.cooldown[(worker.host, worker.kind)] = time.monotonic() + 60
+            update(directory, record, state=f"waiting_{worker.kind}", progress="", error=str(exc))
+        except (OSError, ValueError, RuntimeError, KeyError, ImportError, subprocess.SubprocessError) as exc:
+            detail = str(exc)
+            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+                detail = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else exc.stderr
+            update(directory, record, state="failed", progress="", error=detail[:550])
+        finally:
+            if worker:
+                controls.finish(worker.slot)
+            _restore(directory, record)
+
+    def _select_media_worker(self, directory: Path, record: dict, controls, borrowers: dict[str, str]):
+        eligible = [worker for worker in self.workers if worker.kind == record["conversion"]
+                    and self.cooldown.get((worker.host, worker.kind), 0) <= time.monotonic()
+                    and borrowers.get(worker.host) in (None, record["id"])
+                    and not any(item.worker and item.worker.host == worker.host for item in self.active.values())]
+        eligible.sort(key=lambda worker: worker.host != MEDIA_PREFERENCES[record["conversion"]])
+        if lease := record.get("borrowed"):
+            if not any(worker.host == lease["host"] and worker.kind == record["conversion"] for worker in self.workers):
+                _restore(directory, record)
+                return None
+            eligible = [worker for worker in eligible if worker.host == lease["host"]]
+        for worker in eligible:
+            if controls.start(worker.slot, record["conversion"], exclusive=True):
+                return worker
+        if not (self.borrow and not borrowers and eligible) or record.get("borrowed"):
+            return None
+        rows = worker_pools.snapshot()
+        # Drain one eligible graph worker and return it after the file is prepared.
+        for worker in eligible:
+            assigned = [row for row in rows if worker_pools._label(worker.slot) == row["worker"]
+                        and row["title"] != worker_pools.MEDIA_POOL and (not row["removed"] or row["task"])]
+            if len(assigned) != 1 or assigned[0]["removed"] or not assigned[0]["title"].startswith("Graph extraction"):
+                continue
+            row = assigned[0]
+            update(directory, record, borrowed={"run": row["run"], "slot": row["slot"], "host": worker.host},
+                   worker=worker.host, progress="Waiting for the worker to finish its current chunk")
+            if not worker_pools.toggle(row):
+                record.pop("borrowed", None)
+                update(directory, record, progress="")
+            break
+        return None
+
+    def tick(self, executor, controls) -> None:
+        self.scan()
+        register_prepared_jobs(self.root, self.queue)
+        ordered = sorted(records(self.root), key=lambda entry: entry[1]["created"])
+        borrowers = {record["borrowed"]["host"]: record["id"] for _, record in ordered if record.get("borrowed")}
+        for directory, record in ordered:
+            identifier = record["id"]
+            if running := self.active.get(identifier):
+                if not running.future.done():
+                    continue
+                del self.active[identifier]
+                if running.kind == "prepare":
+                    self._poll_preparation(directory, record, running, controls)
+                else:
+                    try:
+                        running.future.result()
+                        update(directory, record, neo4j="done", error="")
+                    except PUBLICATION_ERRORS as exc:
+                        detail = f" {exc}" if isinstance(exc, (ValueError, KeyError, TypeError)) else ""
+                        update(directory, record, neo4j="failed", error=f"Neo4j import failed.{detail} See neo4j.log.")
+                continue
+
+            if (directory / "retry").is_file():
+                state = record["state"]
+                if state == "failed":
+                    update(directory, record, state="received", error="", progress="")
+                if record.get("neo4j") == "failed":
+                    update(directory, record, neo4j="pending", error="")
+                if job_id := record.get("corpus_job"):
+                    job = self.queue / "jobs" / job_id
+                    for stage in STAGES:
+                        if stage_status(job, stage) == "failed":
+                            marker(job, stage, "failed").unlink(missing_ok=True)
+                (directory / "retry").unlink(missing_ok=True)
+
+            if record["state"] == "preparing":
+                if not _restore(directory, record):
+                    continue
+                update(directory, record, state="received", progress="")
+            job_id = record.get("corpus_job")
+            markers = pause_files(self.queue / "jobs" / job_id) if job_id else (self.queue / PAUSED_FILE,)
+            if pause_requested(markers):
+                _restore(directory, record)
+                if record.get("neo4j") == "running":
+                    # No publication future belongs to this controller, so the stored state is stale.
+                    update(directory, record, neo4j="pending")
+                continue
+            if record.get("borrowed") and record["state"] not in WAITING_MEDIA:
+                _restore(directory, record)
+            if record["state"] == "received":
+                original = self.root / record["original"]
+                if not original.is_file():
+                    continue
+                try:
+                    route = inspect_original(original, record["kind"], directory)
+                except (OSError, ValueError, RuntimeError, ImportError) as exc:
+                    update(directory, record, state="failed", error=str(exc)[:550])
+                    continue
+                update(directory, record, conversion=route,
+                       state=f"waiting_{route}" if route in MEDIA_PREFERENCES else "ready")
+
+            if record["state"] == "ready" or record["state"] in WAITING_MEDIA:
+                worker = None
+                if record["state"] == "ready":
+                    if any(job.kind == "prepare" and job.worker is None for job in self.active.values()):
+                        continue
+                else:
+                    worker = self._select_media_worker(directory, record, controls, borrowers)
+                    if lease := record.get("borrowed"):
+                        borrowers[lease["host"]] = record["id"]
+                    if worker is None:
+                        continue
+                update(directory, record, state="preparing", worker=worker.host if worker else "Ceres",
+                       progress="", error="")
+                self.active[identifier] = Running(executor.submit(self._prepare, directory, record.copy(), worker),
+                                                  "prepare", worker)
+            elif record["state"] == "queued":
+                stages = stage_details(self.root, record, self.queue)
+                if record.get("neo4j") in (None, "pending", "running") and stages["graph"] == "done" \
+                        and not any(job.kind == "neo4j" for job in self.active.values()):
+                    update(directory, record, neo4j="running", error="")
+                    self.active[identifier] = Running(executor.submit(upload_graph, record["corpus_job"], directory),
+                                                      "neo4j")
+                elif all(state == "done" for state in stages.values()):
+                    update(directory, record, state="complete", progress="")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=import_root())
+    parser.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
+    parser.add_argument("--vision-worker", action="append", default=[], metavar="NAME=URL")
+    parser.add_argument("--speech-worker", action="append", default=[], metavar="NAME=URL")
+    parser.add_argument("--idle-only", action="store_true", help="Leave assigned graph workers in their current pools")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    (root / "inbox").mkdir(parents=True, exist_ok=True)
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    try:
+        workers = workers_for("vision", args.vision_worker) + workers_for("speech", args.speech_worker) + workers_for("html", [])
+        controller = Controller(root, args.queue.resolve(), workers, borrow=not args.idle_only)
+        slots = list(dict.fromkeys(worker.slot for worker in workers))
+        with (root / "controller.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with worker_pools.worker_pool(worker_pools.MEDIA_POOL, slots) as controls, \
+                    ThreadPoolExecutor(max_workers=len(slots) + 2) as executor:
+                print(f"Watching {root / 'inbox'}", flush=True)
+                while not stop.is_set():
+                    controller.tick(executor, controls)
+                    stop.wait(POLL)
+                for directory, record in records(root):
+                    if running := controller.active.get(record["id"]):
+                        if running.kind == "prepare":
+                            controller._poll_preparation(directory, record, running, controls)
+                            continue
+                    _restore(directory, record)
+    except KeyboardInterrupt:
+        return
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{parser.prog}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

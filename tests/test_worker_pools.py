@@ -1,7 +1,14 @@
 import json
-from threading import Event
+import sqlite3
+from contextlib import closing
+from threading import Barrier, Event
+from time import monotonic
+
+import pytest
 
 from scraper import index_qdrant, knowledge_graph
+from scraper.pipeline_control import JobPaused, set_paused
+from scraper.study_ui import ask_workers
 from scripts import worker_pools as pools
 
 
@@ -30,6 +37,43 @@ def test_remove_is_atomic_run_scoped_and_reversible(monkeypatch):
         assert not pools.toggle(row)
         monkeypatch.setattr(pools, "_process_id", lambda pid: "reused")
         assert not pools.snapshot()
+
+
+def test_ask_drains_only_one_worker_and_releases_it_after_the_request():
+    with pools.worker_pool("Graph extraction", [JUPITER, SATURN]) as graph:
+        assert graph.start(SATURN, "chunk 42")
+        assert graph.start(JUPITER, "chunk 71")
+        with pools.worker_pool(pools.ASK_POOL, [SATURN, JUPITER]) as ask:
+            assert ask.reserve_for_ask("Writing commentary") == (SATURN, "chunk 42", True)
+            with pools.worker_pool(pools.ASK_POOL, [SATURN]) as other:
+                assert other.reserve_for_ask("Writing commentary") is None
+            ask_row = next(row for row in pools.snapshot() if row["title"] == pools.ASK_POOL)
+            assert "chunk 42" in ask_row["task"]
+            graph.finish(JUPITER)
+            assert graph.start(JUPITER, "chunk 72")
+            graph.finish(SATURN)
+            assert not graph.start(SATURN, "chunk 43")
+            assert ask.reserve_for_ask("Writing commentary") == (SATURN, None, True)
+        assert graph.start(SATURN, "chunk 43")
+
+
+def test_ask_prefers_idle_worker_and_keeps_manual_removals():
+    with pools.worker_pool("Graph extraction", [JUPITER, SATURN]) as graph:
+        assert graph.start(SATURN, "chunk 42")
+        with ask_workers.reserve([SATURN, JUPITER], task="Writing commentary", deadline=monotonic() + 2) as (url, _):
+            assert url == JUPITER
+            assert not graph.start(JUPITER, "chunk 43")
+        row = next(row for row in pools.snapshot() if row["worker"].startswith("Jupiter"))
+        assert pools.toggle(row)
+        stop = Event()
+        with pytest.raises(ask_workers.AskWorkerUnavailable):
+            with ask_workers.reserve([JUPITER, SATURN], task="Writing commentary", deadline=monotonic() + 2,
+                                     report=lambda _: stop.set(), cancelled=stop):
+                pytest.fail("A removed worker was selected")
+        assert all(row["title"] != pools.ASK_POOL for row in pools.snapshot())
+        assert not graph.start(JUPITER, "chunk 44")
+        graph.finish(SATURN)
+        assert graph.start(SATURN, "chunk 45")
 
 
 def test_extraction_drains_one_worker_while_peer_keeps_working(monkeypatch):
@@ -105,3 +149,66 @@ def test_embedding_last_worker_waits_for_restore_and_preserves_batch(monkeypatch
     batches = iter([({"a": {}}, 1), ({"b": {}}, 2)])
     assert index_qdrant._index_batches(Session(), "url", batches, [worker], False, "test") == (2, 3)
     assert written == ["a", "b"]
+
+
+@pytest.mark.parametrize("endpoints", [[JUPITER], [JUPITER, SATURN]])
+def test_paused_graph_checkpoints_every_accepted_chunk(tmp_path, monkeypatch, endpoints):
+    pause = tmp_path / "paused"
+    output = tmp_path / "graph"
+    source = tmp_path / "talks.json"
+    source.write_text(json.dumps([
+        {"title": f"Talk {n}", "url": f"https://example.test/{n}", "body": "Paul wrote Romans."}
+        for n in range(3)
+    ]))
+    calls = []
+    initial = Barrier(len(endpoints))
+
+    def extract(session, url, model, chunk, timeout):
+        calls.append(chunk.title)
+        if len(calls) == len(endpoints):
+            set_paused(pause, True)
+        if len(calls) <= len(endpoints):
+            initial.wait(3)
+        return knowledge_graph._clean_extraction({"entities": [], "relations": []}, chunk.text)
+
+    monkeypatch.setattr(knowledge_graph, "_get_model_digest", lambda *a: "digest")
+    monkeypatch.setattr(knowledge_graph, "_extract", extract)
+    with pytest.raises(JobPaused):
+        knowledge_graph.build_knowledge_graph([source], output, ollama_url=endpoints, pause_files=(pause,))
+    with closing(sqlite3.connect(output / "extractions.sqlite3")) as db:
+        assert db.execute("SELECT count(*) FROM extractions").fetchone() == (len(endpoints),)
+    assert len(calls) == len(endpoints)
+    set_paused(pause, False)
+    graph = knowledge_graph.build_knowledge_graph([source], output, ollama_url=endpoints, pause_files=(pause,))
+    assert json.loads(graph.read_text())["chunks_processed"] == 3
+    assert sorted(calls) == ["Talk 0", "Talk 1", "Talk 2"]
+
+
+def test_paused_embedding_saves_the_confirmed_upsert(tmp_path, monkeypatch):
+    pause = tmp_path / "paused"
+    worker = (JUPITER, "http://192.168.68.70:8001")
+    written = []
+
+    def embed(pair, pending, via_windows):
+        set_paused(pause, True)
+        return [{"id": key} for key in pending]
+
+    class Session:
+        def put(self, url, *, params, json, timeout):
+            assert params == {"wait": "true"}
+            written.extend(point["id"] for point in json["points"])
+            return self
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"result": {"status": "completed"}}
+
+    monkeypatch.setattr(index_qdrant, "_embed_batch", embed)
+    confirmed = []
+    batches = iter([({"a": {}}, 0), ({"b": {}}, 0)])
+    with pytest.raises(JobPaused):
+        index_qdrant._index_batches(Session(), "url", batches, [worker], False, "test",
+                                    report=confirmed.append, pause_files=(pause,))
+    assert written == ["a"] and confirmed == [1]

@@ -13,8 +13,9 @@ Snapshot from December 11, 2026.
   results. Exported transcriptions are staged for review before corpus ingestion.
   See [the Ceres queue](#monitoring-the-ceres-vision-queue).
 - **Conference knowledge graph.** The newest-first backfill reached April
-  1971 and published 12,235 of 12,237 chunks, with two deferred. The latest
-  snapshot is `data/knowledge-graph/knowledge-graph-backfill.json`.
+  1971. The December 12 retry recovered the two deferred chunks, bringing the
+  published graph to 12,237 of 12,237 chunks. The latest snapshot is
+  `data/knowledge-graph/knowledge-graph-backfill.json`.
 - **Scripture and book knowledge graph.** Pluto is running Gemma 4 26B and
   has reached chunk 41,313 of 43,746 in *Saints*. The latest published graph
   includes 39,443 saved chunks through the Topical Guide. Follow the active run
@@ -60,26 +61,39 @@ one relationship hop.
 Select a node or relationship to inspect its supporting passages.
 
 The UI shows passages and graph connections as soon as retrieval finishes.
-Saturn then runs Gemma 4 E4B to explain the results in light of the question.
+Ask prefers Jupiter for Gemma commentary when Jupiter is free and has the
+selected model. When all eligible workers are busy, one finishes its current
+assignment before answering and resumes background work afterward.
+Use **Model** to choose Gemma 4 E4B, 12B, or 26B. The selected model stays the
+same throughout the request, including when Ask moves to another worker.
 Each commentary paragraph links to the retrieved passages the model cites.
+The workspace displays each paragraph as soon as its citations are checked.
 If commentary fails, the passages and graph remain available to read.
 
 The planned multi-hop search, effort settings, and evaluation questions are
 documented in the [agentic retrieval design](AGENTIC-RETRIEVAL.md).
 
-Search requires a populated Qdrant collection. Graph coverage depends on the
-extractions imported into Neo4j. Use the [indexing command](#index-text-and-embeddings-in-qdrant)
+The source picker lists collections after their passages are indexed in Qdrant
+and their extraction is published in Neo4j. Check the **Imports** page for
+queued material. Use the [indexing command](#index-text-and-embeddings-in-qdrant)
 to populate Qdrant and the [graph import](#import-into-neo4j) to load Neo4j.
 Live results display source text, relationship evidence, and links to the
 original publications. The live graph inspector is read-only.
+
+Use the local workspace’s **Imports** page to drop files and track text
+preparation, graph extraction, Qdrant, and Neo4j. The desktop drop folder
+feeds the same pipeline. See the [import runbook](OPERATIONS.md#import-files-from-the-drop-folder).
+On Ceres, run `bash scripts/start_import_pipeline.sh` to start the pipeline.
+The historical conference reports resume through this queue.
 
 | Environment variable | Default |
 | --- | --- |
 | `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.59:11434` |
 | `LDS_STUDY_OLLAMA_FALLBACK_URL` | `http://192.168.68.70:11434` |
 | `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.59:8001` |
-| `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.68:11434` |
+| `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.70:11434` |
 | `LDS_STUDY_COMMENTARY_MODEL` | `gemma4:e4b` |
+| `LDS_STUDY_ASK_WAIT_SECONDS` | `180` |
 | `LDS_STUDY_QDRANT_URL` | `http://127.0.0.1:6333` |
 | `LDS_STUDY_QDRANT_COLLECTION` | `lds_passages` |
 | `LDS_STUDY_NEO4J_URL` | `http://127.0.0.1:7474` |
@@ -90,13 +104,13 @@ Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to an empty value to use only the primary Ol
 To open the sample session with its removal preview without connecting to any
 services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 
-### Commentary model on Saturn
+### Commentary workers
 
-Install the model with `ollama pull gemma4:e4b` on Saturn. The workspace
-requests a 16,384-token context and supplies up to 2,600 characters of each
-retrieved passage. It keeps the model warm for 10 minutes after use. Run
-`ollama ps` on Saturn immediately after a study query to check that
-`gemma4:e4b` is loaded. [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
+Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
+`ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. The workspace requests
+a 16,384-token context and supplies up to 2,600 characters of each retrieved
+passage. Run `ollama ps` on the worker shown in Ask to check its loaded models.
+[Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
 
 ## Usage
 

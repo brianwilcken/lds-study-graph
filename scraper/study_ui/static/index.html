@@ -23,10 +23,14 @@
         <a href="#graph" class="nav-link" data-view="graph">
           <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
         </a>
+        <a href="#imports" id="imports-nav" class="nav-link" data-view="imports" hidden>
+          <span class="nav-icon icon-import" aria-hidden="true">↓</span>Imports
+        </a>
       </nav>
       <fieldset id="source-section" class="sources">
-        <legend>Search sources</legend>
-        <div id="source-filters"></div>
+        <legend id="sources-heading">Search sources</legend>
+        <p id="source-notice" class="source-option" role="status" hidden></p>
+        <div id="source-filters" role="region" aria-labelledby="sources-heading" tabindex="0"></div>
       </fieldset>
     </aside>
 
@@ -53,8 +57,13 @@
                 <input id="expand-graph" type="checkbox" role="switch" checked>
                 <span class="toggle-track" aria-hidden="true"></span>Follow graph connections
               </label>
+              <label class="ask-model-label" id="ask-model-control" hidden>
+                Model
+                <select id="ask-model" name="model"></select>
+              </label>
               <button id="ask-button" class="button primary" type="submit"><span id="ask-label">Ask</span><span aria-hidden="true">↗</span></button>
             </div>
+            <p id="ask-worker-status" class="ask-worker-status" hidden></p>
           </form>
           <p id="search-status" class="sr-only" role="status"></p>
           <p id="search-error" class="notice notice-error" role="alert" hidden></p>
@@ -66,7 +75,10 @@
                   <h2 id="explanation-heading"><span class="section-icon" aria-hidden="true">✧</span><span id="explanation-title">Commentary</span></h2>
                   <span id="explanation-meta" class="count"></span>
                 </div>
-                <div id="explanation" class="explanation-text"></div>
+                <div class="explanation-text">
+                  <div id="explanation"></div>
+                  <p id="explanation-notice" class="explanation-notice" hidden></p>
+                </div>
               </article>
               <section class="evidence-section" aria-labelledby="passages-heading">
                 <div class="section-heading">
@@ -137,9 +149,61 @@
             </section>
           </div>
         </section>
+        <section id="imports-view" aria-labelledby="imports-heading" hidden>
+          <header class="page-heading">
+            <h1 id="imports-heading">Imports</h1>
+            <p>Add sources to the study graph and follow their progress.</p>
+          </header>
+          <section id="import-drop" class="card import-drop" aria-labelledby="import-drop-label">
+            <div>
+              <h2 id="import-drop-label">Drop files here</h2>
+              <p>Text, Markdown, HTML, PDF, or audio. Up to 512 MiB per upload.</p>
+            </div>
+            <button id="import-pick" type="button" class="button primary">Choose files</button>
+            <input id="import-files" type="file" multiple
+              accept=".txt,.md,.markdown,.html,.htm,.pdf,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus" hidden>
+          </section>
+          <p id="import-message" class="import-message" role="status"></p>
+          <p id="import-error" class="notice notice-error" role="alert" hidden></p>
+          <section class="card import-status" aria-labelledby="import-status-heading">
+            <div class="card-heading">
+              <h2 id="import-status-heading">Import status</h2>
+              <div class="import-pipeline-controls">
+                <span id="import-pipeline-status" class="import-badge" role="status" hidden></span>
+                <button id="import-pipeline-toggle" class="button quiet compact" type="button" hidden></button>
+                <button id="import-pipeline-resume" class="button quiet compact" type="button" hidden>Resume queues</button>
+                <button id="import-refresh" class="button quiet compact" type="button">Refresh</button>
+              </div>
+            </div>
+            <p id="import-empty" class="import-empty">No imports yet.</p>
+            <div id="import-table" class="import-table-wrap" hidden>
+              <table class="import-table">
+                <thead><tr>
+                  <th scope="col">Source</th><th scope="col">Preparation</th><th scope="col">Graph extraction</th>
+                  <th scope="col">Qdrant</th><th scope="col">Neo4j</th><th scope="col"><span class="sr-only">Actions</span></th>
+                </tr></thead>
+                <tbody id="import-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
       </main>
     </div>
   </div>
+
+  <dialog id="rename-import-dialog" aria-labelledby="rename-import-heading">
+    <div class="dialog-heading">
+      <h2 id="rename-import-heading">Rename source</h2>
+      <form method="dialog"><button class="button icon-button" aria-label="Close rename dialog">×</button></form>
+    </div>
+    <form id="rename-import-form">
+      <label class="field-label" for="rename-import-title">Source title</label>
+      <input id="rename-import-title" type="text" maxlength="200" aria-describedby="rename-import-hint" autofocus>
+      <p id="rename-import-hint" class="dialog-note">Leave blank to use the filename.</p>
+      <p id="rename-import-error" class="notice notice-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="rename-import-save" class="button primary" type="submit">Save title</button></div>
+    </form>
+  </dialog>
 
   <dialog id="preview-dialog" aria-labelledby="preview-title">
     <div class="dialog-heading">

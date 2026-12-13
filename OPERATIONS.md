@@ -43,6 +43,15 @@ python3 -m scripts.worker_pools
 3. To restore it to that job, select its number again and confirm.
    Press Enter to refresh or `Q` to close. Use `--once` for a snapshot.
 
+An **Ask** request reserves a free Jupiter, Saturn, Venus, or Pluto for
+commentary. If all eligible hosts are busy, Ask holds one host while it finishes
+and checkpoints its current assignment. The other hosts can continue running.
+Ask releases its reservation when the answer finishes or the request fails.
+The browser and **Cluster Workers** show the wait. Set
+`LDS_STUDY_ASK_WAIT_SECONDS` to change the default 180-second wait.
+Ask routes explicit model selections only to hosts with that model. Older
+API clients that omit the model can still use the configured E4B-to-26B fallback.
+
 Closing the window leaves the selection in effect. Removing every worker
 pauses remaining work until you restore one. A job restart uses the workers
 in its launch command. No remote services are stopped or models unloaded.
@@ -107,6 +116,167 @@ for target in jupiter:70 saturn:68 venus:57; do
 done
 ```
 
+## Transcribe the BYU recordings
+
+The speech containers use Whisper large-v3-turbo through vLLM. They listen on
+port 8003. From the worker's `~/vllm-speech` directory, set `speech_service=cuda`
+on Jupiter, Saturn, or Venus. Set `speech_service=cpu` on Pluto. Use
+`sudo docker` if the worker runs Docker Engine under a root-owned socket.
+
+```bash
+docker compose -f compose.vllm-speech.yaml build "$speech_service"
+docker compose -f compose.vllm-speech.yaml run --rm --no-deps -T --interactive=false \
+  -e HF_HUB_OFFLINE=0 --entrypoint hf "$speech_service" \
+  download openai/whisper-large-v3-turbo --revision 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
+docker compose -f compose.vllm-speech.yaml create --no-build "$speech_service"
+docker compose -f compose.vllm-speech.yaml up -d --no-build --wait "$speech_service"
+```
+
+Start the service after the worker has drained from its previous GPU job.
+On hosts running Docker Engine inside Ubuntu WSL, keep the WSL session that
+started it open for the duration of the run. WSL can shut down after the
+last shell exits.
+
+To reach Pluto from Ceres using the default loopback binding, open an SSH
+tunnel in a separate terminal.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -i ~/.ssh/lds_cluster \
+  -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts \
+  -L 18003:127.0.0.1:8003 bmwin@192.168.68.58
+```
+
+From Ceres, transcribe a pilot recording. Omit `--recording` to process all 16
+audio files. Repeat `--endpoint` with the address of each ready speech
+worker. Each endpoint works on one recording at a time.
+
+```bash
+data/retrieval/docling-venv/bin/python -u -m scraper.transcribe_speeches \
+  --endpoint http://127.0.0.1:18003 \
+  --recording 1964-09-29-seek-spirit
+```
+
+Outputs are under `data/retrieval/sources/bruce-r-mcconkie/byu-speeches/asr/`.
+Each completed recording has Docling JSON, Markdown, WebVTT, and a source
+record. Add `--enqueue` to send each completed recording to both processing
+queues. The command reuses completed recordings on restart. Use
+`docker compose -f compose.vllm-speech.yaml stop "$speech_service"` when that
+worker has finished.
+
+## Queue new material for graph extraction and embeddings
+
+Run the McConkie intake from Ceres. It queues the 1966 edition of *Mormon
+Doctrine*, the BYU text transcripts, and completed Docling speech transcripts.
+You can rerun it after new recordings are transcribed.
+
+```bash
+data/retrieval/docling-venv/bin/python -m scraper.mcconkie_corpus
+.venv/bin/python -m scraper.corpus_queue status
+```
+
+For other sources, pass a prepared corpus JSON with `documents` and `chunks`.
+Identical submissions reuse the same queue entry.
+
+```bash
+.venv/bin/python -m scraper.corpus_queue enqueue path/to/corpus.json
+```
+
+Start both runners with the [drop-box launcher](#import-files-from-the-drop-folder).
+Each runner processes its pending batches in submission order and stays
+available for new submissions. Both runners share the locks used by the
+standalone historical commands.
+
+Per-batch logs and stage markers are under `data/retrieval/intake/jobs/`.
+Graph exports are under `data/knowledge-graph/intake/<job-id>/`. The drop-box
+controller publishes these prepared batches to Neo4j after graph extraction.
+Qdrant writes to `lds_passages`. If a stage fails, requeue it with
+`.venv/bin/python -m scraper.corpus_queue retry graph <job-id>` or use `embeddings` in
+place of `graph`. The rerun reuses saved work.
+
+Both stages consume identical passage IDs. *Mormon Doctrine* is split
+within each alphabetic entry, with reformatted PDF page citations. BYU
+transcripts are split within each speech. Both use up to 1,400 characters
+per passage. For recordings, the chunker groups consecutive Docling
+segments and preserves the original time range.
+
+## Import files from the drop folder
+
+On Ceres, use the **Study Graph Drop Box** desktop shortcut or copy files
+to `data/retrieval/imports/inbox/`. In the local
+[study workspace](http://localhost:8080/#imports), open **Imports** to
+drop files, choose files, or check progress for each stage.
+Use **Pause** or **Resume** on a prepared batch to change its queue
+assignment. **Pause queues** stops dispatch across the import pipeline.
+Graph extraction saves its current chunks and Qdrant confirms its current
+batches before stopping. Preparation or Neo4j publication already in
+progress can finish. **Resume queues** starts stopped runners and resumes
+eligible batches using their saved progress. Individually paused batches
+stay paused until resumed on their row.
+Use **Rename** as soon as a file appears in **Import status**, including
+while a browser upload is in progress. A file keeps its default name unless
+you save a title. The title appears in Imports and search results, and
+clearing it restores the filename. Renames preserve passage IDs and saved work.
+
+```bash
+bash scripts/start_import_pipeline.sh
+```
+
+The launcher starts Neo4j and Qdrant, both queue runners, the drop-box
+controller, and the local UI. It can be rerun after Ceres restarts. If the
+Docling environment is missing the audio dependency, install it with
+`.venv/bin/python -m pip --python data/retrieval/docling-venv/bin/python install imageio-ffmpeg==0.6.0`.
+
+The controller checks file size and modification time before archiving a file.
+Originals go into `data/retrieval/imports/originals/` by type. Duplicate copies
+and unsupported files are kept in their own archive locations. The UI accepts
+up to 512 MiB per upload. Use the folder for larger local files.
+
+The drop box extracts text and headings from saved `.html` and `.htm` files.
+Save a copy containing the page text if the site loads its content with JavaScript.
+Gemma 4 26B reviews every candidate passage before the file enters either queue.
+Only passages classified as substantive source text are queued. Completed
+decisions are saved with the import and reused on retry. The source link
+downloads the archived HTML.
+
+Text and searchable PDF pages use their embedded text. Docling sends scanned
+pages to the prepared vision containers on Jupiter or Saturn. It sends
+audio to the speech containers and retains timestamps. The controller looks
+for a free worker first. If needed, it lets one graph worker checkpoint its
+current chunk, uses that worker for the file, and returns it to extraction.
+Use `--idle-only` on the controller to keep existing worker assignments in
+place. The controller uses the cluster SSH credentials and opens local tunnels
+for services that listen only on the worker. It uses the LAN binding when
+available and stops services it started after the file finishes.
+
+The existing graph and embeddings watchers process the prepared passages.
+Once graph extraction completes, the controller runs the Neo4j import using
+the local Compose service. The **Imports** page shows saved passage counts
+and percentages for graph extraction and Qdrant, including reused work.
+It also shows the status of Neo4j publication. Use **Retry** for a failed stage. Saved passages,
+OCR pages, speech segments, graph results, and embeddings are reused where
+available.
+
+### Resume the historical reports through the drop box
+
+The historical reports are queued as `1c46e4930ab7`. The three McConkie
+batches were submitted first. The historical graph stage uses the checkpoint
+copied to `data/knowledge-graph/intake/<job-id>/extractions.sqlite3`, and the
+embedding stage reuses matching points in `lds_passages`. Use the drop-box
+launcher for both stages. Check the queue and worker assignments with these
+commands.
+
+```bash
+.venv/bin/python -m scraper.corpus_queue status
+.venv/bin/python -m scripts.worker_pools --once
+```
+
+If you are pausing a standalone run before switching workflows, pause the
+idle queue runners first so they cannot pick up another batch when the
+standalone locks are released. In **Cluster Workers**, remove all assignments
+for the standalone run and wait until each shows **Removed**. Then stop the
+standalone process with its command below. Keep the graph checkpoint and
+Qdrant data so the same passages can resume from saved work.
+
 ## Node and edge extraction
 
 **Stop either job** by running its line.
@@ -144,8 +314,10 @@ historical extractor.
 data/retrieval/docling-venv/bin/python -m scraper.build_conference_corpus
 ```
 
-**Start historical node and edge extraction** on Jupiter, Saturn, Venus, and
-Pluto. Use the same command to resume from the historical checkpoint.
+**Standalone historical node and edge extraction** on Jupiter, Saturn, Venus,
+and Pluto. The migrated Ceres batch resumes with the
+[drop-box launcher](#resume-the-historical-reports-through-the-drop-box).
+Use the command below for a standalone run on a separate deployment.
 
 ```bash
 start_job data/knowledge-graph/historical-conference-reports/run.lock \

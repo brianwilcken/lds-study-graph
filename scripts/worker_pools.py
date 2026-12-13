@@ -17,6 +17,9 @@ from scripts.cluster_hosts import WORKERS
 
 DATABASE = Path(__file__).resolve().parents[1] / "data" / "worker-pools.sqlite3"
 POLL_SECONDS = 1.0
+MEDIA_POOL = "File imports"
+ASK_POOL = "Ask"
+ON_DEMAND_POOLS = (MEDIA_POOL, ASK_POOL)
 
 
 def _process_id(pid: int) -> str | None:
@@ -32,8 +35,12 @@ def _process_id(pid: int) -> str | None:
 def _label(worker):
     endpoints = worker if isinstance(worker, tuple) else (worker,)
     hosts = dict.fromkeys(urlsplit(url).hostname or url for url in endpoints)
-    names = {ip: f"{name} ({ip})" for name, ip in WORKERS}
-    return " + ".join(names.get(host, host) for host in hosts)
+    names = {key: f"{name} ({ip})" for name, ip in WORKERS for key in (ip, name.casefold())}
+    return " + ".join(names.get(host.casefold(), host) for host in hosts)
+
+
+def _shared_host(left: str, right: str) -> bool:
+    return bool(set(left.split(" + ")).intersection(right.split(" + ")))
 
 
 class Assignments:
@@ -44,12 +51,59 @@ class Assignments:
         self.run = run
         self.slots = {worker: index for index, worker in enumerate(workers)}
 
-    def start(self, worker, task: str) -> bool:
-        row = self.db.execute(
-            "UPDATE slots SET task=? WHERE run=? AND slot=? AND removed=0",
-            (task, self.run, self.slots[worker]),
-        )
-        return bool(row.rowcount)
+    def start(self, worker, task: str, *, exclusive: bool = False) -> bool:
+        self.db.execute("BEGIN IMMEDIATE")
+        with self.db:
+            slot = self.slots[worker]
+            for title, active, removed in self._peers(worker, self._other_slots()):
+                conflict = active if title in ON_DEMAND_POOLS else exclusive and (active or not removed)
+                if conflict:
+                    return False
+            row = self.db.execute(
+                "UPDATE slots SET task=? WHERE run=? AND slot=? AND removed=0",
+                (task, self.run, slot),
+            )
+            return bool(row.rowcount)
+
+    def _other_slots(self):
+        return self.db.execute(
+            "SELECT pid,process,title,task,removed,worker FROM slots WHERE run<>?", (self.run,)
+        ).fetchall()
+
+    def _peers(self, worker, rows):
+        label = _label(worker)
+        return [(title, task, removed) for pid, identity, title, task, removed, other in rows
+                if _shared_host(label, other) and identity and _process_id(pid) == identity]
+
+    def reserve_for_ask(self, task: str):
+        """Claim an idle host or prevent a single busy host from starting more work."""
+        self.db.execute("BEGIN IMMEDIATE")
+        with self.db:
+            rows = self._other_slots()
+            own = dict(self.db.execute("SELECT slot, task FROM slots WHERE run=? AND removed=0", (self.run,)))
+            idle, draining = [], []
+            for worker, slot in self.slots.items():
+                if slot not in own:
+                    continue
+                peers = self._peers(worker, rows)
+                if any(title == ASK_POOL and active for title, active, _ in peers):
+                    continue
+                jobs = [removed for title, _, removed in peers if title not in ON_DEMAND_POOLS]
+                if jobs and all(jobs):
+                    continue
+                busy = next((active for _, active, _ in peers if active), None)
+                (draining if busy else idle).append((worker, busy, bool(jobs)))
+            if not (idle or draining):
+                self.db.execute("UPDATE slots SET task=NULL WHERE run=?", (self.run,))
+                return None
+            # Prefer immediate capacity and keep the current drain if no host has become idle.
+            worker, busy, assigned = idle[0] if idle else next(
+                (item for item in draining if own[self.slots[item[0]]]), draining[0]
+            )
+            self.db.execute("UPDATE slots SET task=NULL WHERE run=?", (self.run,))
+            self.db.execute("UPDATE slots SET task=? WHERE run=? AND slot=?",
+                            (f"Waiting for {busy}" if busy else task, self.run, self.slots[worker]))
+            return worker, busy, assigned
 
     def finish(self, worker, *, offline=False) -> None:
         self.db.execute("UPDATE slots SET task=NULL, offline=? WHERE run=? AND slot=?",
@@ -74,7 +128,7 @@ def worker_pool(title: str, workers):
         pid = os.getpid()
         process = _process_id(pid)
         controls = Assignments(db, run, workers)
-        db.execute("BEGIN")
+        db.execute("BEGIN IMMEDIATE")
         for old, owner, identity in db.execute("SELECT DISTINCT run,pid,process FROM slots").fetchall():
             if identity and _process_id(owner) != identity:
                 db.execute("DELETE FROM slots WHERE run=?", (old,))
@@ -93,24 +147,39 @@ def snapshot():
     with closing(sqlite3.connect(DATABASE)) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute("SELECT * FROM slots ORDER BY title, pid, slot").fetchall()
-        return [row for row in rows if row["process"] and _process_id(row["pid"]) == row["process"]]
+        return [row for row in rows if row["process"] and _process_id(row["pid"]) == row["process"]
+                and (row["title"] != ASK_POOL or row["task"])]
 
 
 def toggle(row) -> bool:
     """A stale menu must never change another run or undo someone else's action."""
-    if _process_id(row["pid"]) != row["process"]:
+    if row["title"] == ASK_POOL or _process_id(row["pid"]) != row["process"]:
         return False
     with closing(sqlite3.connect(DATABASE, isolation_level=None)) as db:
-        result = db.execute("UPDATE slots SET removed=1-removed WHERE run=? AND slot=? AND removed=?",
-                            (row["run"], row["slot"], row["removed"]))
-        return bool(result.rowcount)
+        db.execute("BEGIN IMMEDIATE")
+        with db:
+            if row["removed"] and row["title"] != MEDIA_POOL:
+                foreground = db.execute(
+                    "SELECT pid,process,worker FROM slots WHERE title IN (?, ?) AND task IS NOT NULL",
+                    ON_DEMAND_POOLS,
+                )
+                if any(_shared_host(row["worker"], worker) and _process_id(pid) == identity
+                       for pid, identity, worker in foreground):
+                    return False
+            result = db.execute("UPDATE slots SET removed=1-removed WHERE run=? AND slot=? AND removed=?",
+                                (row["run"], row["slot"], row["removed"]))
+            return bool(result.rowcount)
 
 
 def status(row) -> str:
+    if row["title"] == ASK_POOL:
+        return row["task"]
     if row["removed"]:
         return f"Draining  {row['task']}" if row["task"] else "Removed"
     if row["offline"] and not row["task"]:
         return "Waiting for Ollama"
+    if row["title"] == MEDIA_POOL and not row["task"]:
+        return "Standby"
     return f"Assigned  {row['task']}" if row["task"] else "Assigned"
 
 
@@ -160,13 +229,16 @@ def main():
                 print("Choose a listed number.")
                 continue
             row = rows[int(choice) - 1]
+            if row["title"] == ASK_POOL:
+                print("Ask releases this assignment automatically.")
+                continue
             action = "Restore" if row["removed"] else "Remove"
             if not row["removed"] and sum(r["run"] == row["run"] and not r["removed"] for r in rows) == 1:
                 print("This is the last assigned worker. Remaining work will wait for a restore.")
             if input(f"{action} {row['worker']} for {row['title']}? [y/N] ").strip().lower() not in {"y", "yes"}:
                 continue
             if not toggle(row):
-                print("The assignment changed. Please check the refreshed list.")
+                print("The assignment changed or the worker is reserved for Ask or a file import.")
             elif not row["removed"]:
                 watch_drain(row)
     except (KeyboardInterrupt, EOFError):

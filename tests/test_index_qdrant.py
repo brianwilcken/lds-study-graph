@@ -63,3 +63,9 @@ def test_embedding_pool_reassigns_a_failed_batch_and_preserves_reuse_count(monke
     monkeypatch.setattr(index_qdrant, "_embed_batch", embed)
     assert index_qdrant._index_batches(Session(), "points", batches, [unavailable, healthy], False, "passages") == (2, 3)
     assert sorted(written) == ["a", "b"]
+
+    progress = []
+    pending = index_qdrant._embedding_batches({"c": {}, "d": {}}, 1)
+    assert index_qdrant._index_batches(Session(), "points", pending, [healthy], False, "passages",
+                                       initial_reused=3, report=progress.append) == (2, 3)
+    assert progress == [4, 5]

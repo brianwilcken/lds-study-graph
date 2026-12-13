@@ -99,3 +99,16 @@ class PassageGraph:
 
     def neighbors(self, hits: list[dict], seed_ids: list[str], collections: list[str]) -> list[dict]:
         return self._read(_NEIGHBORS, hits=hits, seed_ids=seed_ids, collections=collections)
+
+    def published_chunks(self, collections: list[str]) -> dict[str, set[str]]:
+        rows = self._read(
+            """MATCH (:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk)
+            WHERE chunk.collection IN $collections
+            RETURN chunk.collection AS collection, collect(DISTINCT chunk.id) AS ids""",
+            collections=collections,
+        )
+        return {row["collection"]: set(row["ids"]) for row in rows}
+
+    def published_talks(self) -> set[str]:
+        row, = self._read("MATCH (talk:ConferenceTalk) RETURN collect(talk.id) AS ids")
+        return set(row["ids"])

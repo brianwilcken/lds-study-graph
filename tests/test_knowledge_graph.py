@@ -43,6 +43,7 @@ def test_graph_extracts_grounded_edges_and_resumes_from_checkpoint(tmp_path, mon
     input_path.write_text(json.dumps(talks), encoding="utf-8")
     host = "http://192.168.45.1:11434"
     sent_titles = []
+    progress = tmp_path / "progress"
 
     def reply(payload):
         response = requests.Response()
@@ -60,6 +61,7 @@ def test_graph_extracts_grounded_edges_and_resumes_from_checkpoint(tmp_path, mon
         assert json["model"] == "gemma4:31b"
         assert json["format"]["required"] == ["entities", "relations"]
         assert not json["stream"]
+        assert int(progress.read_text()) == len(sent_titles)
         sent_titles.append(json["messages"][1]["content"])
         return reply({"message": {"content": payload}, "done_reason": "stop"})
 
@@ -78,9 +80,13 @@ def test_graph_extracts_grounded_edges_and_resumes_from_checkpoint(tmp_path, mon
     monkeypatch.setattr(requests.Session, "post", chat)
 
     output = tmp_path / "graph"
-    pilot = knowledge_graph.build_knowledge_graph([input_path], output, ollama_url=host, limit_chunks=1)
+    pilot = knowledge_graph.build_knowledge_graph(
+        [input_path], output, ollama_url=host, limit_chunks=1, progress_file=progress,
+    )
     assert json.loads(pilot.read_text(encoding="utf-8"))["chunks_processed"] == 1
-    graph_path = knowledge_graph.build_knowledge_graph([input_path], output, ollama_url=host)
+    assert int(progress.read_text()) == 1
+    graph_path = knowledge_graph.build_knowledge_graph([input_path], output, ollama_url=host, progress_file=progress)
+    assert int(progress.read_text()) == 2
     assert [json.loads(message)["title"] for message in sent_titles] == ["First", "Second"]
 
     graph = json.loads(graph_path.read_text(encoding="utf-8"))
@@ -192,6 +198,35 @@ def test_extract_changes_sampling_after_ollama_repeat_limit(monkeypatch):
     assert options[1]["temperature"] > options[0]["temperature"]
     assert options[1]["seed"] != options[0]["seed"]
     assert knowledge_graph._OPTIONS["temperature"] == 0
+
+
+def test_extract_retries_colliding_entity_ids_with_numbered_ids(monkeypatch):
+    prompts = []
+    entities = [
+        {"id": "smith", "name": "Joseph F. Smith", "type": "person", "mention": "Joseph F. Smith"},
+        {"id": "smith", "name": "Joseph Fielding Smith", "type": "person", "mention": "Joseph Fielding Smith"},
+    ]
+
+    def post(session, url, *, json: dict, **kwargs):
+        prompts.append(json["messages"][0]["content"])
+        if len(prompts) > 1:
+            entities[0]["id"], entities[1]["id"] = "e1", "e2"
+        response = requests.Response()
+        response.status_code = 200
+        response._content = encode_reply()
+        return response
+
+    def encode_reply():
+        return json.dumps({"message": {"content": json.dumps({"entities": entities, "relations": []})}}).encode()
+
+    monkeypatch.setattr(requests.Session, "post", post)
+    monkeypatch.setattr(knowledge_graph.time, "sleep", lambda _: None)
+    chunk = knowledge_graph.Chunk("id", {"title": "Talk", "author": "", "conference": "1972/10"}, 0,
+                                  "Joseph F. Smith and Joseph Fielding Smith")
+    with requests.Session() as session:
+        result = knowledge_graph._extract(session, "http://example.test", "gemma4:26b", chunk, 5)
+    assert [item["id"] for item in result["entities"]] == ["e1", "e2"]
+    assert len(prompts) == 2 and "unique ID using numbered strings" in prompts[1]
 
 
 def test_backfill_defers_an_isolated_failure_and_retries_it_on_restart(tmp_path, monkeypatch):

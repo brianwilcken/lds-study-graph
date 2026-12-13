@@ -153,11 +153,13 @@ def write_batches(file: TextIO, query: str, rows: Iterable[dict], batch_size: in
     while batch := list(islice(rows, batch_size)):
         maps = []
         for row in batch:
-            if any(type(value) not in (str, int, type(None)) for value in row.values()):
-                raise ValueError("Neo4j import properties must be strings, integers, or null")
-            # Property keys come from the exporter; JSON escaping keeps values inside Cypher literals.
-            fields = ", ".join(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in row.items())
-            maps.append("  {" + fields + "}")
+            fields = []
+            for key, value in row.items():
+                if type(value) not in (str, int, float, type(None)):
+                    raise ValueError(f"Unsupported Neo4j property type for {key}: {type(value).__name__}")
+                # JSON escaping keeps strings and finite numbers inside Cypher literals.
+                fields.append(f"{key}: {json.dumps(value, ensure_ascii=False, allow_nan=False)}")
+            maps.append("  {" + ", ".join(fields) + "}")
         file.write("UNWIND [\n" + ",\n".join(maps) + "\n] AS row\n")
         file.write(query + ";\n\n")
         count += len(batch)
@@ -169,11 +171,11 @@ def write_corpus_nodes(
 ) -> dict[str, int]:
     """Write the shared corpus document and passage schema and upserts."""
     document_fields = ("id", "title", "collection", "kind", "url", "source_url", "language",
-                       "volume", "edition", "compiler")
+                       "volume", "edition", "compiler", "author", "date")
     chunk_fields = (
         "id", "document_id", "collection", "kind", "reference", "url", "text",
         "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
-        "speaker", "page_start", "page_end",
+        "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url",
     )
     file.write(_CORPUS_SCHEMA)
     return {

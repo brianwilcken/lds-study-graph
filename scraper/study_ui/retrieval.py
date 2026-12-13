@@ -1,11 +1,14 @@
 """Hybrid passage retrieval and one-hop graph expansion for the study UI."""
 
+from contextlib import nullcontext
 import logging
 import os
+from time import monotonic
 from urllib.parse import quote, urlsplit
 
 import requests
 
+from scraper.import_store import import_root, source_titles
 from scraper.index_qdrant import (
     DENSE_MODEL,
     _MODEL_METADATA,
@@ -14,18 +17,31 @@ from scraper.index_qdrant import (
     _validate_collection_config,
 )
 from scraper.study_ui.graph import PassageGraph
+from scraper.study_ui import ask_workers, source_catalog
 
 
 COLLECTIONS = {
     "general-conference": "General Conference",
+    "historical-conference-reports": "Historical Conference Reports",
     "old-testament": "Old Testament",
     "new-testament": "New Testament",
     "book-of-mormon": "Book of Mormon",
     "doctrine-and-covenants": "Doctrine and Covenants",
     "pearl-of-great-price": "Pearl of Great Price",
+    "bible-dictionary": "Bible Dictionary",
+    "guide-to-the-scriptures": "Guide to the Scriptures",
+    "joseph-smith-translation": "Joseph Smith Translation Appendix",
+    "topical-guide": "Topical Guide",
     "jesus-the-christ": "Jesus the Christ",
     "journal-of-discourses": "Journal of Discourses",
     "teachings-of-the-prophet-joseph-smith": "Teachings of the Prophet Joseph Smith",
+    "teachings-of-presidents": "Teachings of Presidents of the Church",
+    "saints": "Saints",
+    "preach-my-gospel": "Preach My Gospel",
+    "come-follow-me": "Come, Follow Me",
+    "imported": "Imported files",
+    "byu-speeches-mcconkie": "Bruce R. McConkie’s BYU speeches",
+    "mormon-doctrine-1966": "Mormon Doctrine (1966)",
 }
 _NEPTUNE = "http://192.168.68.59"
 _JUPITER_OLLAMA = "http://192.168.68.70:11434"
@@ -54,18 +70,32 @@ def _query_dense(session: requests.Session, question: str, digest: str) -> list[
                 for model in response.json()["models"]
             ):
                 raise ValueError(f"{DENSE_MODEL} does not match the Qdrant model digest")
-            dense, = _dense_vectors(session, url, [question], False, timeout=(3, 25))
+            lease = (ask_workers.reserve((url,), task="Encoding a search", deadline=monotonic() + 30)
+                     if ask_workers.is_big_four(url) else nullcontext())
+            with lease:
+                dense, = _dense_vectors(session, url, [question], False, timeout=(3, 25))
             return dense
         except _SERVICE_ERRORS as exc:
             _LOG.warning("Dense embeddings unavailable at %s: %s", url, exc)
     raise RetrievalUnavailable("BGE-M3 embeddings are unavailable. Check Ollama and try again.")
 
 
-def _retrieve(session: requests.Session, question: str, collections: list[str]) -> list[dict]:
-    fastembed = os.getenv("LDS_STUDY_FASTEMBED_URL", f"{_NEPTUNE}:8001").rstrip("/")
+def _index_url() -> str:
     qdrant = os.getenv("LDS_STUDY_QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
     name = quote(os.getenv("LDS_STUDY_QDRANT_COLLECTION", "lds_passages"), safe="")
-    index = f"{qdrant}/collections/{name}"
+    return f"{qdrant}/collections/{name}"
+
+
+def ready_collections() -> frozenset[str]:
+    try:
+        return source_catalog.ready_collections(frozenset(COLLECTIONS), _index_url())
+    except _SERVICE_ERRORS as exc:
+        raise RetrievalUnavailable("Source availability could not be verified. Check Neo4j and Qdrant.") from exc
+
+
+def _retrieve(session: requests.Session, question: str, collections: list[str]) -> list[dict]:
+    fastembed = os.getenv("LDS_STUDY_FASTEMBED_URL", f"{_NEPTUNE}:8001").rstrip("/")
+    index = _index_url()
 
     try:
         response = session.get(index, timeout=_TIMEOUT)
@@ -106,16 +136,23 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
         raise RetrievalUnavailable("Passage search is unavailable. Check Qdrant and try again.") from exc
 
 
-def _passage(passage_id: str, payload: dict, origin: str) -> dict:
+def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str] | None = None) -> dict:
     collection = payload["collection"]
-    title = payload.get("title") or COLLECTIONS.get(collection, collection)
+    original_title = payload.get("title") or COLLECTIONS.get(collection, collection)
+    url = payload.get("url") or ""
+    parsed = urlsplit(url)
+    title = original_title
+    if collection == "imported" and titles and parsed.path.startswith("/api/imports/") and parsed.path.endswith("/source"):
+        title = titles.get(parsed.path.split("/")[3], original_title)
     details = [payload.get("author"), payload.get("speaker"), payload.get("conference")]
     if reference := payload.get("reference"):
+        if title != original_title and (reference == original_title
+                                       or reference.startswith((f"{original_title}, PDF page ", f"{original_title} at ",
+                                                                f"{original_title}, section "))):
+            reference = title + reference[len(original_title):]
         if title != reference:
             details.append(title)
         title = reference
-    url = payload.get("url") or ""
-    parsed = urlsplit(url)
     return {
         "id": passage_id, "collection": collection, "title": title, "origin": origin,
         "detail": " · ".join(filter(None, details)), "quote": payload["text"],
@@ -126,6 +163,7 @@ def _passage(passage_id: str, payload: dict, origin: str) -> dict:
 
 def _expand(
     session: requests.Session, points: list[dict], passages: dict[str, dict], collections: list[str],
+    titles: dict[str, str] | None = None,
 ) -> dict:
     hits = [{
         "id": str(point["id"]),
@@ -168,7 +206,7 @@ def _expand(
             if extra := row["extra"]:
                 passage_id = f'evidence-{extra["id"]}'
                 if passage_id not in expanded and len(expanded) < _EXPANSION_LIMIT:
-                    expanded[passage_id] = _passage(passage_id, extra, "graph")
+                    expanded[passage_id] = _passage(passage_id, extra, "graph", titles)
                 if passage_id in expanded:
                     evidence.append(passage_id)
             if evidence:
@@ -188,15 +226,16 @@ def search(question: str, collections: list[str], expand: bool) -> dict:
     }
     if not collections:
         return result
+    titles = source_titles(import_root()) if "imported" in collections else {}
     with requests.Session() as session:
         session.trust_env = False
         points = _retrieve(session, question.strip(), collections)
         passages = {
-            str(point["id"]): _passage(str(point["id"]), point["payload"], "search") for point in points
+            str(point["id"]): _passage(str(point["id"]), point["payload"], "search", titles) for point in points
         }
         if expand and points:
             try:
-                result["graph"] = _expand(session, points, passages, collections)
+                result["graph"] = _expand(session, points, passages, collections, titles)
             except _SERVICE_ERRORS:
                 _LOG.warning("Neo4j graph expansion failed", exc_info=True)
                 result["graph_notice"] = "Graph connections are unavailable. Showing passage search results."

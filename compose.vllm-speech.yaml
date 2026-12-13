@@ -1,0 +1,73 @@
+name: vllm-speech
+
+x-speech: &speech
+  ports:
+    - "${SPEECH_BIND_ADDRESS:-127.0.0.1}:${SPEECH_PORT:-8003}:8000"
+  volumes:
+    - speech-cache:/root/.cache/huggingface
+  shm_size: 2gb
+  restart: "no"
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8000/health"]
+    interval: 10s
+    timeout: 5s
+    start_period: 5m
+    retries: 4
+
+x-environment: &environment
+  HF_HUB_OFFLINE: "1"
+  VLLM_API_KEY: "${SPEECH_API_KEY:-}"
+  VLLM_MAX_AUDIO_DECODE_DURATION_S: "5400"
+  VLLM_MAX_AUDIO_CLIP_FILESIZE_MB: "32"
+  VLLM_MAX_AUDIO_DECODE_BYTES: "1073741824"
+  VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES: "1073741824"
+
+x-command: &command
+  - "--host=0.0.0.0"
+  - "--model=openai/whisper-large-v3-turbo"
+  - "--revision=41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+  - "--served-model-name=whisper-large-v3-turbo"
+  - "--max-num-seqs=4"
+  - "--max-num-batched-tokens=4096"
+  - "--enforce-eager"
+
+services:
+  cuda:
+    <<: *speech
+    profiles: [cuda]
+    image: lds-vllm-speech:cuda-0.35.0
+    build:
+      context: .
+      dockerfile: Dockerfile.vllm-speech
+      args:
+        VLLM_IMAGE: vllm/vllm-openai:v0.35.0
+    environment: *environment
+    command: *command
+    gpus: all
+
+  cpu:
+    <<: *speech
+    profiles: [cpu]
+    image: lds-vllm-speech:cpu-0.35.0
+    build:
+      context: .
+      dockerfile: Dockerfile.vllm-speech
+      args:
+        VLLM_IMAGE: vllm/vllm-openai-cpu:v0.35.0-x86_64
+    environment:
+      <<: *environment
+      VLLM_CPU_KVCACHE_SPACE: "1"
+      VLLM_CPU_OMP_THREADS_BIND: "${SPEECH_CPU_THREADS:-0-7}"
+    command:
+      - "--host=0.0.0.0"
+      - "--model=openai/whisper-large-v3-turbo"
+      - "--revision=41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+      - "--served-model-name=whisper-large-v3-turbo"
+      - "--max-num-seqs=2"
+      - "--max-num-batched-tokens=4096"
+      - "--enforce-eager"
+      - "--dtype=float32"
+
+volumes:
+  speech-cache:
+    name: vllm-speech-cache

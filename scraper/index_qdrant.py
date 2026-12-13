@@ -10,7 +10,7 @@ import subprocess
 import textwrap
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from itertools import chain, islice
 from pathlib import Path
@@ -23,6 +23,8 @@ from urllib3.util import Retry
 
 from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
+from scraper.passage_progress import save_count
+from scraper.pipeline_control import JobPaused, PAUSED_EXIT, pause_requested
 from scripts.worker_pools import POLL_SECONDS, worker_pool
 
 
@@ -63,7 +65,11 @@ def _corpus_passages(path: Path) -> Iterator[tuple[str, dict]]:
         chunk_id = chunk["id"]
         payload = {key: value for key, value in chunk.items() if key != "id" and value is not None}
         payload["chunk_id"] = chunk_id
-        payload["title"] = documents[chunk["document_id"]]["title"]
+        document = documents[chunk["document_id"]]
+        payload["title"] = document["title"]
+        for key in ("author", "date"):
+            if key in document:
+                payload[key] = document[key]
         yield chunk_id, payload
 
 
@@ -195,6 +201,24 @@ def _pending_batches(session, points_url, passages, batch_size):
         yield pending, len(batch) - len(pending)
 
 
+def _scan_existing_points(session, points_url, passages, pause_files=()):
+    """Count matching points up front so a resumed job starts at its saved count."""
+    pending_points = {}
+    reused = 0
+    for pending, found in _pending_batches(session, points_url, passages, 512):
+        if pause_requested(pause_files):
+            raise JobPaused
+        pending_points.update(pending)
+        reused += found
+    return pending_points, reused
+
+
+def _embedding_batches(pending_points, batch_size):
+    pending = iter(pending_points.items())
+    while batch := dict(islice(pending, batch_size)):
+        yield batch, 0
+
+
 def _embed_batch(worker, pending, via_windows):
     ollama_url, fastembed_url = worker
     texts = [payload["text"] for payload in pending.values()]
@@ -207,8 +231,11 @@ def _embed_batch(worker, pending, via_windows):
             for (point_id, payload), d, s in zip(pending.items(), dense, sparse, strict=True)]
 
 
-def _index_batches(session, points_url, batches, workers, via_windows, collection):
-    written = skipped = 0
+def _index_batches(session, points_url, batches, workers, via_windows, collection, *,
+                   initial_reused=0, report: Callable[[int], None] | None = None,
+                   pause_files: tuple[Path, ...] = ()):
+    written = 0
+    skipped = initial_reused
     retry_batches = deque()
 
     def next_batch():
@@ -227,6 +254,8 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
         pending = None
         while available or active:
             for _ in range(len(available)):
+                if pause_requested(pause_files):
+                    break
                 if pending is None:
                     pending = next_batch()
                 if pending is None:
@@ -238,6 +267,8 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 active[pool.submit(_embed_batch, worker, pending, via_windows)] = (worker, pending)
                 pending = None
             if not active:
+                if pause_requested(pause_files):
+                    raise JobPaused
                 if pending is None:
                     break
                 time.sleep(POLL_SECONDS)
@@ -259,6 +290,8 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 if response.json()["result"]["status"] != "completed":
                     raise RuntimeError("Qdrant did not confirm the upsert")
                 written += len(points)
+                if report is not None:
+                    report(written + skipped)
                 controls.finish(worker)
                 worker_note = f" via {worker[0]}" if len(workers) > 1 else ""
                 print(f"{collection}: indexed {written:,}, reused {skipped:,}{worker_note}", flush=True)
@@ -279,6 +312,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="Repeat to distribute embedding batches across endpoint pairs")
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--limit-per-source", type=int, help="Index only the first N chunks of each supplied input")
+    parser.add_argument("--progress-file", type=Path, help="Write the number of indexed passages to this file")
+    parser.add_argument("--pause-file", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
 
     sources = []
@@ -298,7 +333,10 @@ def main(argv: list[str] | None = None) -> None:
     workers = list(dict.fromkeys((dense.rstrip("/"), sparse.rstrip("/"))
                                 for dense, sparse in (args.worker or [(args.ollama_url, args.fastembed_url)])))
     points_url = f"{collection_url}/points"
+    pause_files = tuple(args.pause_file)
     try:
+        if pause_requested(pause_files):
+            raise JobPaused
         with _session() as session:
             digests = set()
             for ollama_url, _ in workers:
@@ -310,9 +348,22 @@ def main(argv: list[str] | None = None) -> None:
             if len(digests) != 1:
                 raise ValueError("Embedding workers have different BGE-M3 model digests")
             _ensure_collection(session, collection_url, {**_MODEL_METADATA, "dense_model_digest": digests.pop()})
-            written, skipped = _index_batches(session, points_url,
-                                              _pending_batches(session, points_url, passages, args.batch_size),
-                                              workers, args.ollama_via_windows, args.collection)
+            reused = 0
+            report = None
+            if args.progress_file is not None:
+                def report(completed: int) -> None:
+                    save_count(args.progress_file, completed)
+
+                pending, reused = _scan_existing_points(session, points_url, passages, pause_files)
+                report(reused)
+                batches = _embedding_batches(pending, args.batch_size)
+            else:
+                batches = _pending_batches(session, points_url, passages, args.batch_size)
+            written, skipped = _index_batches(session, points_url, batches, workers,
+                                              args.ollama_via_windows, args.collection,
+                                              initial_reused=reused, report=report, pause_files=pause_files)
+    except JobPaused:
+        parser.exit(PAUSED_EXIT, "Paused with confirmed Qdrant upserts saved.\n")
     except requests.HTTPError as exc:
         parser.exit(1, f"{parser.prog}: {exc}. {exc.response.text[:500]}\n")
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError) as exc:

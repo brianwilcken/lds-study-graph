@@ -1,19 +1,34 @@
 """Generate cited study commentary from the passages returned by retrieval."""
 
+from collections.abc import Iterator
 import json
 import os
 import re
 import textwrap
+from time import monotonic
+from typing import Literal
 
 import requests
 from pydantic import BaseModel, Field, StrictInt
 
+from scraper.study_ui import ask_workers
 
 DEFAULT_MODEL = "gemma4:e4b"
-_SATURN = "http://192.168.68.68:11434"
+AskModel = Literal["gemma4:e4b", "gemma4:12b", "gemma4:26b"]
+MODEL_OPTIONS = {
+    "gemma4:e4b": "Gemma 4 E4B · Fast",
+    "gemma4:12b": "Gemma 4 12B · Medium",
+    "gemma4:26b": "Gemma 4 26B · Large",
+}
+_CLUSTER_FALLBACK = "gemma4:26b"
+_DEFAULT_WORKER = ask_workers.BIG_FOUR[0]
 _EXCERPT_CHARS = 2600
+_MAX_PARAGRAPHS = 4
 _WORDS = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
 _INLINE_CITATION = re.compile(r"\s*\[\d+(?:\s*[,;–-]\s*\d+)*\]")
+_PARAGRAPH_ARRAY = re.compile(r'\s*\{\s*"paragraphs"\s*:\s*\[')
+_WHITESPACE = re.compile(r"\s*")
+_DECODER = json.JSONDecoder()
 _STOP_WORDS = set(
     "about and are can could did does how for from have into the their them then "
     "these they this those through was were what when where which who why will with would".split()
@@ -38,7 +53,39 @@ class _Paragraph(BaseModel):
 
 
 class _Commentary(BaseModel):
-    paragraphs: list[_Paragraph] = Field(max_length=4)
+    paragraphs: list[_Paragraph] = Field(max_length=_MAX_PARAGRAPHS)
+
+
+class _ParagraphStream:
+    """Read complete JSON objects from the commentary array as tokens arrive."""
+
+    def __init__(self):
+        self.text = ""
+        self.offset = None
+        self.count = 0
+
+    def feed(self, fragment: str) -> Iterator[_Paragraph]:
+        self.text += fragment
+        if self.offset is None:
+            start = _PARAGRAPH_ARRAY.match(self.text)
+            if start is None:
+                return
+            self.offset = start.end()
+        while self.count < _MAX_PARAGRAPHS:
+            start = _WHITESPACE.match(self.text, self.offset).end()
+            if self.count:
+                if self.text[start:start + 1] != ",":
+                    return
+                start = _WHITESPACE.match(self.text, start + 1).end()
+            if self.text[start:start + 1] != "{":
+                return
+            try:
+                raw, end = _DECODER.raw_decode(self.text, start)
+            except json.JSONDecodeError:
+                return
+            self.offset = end
+            self.count += 1
+            yield _Paragraph.model_validate(raw)
 
 
 def _excerpt(text: str, terms: set[str]) -> str:
@@ -72,40 +119,103 @@ def _prompt(result: dict) -> dict:
     return {"question": result["question"], "excerpts": excerpts, "related_graph_edges": relationships[:12]}
 
 
-def generate(result: dict) -> dict:
+def _resolve_paragraph(paragraph: _Paragraph, passage_ids: list[str]) -> dict | None:
+    text = _INLINE_CITATION.sub("", paragraph.text).strip()
+    if text and all(1 <= number <= len(passage_ids) for number in paragraph.citations):
+        return {"text": text, "citations": [passage_ids[number - 1] for number in dict.fromkeys(paragraph.citations)]}
+    return None
+
+
+def generate(result: dict, *, url: str | None = None, model: str | None = None,
+             keep_alive: str | int = "10m", emit=None, report=None, cancelled=None) -> dict:
     """Return paragraphs with citation numbers resolved to retrieved passage IDs."""
-    url = os.getenv("LDS_STUDY_COMMENTARY_URL", _SATURN).rstrip("/")
-    model = os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
+    url = url or os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
+    model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
     prompt = _prompt(result)
-    with requests.Session() as session:
-        session.trust_env = False
-        response = session.post(
-            f"{url}/api/chat", allow_redirects=False, timeout=(3, 90),
-            json={
-                "model": model, "stream": False, "think": False, "keep_alive": "10m",
-                "format": _Commentary.model_json_schema(),
-                "options": {"temperature": 0.2, "num_ctx": 16384, "num_predict": 800},
-                "messages": [
-                    {"role": "system", "content": _SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
-                ],
-            },
-        )
-        response.raise_for_status()
-        reply = response.json()
-    if not reply.get("done") or reply.get("done_reason") == "length":
-        raise ValueError("Ollama did not return complete commentary.")
-    parsed = _Commentary.model_validate_json(reply["message"]["content"])
     passage_ids = [row["id"] for row in result["passages"]]
+    stream = _ParagraphStream()
     paragraphs = []
-    for paragraph in parsed.paragraphs:
-        text = _INLINE_CITATION.sub("", paragraph.text).strip()
-        if text and all(1 <= number <= len(passage_ids) for number in paragraph.citations):
-            paragraphs.append({
-                "text": text,
-                "citations": [passage_ids[number - 1] for number in dict.fromkeys(paragraph.citations)],
-            })
+    complete = False
+
+    def publish(paragraph):
+        paragraphs.append(paragraph)
+        if emit:
+            emit(paragraph, model)
+
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            with session.post(
+                f"{url}/api/chat", allow_redirects=False, stream=True, timeout=(3, 90),
+                json={
+                    "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
+                    "format": _Commentary.model_json_schema(),
+                    "options": {"temperature": 0.2, "num_ctx": 16384, "num_predict": 800},
+                    "messages": [
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+                    ],
+                },
+            ) as response:
+                response.raise_for_status()
+                for line in response.iter_lines(chunk_size=None):
+                    if cancelled is not None and cancelled.is_set():
+                        raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
+                    if not line:
+                        continue
+                    reply = json.loads(line)
+                    if reply.get("error"):
+                        raise ValueError("Ollama interrupted commentary.")
+                    if fragment := reply.get("message", {}).get("content"):
+                        if not stream.text and report:
+                            report("Drafting cited commentary…")
+                        for entry in stream.feed(fragment):
+                            if paragraph := _resolve_paragraph(entry, passage_ids):
+                                publish(paragraph)
+                    if reply.get("done"):
+                        complete = reply.get("done_reason") != "length"
+                        break
+        if not complete:
+            raise ValueError("Ollama did not return complete commentary.")
+        parsed = _Commentary.model_validate_json(stream.text)
+        resolved = [paragraph for entry in parsed.paragraphs
+                    if (paragraph := _resolve_paragraph(entry, passage_ids))]
+        if resolved[:len(paragraphs)] != paragraphs:
+            raise ValueError("Ollama changed previously streamed commentary.")
+        for paragraph in resolved[len(paragraphs):]:
+            publish(paragraph)
+    except (OSError, ValueError, KeyError, TypeError):
+        if not paragraphs:
+            raise
+        return {"explanation": paragraphs, "model": model,
+                "notice": "Commentary ended early. The cited paragraphs received so far are shown."}
     if parsed.paragraphs and not paragraphs:
         raise ValueError("Ollama did not cite passages from this search.")
     notice = "" if paragraphs else "The retrieved passages did not provide enough evidence for commentary."
     return {"explanation": paragraphs, "model": model, "notice": notice}
+
+
+def answer(result: dict, *, model: AskModel | None = None, report, cancelled, emit=None) -> dict:
+    preferred = os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
+    selected_model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
+    fallback = _CLUSTER_FALLBACK if model is None and selected_model == DEFAULT_MODEL else None
+    deadline = monotonic() + float(os.getenv("LDS_STUDY_ASK_WAIT_SECONDS", "180"))
+    report("Finding a commentary worker…")
+    models = ask_workers.commentary_models(preferred, selected_model, fallback)
+    if not models:
+        name = MODEL_OPTIONS.get(selected_model, selected_model).split(" · ", 1)[0]
+        raise ask_workers.AskWorkerUnavailable(f"No online worker has {name}.")
+    last_error = None
+    while models and not cancelled.is_set():
+        with ask_workers.reserve(models, task="Writing commentary", deadline=deadline,
+                                 report=report, cancelled=cancelled) as (url, assigned):
+            selected = models.pop(url)
+            try:
+                keep_alive = 0 if assigned and selected != _CLUSTER_FALLBACK else "10m"
+                return generate(result, url=url, model=selected, keep_alive=keep_alive,
+                                emit=emit, report=report, cancelled=cancelled)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                last_error = exc
+        if monotonic() >= deadline:
+            break
+    raise ask_workers.AskWorkerUnavailable("No commentary worker could complete the request.") from last_error

@@ -8,14 +8,18 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Event, Thread
+from time import monotonic
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scraper.study_ui import commentary, retrieval
+from scraper.study_ui import commentary, imports_api, retrieval
+from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
 from scraper.study_ui.sample import EDGES, EXPLANATION, NODES, PASSAGES, QUESTION
 
@@ -29,12 +33,14 @@ _STOP_WORDS = frozenset(
 
 app = FastAPI(title="LDS Study Graph")
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
+app.include_router(imports_api.router)
 
 
 class SearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1200)
     collections: list[str] = Field(default_factory=lambda: list(retrieval.COLLECTIONS))
     expand: bool = True
+    model: commentary.AskModel | None = None
 
 
 class PreviewRequest(BaseModel):
@@ -93,51 +99,97 @@ def workspace() -> FileResponse:
 
 
 @app.get("/api/workspace")
-def workspace_data() -> dict:
+def workspace_data(request: Request) -> dict:
     if _MODE == "sample":
         return {
             "mode": "sample", "collections": SAMPLE_COLLECTIONS,
             "example": _search(SearchRequest(question=QUESTION)),
         }
-    return {
-        "mode": "live", "collections": retrieval.COLLECTIONS, "example": None,
-    }
+    local = imports_api.is_local(request)
+    notice = ""
+    try:
+        ready = retrieval.ready_collections()
+    except retrieval.RetrievalUnavailable as exc:
+        _LOG.warning("Source catalog is unavailable", exc_info=True)
+        ready = frozenset()
+        notice = str(exc)
+    collections = {key: name for key, name in retrieval.COLLECTIONS.items()
+                   if key in ready and (local or key != "imported")}
+    default_model = os.getenv("LDS_STUDY_COMMENTARY_MODEL", commentary.DEFAULT_MODEL)
+    if default_model not in commentary.MODEL_OPTIONS:
+        default_model = commentary.DEFAULT_MODEL
+    return {"mode": "live", "collections": collections, "collections_notice": notice,
+            "models": commentary.MODEL_OPTIONS, "default_model": default_model, "example": None, "imports": local}
 
 
 @app.post("/api/search")
-def search(request: SearchRequest) -> dict:
+def search(request: SearchRequest, browser: Request) -> dict:
     if not request.question.strip():
         raise HTTPException(422, "Enter a question to search.")
     if set(request.collections) - retrieval.COLLECTIONS.keys():
         raise HTTPException(422, "Select a supported source collection.")
+    if "imported" in request.collections and not imports_api.is_local(browser):
+        if "collections" in request.model_fields_set:
+            raise HTTPException(403, "Imported files are available from the local workspace.")
+        request = request.model_copy(update={"collections": [key for key in request.collections if key != "imported"]})
     if _MODE == "sample":
         return _search(request)
     try:
-        return retrieval.search(request.question, request.collections, request.expand)
+        ready = retrieval.ready_collections()
+        collections = [key for key in request.collections if key in ready]
+        if "collections" in request.model_fields_set and len(collections) != len(request.collections):
+            raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
+        return retrieval.search(request.question, collections, request.expand)
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Live passage search failed", exc_info=True)
         raise HTTPException(503, str(exc)) from exc
 
 
-def _search_events(result: dict) -> Iterator[str]:
+def _search_events(result: dict, model: commentary.AskModel | None = None) -> Iterator[str]:
     yield json.dumps({"type": "retrieval", "result": result}, ensure_ascii=False) + "\n"
     if _MODE == "sample" or not result["passages"]:
         return
+    events = Queue()
+    cancelled = Event()
+    started = monotonic()
+
+    def write_answer() -> None:
+        try:
+            explanation = commentary.answer(
+                result, model=model, cancelled=cancelled,
+                report=lambda message: events.put({"type": "status", "message": message}),
+                emit=lambda paragraph, model_name: events.put({
+                    "type": "commentary_paragraph", "paragraph": paragraph, "model": model_name,
+                }),
+            )
+        except AskWorkerUnavailable as exc:
+            explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
+        except Exception as exc:
+            _LOG.warning("Study commentary failed (%s)", type(exc).__name__)
+            explanation = {
+                "explanation": [], "model": "",
+                "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
+            }
+        events.put({"type": "commentary", **explanation})
+
+    Thread(target=write_answer, name="ask-commentary", daemon=True).start()
     try:
-        explanation = commentary.generate(result)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        _LOG.warning("Study commentary failed (%s)", type(exc).__name__)
-        explanation = {
-            "explanation": [], "model": "",
-            "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
-        }
-    yield json.dumps({"type": "commentary", **explanation}, ensure_ascii=False) + "\n"
+        while True:
+            try:
+                event = events.get(timeout=10)
+            except Empty:
+                event = {"type": "commentary_heartbeat", "elapsed_seconds": int(monotonic() - started)}
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+            if event["type"] == "commentary":
+                break
+    finally:
+        cancelled.set()
 
 
 @app.post("/api/search/stream")
-def stream_search(request: SearchRequest) -> StreamingResponse:
+def stream_search(request: SearchRequest, browser: Request) -> StreamingResponse:
     return StreamingResponse(
-        _search_events(search(request)), media_type="application/x-ndjson",
+        _search_events(search(request, browser), request.model), media_type="application/x-ndjson",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
