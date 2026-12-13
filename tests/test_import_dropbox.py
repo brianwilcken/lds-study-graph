@@ -12,7 +12,8 @@ from scraper.build_corpus import _document, _prose_passages
 from scraper.import_workers import MediaWorker
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import set_paused
-from scraper.study_ui import imports_api
+from scraper.study_ui import imports_api, retrieval
+from scraper.web_import import WebPage
 from scripts import worker_pools
 
 
@@ -234,6 +235,42 @@ def test_saved_html_upload_queues_only_reviewed_sections(tmp_path, monkeypatch, 
     assert response.headers["content-disposition"].startswith("attachment;")
     assert controller._prepare(directory, record, worker) == (corpus, record["html_review"])
     model.assert_called_once()
+
+
+def test_url_import_deduplicates_the_snapshot_and_retains_the_fetched_citation(tmp_path, monkeypatch):
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(tmp_path))
+    url = "https://example.org/faith?lang=eng"
+    html = (b'<head><link rel="canonical" href="https://other.example/title"></head>'
+            b"<main><h1>Faith</h1><p>A lesson on faith and hope.</p></main>")
+    fetch = Mock(return_value=WebPage(url, html, "utf-8"))
+    monkeypatch.setattr(imports_api, "fetch_page", fetch)
+    local = Request({"type": "http", "scheme": "http", "path": "/api/imports/url",
+                     "headers": [(b"host", b"localhost:8080")], "client": ("127.0.0.1", 5555)})
+    remote = Request({"type": "http", "scheme": "https", "path": "/api/imports/url",
+                      "headers": [(b"host", b"app.example.org")], "client": ("127.0.0.1", 5555)})
+    submitted = imports_api.WebImport(url="https://example.org/start")
+    with pytest.raises(HTTPException) as denied:
+        imports_api.import_url(submitted, remote)
+    assert denied.value.status_code == 403
+    fetch.assert_not_called()
+
+    receipt = imports_api.import_url(submitted, local)
+    assert imports_api.import_url(submitted, local) == receipt
+    (directory, record), = import_store.records(tmp_path)
+    assert record["id"] == receipt["id"] and record["kind"] == "html"
+    assert record["source_url"] == url
+    assert (tmp_path / record["original"]).read_bytes() == html
+    assert import_store.public_status(tmp_path)[0]["source_url"] == url
+
+    prepared = import_dropbox.prepare(record | {"conversion": "html"}, tmp_path, directory, None, lambda _: None)
+    (passage,) = prepared["chunks"]
+    (document,) = prepared["documents"]
+    assert passage["source_url"] == document["source_url"] == url
+    for origin in ("search", "graph"):
+        result = retrieval._passage(passage["id"], passage | {"title": document["title"]}, origin,
+                                    {record["id"]: "Faith lesson"})
+        assert result["url"] == url
+        assert result["title"] == "Faith lesson, section Faith"
 
 
 def test_title_survives_archival_and_can_be_reset_without_changing_passages(tmp_path):

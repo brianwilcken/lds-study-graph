@@ -18,6 +18,7 @@ from scraper.index_qdrant import (
 )
 from scraper.study_ui.graph import PassageGraph
 from scraper.study_ui import ask_workers, source_catalog
+from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints
 
 
 COLLECTIONS = {
@@ -43,8 +44,7 @@ COLLECTIONS = {
     "byu-speeches-mcconkie": "Bruce R. McConkie’s BYU speeches",
     "mormon-doctrine-1966": "Mormon Doctrine (1966)",
 }
-_NEPTUNE = "http://192.168.68.59"
-_JUPITER_OLLAMA = "http://192.168.68.70:11434"
+_EMBEDDING_ENDPOINTS = embedding_endpoints((*EMBEDDING_PRIMARY, *EMBEDDING_FALLBACK))
 _DIRECT_LIMIT = 8
 _EXPANSION_LIMIT = 6
 _TIMEOUT = (3, 10)
@@ -57,10 +57,10 @@ class RetrievalUnavailable(RuntimeError):
 
 
 def _query_dense(session: requests.Session, question: str, digest: str) -> list[float]:
-    endpoints = (
-        os.getenv("LDS_STUDY_OLLAMA_URL", f"{_NEPTUNE}:11434"),
-        os.getenv("LDS_STUDY_OLLAMA_FALLBACK_URL", _JUPITER_OLLAMA),
-    )
+    dense, _ = zip(*_EMBEDDING_ENDPOINTS)
+    primary = os.getenv("LDS_STUDY_OLLAMA_URL", dense[0])
+    fallback = os.getenv("LDS_STUDY_OLLAMA_FALLBACK_URL")
+    endpoints = (primary, *dense[1:]) if fallback is None else (primary, fallback)
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
         try:
             response = session.get(f"{url}/api/tags", timeout=_TIMEOUT)
@@ -80,6 +80,21 @@ def _query_dense(session: requests.Session, question: str, digest: str) -> list[
     raise RetrievalUnavailable("BGE-M3 embeddings are unavailable. Check Ollama and try again.")
 
 
+def _query_sparse(session: requests.Session, question: str) -> dict:
+    _, sparse = zip(*_EMBEDDING_ENDPOINTS)
+    endpoints = (os.getenv("LDS_STUDY_FASTEMBED_URL", sparse[0]), *sparse[1:])
+    for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
+        try:
+            lease = (ask_workers.reserve((url,), task="Encoding a sparse search query", deadline=monotonic() + 15)
+                     if ask_workers.is_big_four(url) else nullcontext())
+            with lease:
+                vector, = _sparse_vectors(session, url, [question], input_type="query", timeout=(3, 25))
+            return vector
+        except _SERVICE_ERRORS as exc:
+            _LOG.warning("Sparse embeddings unavailable at %s: %s", url, exc)
+    raise RetrievalUnavailable("SPLADE++ embeddings are unavailable. Check FastEmbed and try again.")
+
+
 def _index_url() -> str:
     qdrant = os.getenv("LDS_STUDY_QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
     name = quote(os.getenv("LDS_STUDY_QDRANT_COLLECTION", "lds_passages"), safe="")
@@ -94,7 +109,6 @@ def ready_collections() -> frozenset[str]:
 
 
 def _retrieve(session: requests.Session, question: str, collections: list[str]) -> list[dict]:
-    fastembed = os.getenv("LDS_STUDY_FASTEMBED_URL", f"{_NEPTUNE}:8001").rstrip("/")
     index = _index_url()
 
     try:
@@ -111,10 +125,7 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
         ) from exc
 
     dense = _query_dense(session, question, digest)
-    try:
-        sparse, = _sparse_vectors(session, fastembed, [question], input_type="query", timeout=_TIMEOUT)
-    except _SERVICE_ERRORS as exc:
-        raise RetrievalUnavailable("SPLADE++ embeddings are unavailable. Check FastEmbed and try again.") from exc
+    sparse = _query_sparse(session, question)
 
     source_filter = {"must": [{"key": "collection", "match": {"any": collections}}]}
     query = {
@@ -153,6 +164,8 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
         if title != reference:
             details.append(title)
         title = reference
+    if source_url := payload.get("source_url"):
+        url, parsed = source_url, urlsplit(source_url)
     return {
         "id": passage_id, "collection": collection, "title": title, "origin": origin,
         "detail": " · ".join(filter(None, details)), "quote": payload["text"],

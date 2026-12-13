@@ -177,7 +177,8 @@ def publish_upload(temporary: Path, inbox: Path, name: str) -> Path:
             target = inbox / f"{Path(name).stem}-{uuid4().hex[:8]}{Path(name).suffix}"
 
 
-def archive(root: Path, incoming: Path, expected: tuple[int, int, int]) -> dict | None:
+def archive(root: Path, incoming: Path, expected: tuple[int, int, int], *,
+            source_url: str | None = None, encoding: str | None = None) -> dict | None:
     """Record an intake before moving it so a restart can complete the move."""
     if fingerprint(incoming) != expected:
         return None
@@ -190,7 +191,7 @@ def archive(root: Path, incoming: Path, expected: tuple[int, int, int]) -> dict 
         digest = file_digest(file, "sha256").hexdigest()
     if fingerprint(incoming) != expected:
         return None
-    identity = sha256(f"{kind}:{digest}".encode()).hexdigest()
+    identity = sha256((f"{kind}:{source_url}:{digest}" if source_url else f"{kind}:{digest}").encode()).hexdigest()
     pending = inbox_id(incoming.name, expected[0])
     state = root / "records" / identity / "state.json"
     if state.exists():
@@ -207,6 +208,8 @@ def archive(root: Path, incoming: Path, expected: tuple[int, int, int]) -> dict 
         record = {"id": identity, "name": incoming.name, "kind": kind, "sha256": digest,
                   "created": time(), "original": destination.relative_to(root).as_posix(),
                   "state": "received", "updated": time()}
+        if source_url:
+            record.update(source_url=source_url, encoding=encoding)
         save_json(state, record)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _archive_title(root, pending, identity)
@@ -239,7 +242,8 @@ def public_status(root: Path, queue: Path = DEFAULT_QUEUE) -> list[dict]:
         job_id = record.get("corpus_job")
         resumable = bool(job_id and record["state"] != "complete" and any(state != "done" for state in stages.values()))
         active.append({key: record[key] for key in (
-            "id", "name", "kind", "created", "state", "updated", "worker", "error", "progress", "passages", "html_review",
+            "id", "name", "kind", "created", "state", "updated", "worker", "error", "progress", "passages",
+            "html_review", "source_url",
         ) if key in record} | {"title": titles.get(record["id"]), "stages": stages,
                               "completed_passages": counts, "has_original": "original" in record,
                               "can_pause": resumable,

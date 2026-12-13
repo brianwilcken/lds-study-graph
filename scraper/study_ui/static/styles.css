@@ -269,6 +269,10 @@ dialog::backdrop { background: #10271f70; }
 .import-drop.is-dragging { border-color: var(--green); background: #e4efd9; }
 .import-drop h2 { font-size: 19px; }
 .import-drop p, .import-detail, .import-empty, .import-message { color: var(--muted); }
+.import-url { margin-top: 12px; padding: 14px 18px; }
+.import-url label { display: block; margin-bottom: 6px; font-weight: 650; }
+.import-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.import-url-row input { flex: 1 1 220px; min-width: 0; }
 .import-message { padding: 12px 2px; font-size: 13px; min-height: 43px; }
 .import-status { overflow: hidden; }
 .import-status .card-heading { flex-wrap: wrap; }
@@ -293,10 +297,11 @@ dialog::backdrop { background: #10271f70; }
 .import-count { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .import-row-actions { display: grid; justify-items: start; gap: 5px; }
 #rename-import-form { margin-top: 12px; }
-#rename-import-title {
-  display: block; border: 1px solid var(--line); border-radius: 6px; width: 100%;
-  padding: 7px 8px; margin-top: 4px; color: var(--ink); background: var(--surface);
+#rename-import-title, #import-web-url {
+  display: block; border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 8px; color: var(--ink); background: var(--surface);
 }
+#rename-import-title { width: 100%; margin-top: 4px; }
 @media (max-width: 520px) {
   .import-drop { align-items: flex-start; flex-direction: column; }
 }

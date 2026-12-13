@@ -163,6 +163,13 @@
             <input id="import-files" type="file" multiple
               accept=".txt,.md,.markdown,.html,.htm,.pdf,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus" hidden>
           </section>
+          <form id="import-url-form" class="card import-url">
+            <label for="import-web-url">Import a webpage</label>
+            <div class="import-url-row">
+              <input id="import-web-url" type="url" placeholder="https://" maxlength="4096" required>
+              <button id="import-url-submit" type="submit" class="button primary">Import URL</button>
+            </div>
+          </form>
           <p id="import-message" class="import-message" role="status"></p>
           <p id="import-error" class="notice notice-error" role="alert" hidden></p>
           <section class="card import-status" aria-labelledby="import-status-heading">

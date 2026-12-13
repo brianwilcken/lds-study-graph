@@ -117,10 +117,7 @@ def stage_command(job: Path, stage: str) -> list[str]:
         return command + ["scraper.knowledge_graph", *options, "--model", "gemma4:26b",
                           "--output-dir", str(GRAPH_EXPORTS / job.name),
                           *(value for url in endpoints for value in ("--ollama-url", url))]
-    endpoints = [address for _, address in WORKERS[4:]]
-    return command + ["scraper.index_qdrant", *options,
-                      *(value for ip in endpoints for value in
-                        ("--worker", f"http://{ip}:11434", f"http://{ip}:8001"))]
+    return command + ["scraper.index_qdrant", *options, "--cluster-workers"]
 
 
 def run_next(queue: Path, stage: str) -> bool:

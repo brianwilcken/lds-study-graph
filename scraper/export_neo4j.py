@@ -175,7 +175,7 @@ def write_corpus_nodes(
     chunk_fields = (
         "id", "document_id", "collection", "kind", "reference", "url", "text",
         "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
-        "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url",
+        "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url", "source_url",
     )
     file.write(_CORPUS_SCHEMA)
     return {

@@ -361,6 +361,15 @@ function renderImports() {
     const details = [item.title && item.name, item.kind, item.passages && `${item.passages} ${item.passages === 1 ? "passage" : "passages"}`, item.worker]
       .filter(Boolean).join(" · ");
     title.append(name, element("p", details, "import-detail"));
+    if (item.source_url) {
+      const link = element("a", "Open webpage");
+      link.href = item.source_url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const line = element("p", "", "import-detail");
+      line.append(link);
+      title.append(line);
+    }
     if (item.progress) title.append(element("p", item.progress, "import-detail"));
     if (item.html_review) {
       const { kept, reviewed } = item.html_review;
@@ -549,10 +558,33 @@ async function uploadImports(files) {
   }
 }
 
+async function submitImportUrl(event) {
+  event.preventDefault();
+  const input = byId("import-web-url");
+  const button = byId("import-url-submit");
+  const message = byId("import-message");
+  if (button.disabled) return;
+  button.disabled = input.disabled = true;
+  showError("import-error");
+  message.textContent = "Fetching webpage…";
+  try {
+    const receipt = await request("/api/imports/url", { url: input.value.trim() });
+    message.textContent = receipt.state === "received" ? "Webpage saved for HTML review." : "This webpage snapshot is already in Imports.";
+    input.value = "";
+    await refreshImports();
+  } catch (error) {
+    message.textContent = "";
+    showError("import-error", error.message);
+  } finally {
+    button.disabled = input.disabled = false;
+  }
+}
+
 function bindImports() {
   const drop = byId("import-drop");
   byId("import-pick").addEventListener("click", () => byId("import-files").click());
   byId("import-files").addEventListener("change", (event) => uploadImports(Array.from(event.target.files)));
+  byId("import-url-form").addEventListener("submit", submitImportUrl);
   byId("import-refresh").addEventListener("click", refreshImports);
   byId("import-pipeline-toggle").addEventListener("click", () => {
     setImportPipelinePaused(["ready", "degraded"].includes(importPipeline?.state));

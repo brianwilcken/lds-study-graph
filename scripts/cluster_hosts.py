@@ -16,6 +16,14 @@ SSH_DIR = Path.home() / ".ssh"
 IDENTITY = SSH_DIR / "lds_cluster"
 HOST_KEYS = SSH_DIR / "lds_cluster_known_hosts"
 _NAMES_BY_ADDRESS = {address: name for name, address in WORKERS}
+_ADDRESSES_BY_NAME = dict(WORKERS)
+EMBEDDING_PRIMARY = ("Neptune", "Callisto")
+EMBEDDING_FALLBACK = ("Saturn", "Jupiter", "Venus", "Pluto")
+
+
+def embedding_endpoints(hosts):
+    return tuple((f"http://{_ADDRESSES_BY_NAME[host]}:11434", f"http://{_ADDRESSES_BY_NAME[host]}:8001")
+                 for host in hosts)
 
 
 def worker_label(url: str) -> str:

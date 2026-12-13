@@ -177,6 +177,8 @@ def status(row) -> str:
     if row["removed"]:
         return f"Draining  {row['task']}" if row["task"] else "Removed"
     if row["offline"] and not row["task"]:
+        if row["title"].startswith("Qdrant embeddings"):
+            return "Waiting for embedding services"
         return "Waiting for Ollama"
     if row["title"] == MEDIA_POOL and not row["task"]:
         return "Standby"

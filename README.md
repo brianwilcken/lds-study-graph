@@ -89,7 +89,7 @@ The historical conference reports resume through this queue.
 | Environment variable | Default |
 | --- | --- |
 | `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.59:11434` |
-| `LDS_STUDY_OLLAMA_FALLBACK_URL` | `http://192.168.68.70:11434` |
+| `LDS_STUDY_OLLAMA_FALLBACK_URL` | Cluster fallback order |
 | `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.59:8001` |
 | `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.70:11434` |
 | `LDS_STUDY_COMMENTARY_MODEL` | `gemma4:e4b` |
@@ -100,7 +100,9 @@ The historical conference reports resume through this queue.
 | `LDS_STUDY_NEO4J_DATABASE` | `neo4j` |
 | `LDS_STUDY_NEO4J_AUTH_FILE` | `data/neo4j/auth.txt` in the repository |
 
-Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to an empty value to use only the primary Ollama endpoint.
+Dense and sparse query encoding default to Neptune, Callisto, Saturn, Jupiter,
+Venus, then Pluto. Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to override the dense
+fallback or to an empty value to use only the primary Ollama endpoint.
 To open the sample session with its removal preview without connecting to any
 services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 

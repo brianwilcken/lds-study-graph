@@ -25,6 +25,8 @@ from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import JobPaused, PAUSED_EXIT, pause_requested
+from scraper.study_ui import ask_workers
+from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints, worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
 
 
@@ -39,6 +41,9 @@ _MODEL_METADATA = {
     "sparse_window_chars": SPARSE_WINDOW_CHARS,
 }
 _TIMEOUT = (5, 180)
+_WORKER_RECHECK = 15
+_FALLBACK_DRAIN_WAIT = 60
+_WORKER_ERRORS = (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError)
 
 
 def _conference_passages(path: Path) -> Iterator[tuple[str, dict]]:
@@ -219,21 +224,78 @@ def _embedding_batches(pending_points, batch_size):
         yield batch, 0
 
 
-def _embed_batch(worker, pending, via_windows):
+def _embed_batch(worker, pending, via_windows, *, cluster=False):
     ollama_url, fastembed_url = worker
     texts = [payload["text"] for payload in pending.values()]
     if any(not text.strip() for text in texts):
         raise ValueError("The input contains a chunk with no text")
-    with _session() as session:
-        dense = _dense_vectors(session, ollama_url, texts, via_windows)
-        sparse = _sparse_vectors(session, fastembed_url, texts)
+    with (requests.Session() if cluster else _session()) as session:
+        session.trust_env = False
+        timeout = (4, 45) if cluster else _TIMEOUT
+        dense = _dense_vectors(session, ollama_url, texts, via_windows, timeout=timeout)
+        sparse = _sparse_vectors(session, fastembed_url, texts, timeout=timeout)
     return [{"id": point_id, "payload": payload, "vector": {"dense": d, "sparse": s}}
             for (point_id, payload), d, s in zip(pending.items(), dense, sparse, strict=True)]
 
 
+def _dense_digest(session, url, via_windows=False, *, timeout=_TIMEOUT):
+    models = _ollama_request(session, f"{url}/api/tags", via_windows, timeout=timeout)["models"]
+    digest = next((model["digest"] for model in models if model["name"] == DENSE_MODEL), None)
+    if not digest:
+        raise ValueError(f"Ollama at {url} does not list {DENSE_MODEL}")
+    return digest
+
+
+def _worker_ready(worker, digest):
+    dense, sparse = worker
+    with requests.Session() as session:
+        session.trust_env = False
+        try:
+            if _dense_digest(session, dense, timeout=(2, 3)) != digest:
+                return False
+            response = session.get(f"{sparse}/health", timeout=(2, 3))
+            response.raise_for_status()
+            return response.json()["models"]["sparse"] == SPARSE_MODEL
+        except _WORKER_ERRORS:
+            return False
+
+
+def _cluster_digest(session, collection_url, workers):
+    response = session.get(collection_url, timeout=_TIMEOUT)
+    if response.status_code != 404:
+        response.raise_for_status()
+        digest = response.json()["result"]["config"]["metadata"].get("dense_model_digest")
+        if not digest:
+            raise ValueError("The Qdrant collection is missing its BGE-M3 model digest")
+        return digest
+    with requests.Session() as probe:
+        probe.trust_env = False
+        for dense, _ in workers:
+            try:
+                return _dense_digest(probe, dense, timeout=(2, 3))
+            except _WORKER_ERRORS:
+                continue
+    raise RuntimeError("A compatible BGE-M3 worker is required to create the Qdrant collection")
+
+
+def _fallback_batch(workers, pending, digest):
+    with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+        eligible = [worker for worker, ready in zip(
+            workers, pool.map(lambda worker: _worker_ready(worker, digest), workers), strict=True
+        ) if ready]
+    for worker in eligible:
+        try:
+            with ask_workers.reserve((worker[0],), task="Qdrant fallback embeddings",
+                                     deadline=time.monotonic() + _FALLBACK_DRAIN_WAIT):
+                return worker, _embed_batch(worker, pending, False, cluster=True)
+        except _WORKER_ERRORS as exc:
+            print(f"{worker_label(worker[0])} could not embed the fallback batch. {exc}", flush=True)
+    raise RuntimeError("No compatible Big-4 embedding worker is available")
+
+
 def _index_batches(session, points_url, batches, workers, via_windows, collection, *,
                    initial_reused=0, report: Callable[[int], None] | None = None,
-                   pause_files: tuple[Path, ...] = ()):
+                   pause_files: tuple[Path, ...] = (), fallback_workers=(), digest=None):
     written = 0
     skipped = initial_reused
     retry_batches = deque()
@@ -248,13 +310,30 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 return pending
         return None
 
-    with worker_pool(f"Qdrant embeddings / {collection}", workers) as controls, ThreadPoolExecutor(max_workers=len(workers)) as pool:
+    cluster = bool(fallback_workers)
+    with worker_pool(f"Qdrant embeddings / {collection}", workers) as controls, \
+            ThreadPoolExecutor(max_workers=len(workers) + int(cluster)) as pool:
         active = {}
-        available = deque(workers)
+        available = deque(() if cluster else workers)
+        retry_at = dict.fromkeys(workers, 0) if cluster else {}
+        probes = {}
         pending = None
-        while available or active:
+        fallback_at = 0
+        while True:
+            paused = pause_requested(pause_files)
+            if paused and not active:
+                raise JobPaused
+            if pending is None and not paused:
+                pending = next_batch()
+            if pending is None and not active:
+                break
+            if not paused and pending is not None:
+                for worker, deadline in list(retry_at.items()):
+                    if time.monotonic() >= deadline:
+                        del retry_at[worker]
+                        probes[pool.submit(_worker_ready, worker, digest)] = worker
             for _ in range(len(available)):
-                if pause_requested(pause_files):
+                if paused or pause_requested(pause_files):
                     break
                 if pending is None:
                     pending = next_batch()
@@ -264,25 +343,45 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 if not controls.start(worker, f"batch of {len(pending)} passages"):
                     available.append(worker)
                     continue
-                active[pool.submit(_embed_batch, worker, pending, via_windows)] = (worker, pending)
+                options = {"cluster": True} if cluster else {}
+                active[pool.submit(_embed_batch, worker, pending, via_windows, **options)] = (worker, pending)
                 pending = None
-            if not active:
-                if pause_requested(pause_files):
-                    raise JobPaused
-                if pending is None:
-                    break
+            if (cluster and pending and not (available or active or probes)
+                    and time.monotonic() >= fallback_at and not pause_requested(pause_files)):
+                active[pool.submit(_fallback_batch, fallback_workers, pending, digest)] = (None, pending)
+                pending = None
+            if not (active or probes):
                 time.sleep(POLL_SECONDS)
                 continue
-            completed, _ = wait(active, timeout=POLL_SECONDS if pending else None, return_when=FIRST_COMPLETED)
+            completed, _ = wait(active.keys() | probes.keys(), timeout=POLL_SECONDS, return_when=FIRST_COMPLETED)
             for future in completed:
+                if future in probes:
+                    worker = probes.pop(future)
+                    if future.result():
+                        controls.finish(worker)
+                        available.append(worker)
+                    else:
+                        controls.finish(worker, offline=True)
+                        retry_at[worker] = time.monotonic() + _WORKER_RECHECK
+                    continue
                 worker, batch = active.pop(future)
                 try:
                     points = future.result()
-                except (requests.RequestException, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, RuntimeError) as exc:
-                    if not active and not available:
+                    endpoint, points = points if worker is None else (worker, points)
+                except _WORKER_ERRORS as exc:
+                    if not cluster and not (active or available):
                         raise
-                    controls.retire(worker)
-                    print(f"{worker[0]} stopped embedding batches. Requeued {len(batch)} passages. {exc}", flush=True)
+                    if worker is None:
+                        fallback_at = time.monotonic() + _WORKER_RECHECK
+                        label = "Big-4 fallback"
+                    else:
+                        if cluster:
+                            controls.finish(worker, offline=True)
+                            retry_at[worker] = time.monotonic() + _WORKER_RECHECK
+                        else:
+                            controls.retire(worker)
+                        label = worker_label(worker[0])
+                    print(f"{label} could not embed the batch. Requeued {len(batch)} passages. {exc}", flush=True)
                     retry_batches.append(batch)
                     continue
                 response = session.put(points_url, params={"wait": "true"}, json={"points": points}, timeout=_TIMEOUT)
@@ -292,10 +391,11 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                 written += len(points)
                 if report is not None:
                     report(written + skipped)
-                controls.finish(worker)
-                worker_note = f" via {worker[0]}" if len(workers) > 1 else ""
+                if worker is not None:
+                    controls.finish(worker)
+                    available.append(worker)
+                worker_note = f" via {worker_label(endpoint[0])}" if cluster or len(workers) > 1 else ""
                 print(f"{collection}: indexed {written:,}, reused {skipped:,}{worker_note}", flush=True)
-                available.append(worker)
     return written, skipped
 
 
@@ -310,6 +410,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--fastembed-url", default="http://127.0.0.1:8001")
     parser.add_argument("--worker", action="append", nargs=2, metavar=("OLLAMA_URL", "FASTEMBED_URL"),
                         help="Repeat to distribute embedding batches across endpoint pairs")
+    parser.add_argument("--cluster-workers", action="store_true",
+                        help="Use Neptune and Callisto with a Saturn-first Big-4 fallback")
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--limit-per-source", type=int, help="Index only the first N chunks of each supplied input")
     parser.add_argument("--progress-file", type=Path, help="Write the number of indexed passages to this file")
@@ -327,27 +429,31 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("batch size and chunk limit must be positive")
     if args.worker and args.ollama_via_windows:
         parser.error("--worker requires direct access to its Ollama endpoints")
+    if args.cluster_workers and (args.worker or args.ollama_via_windows):
+        parser.error("--cluster-workers uses its configured direct endpoints")
 
     passages = chain.from_iterable(islice(source, args.limit_per_source) for source in sources)
     collection_url = f"{args.qdrant_url.rstrip('/')}/collections/{quote(args.collection, safe='')}"
     workers = list(dict.fromkeys((dense.rstrip("/"), sparse.rstrip("/"))
                                 for dense, sparse in (args.worker or [(args.ollama_url, args.fastembed_url)])))
+    fallback_workers = ()
+    if args.cluster_workers:
+        workers = embedding_endpoints(EMBEDDING_PRIMARY)
+        fallback_workers = embedding_endpoints(EMBEDDING_FALLBACK)
     points_url = f"{collection_url}/points"
     pause_files = tuple(args.pause_file)
     try:
         if pause_requested(pause_files):
             raise JobPaused
         with _session() as session:
-            digests = set()
-            for ollama_url, _ in workers:
-                tags = _ollama_request(session, f"{ollama_url}/api/tags", args.ollama_via_windows)["models"]
-                digest = next((model["digest"] for model in tags if model["name"] == DENSE_MODEL), None)
-                if not digest:
-                    raise ValueError(f"Ollama at {ollama_url} does not list {DENSE_MODEL}")
-                digests.add(digest)
-            if len(digests) != 1:
-                raise ValueError("Embedding workers have different BGE-M3 model digests")
-            _ensure_collection(session, collection_url, {**_MODEL_METADATA, "dense_model_digest": digests.pop()})
+            if args.cluster_workers:
+                digest = _cluster_digest(session, collection_url, (*workers, *fallback_workers))
+            else:
+                digests = {_dense_digest(session, url, args.ollama_via_windows) for url, _ in workers}
+                if len(digests) != 1:
+                    raise ValueError("Embedding workers have different BGE-M3 model digests")
+                digest = digests.pop()
+            _ensure_collection(session, collection_url, {**_MODEL_METADATA, "dense_model_digest": digest})
             reused = 0
             report = None
             if args.progress_file is not None:
@@ -361,7 +467,8 @@ def main(argv: list[str] | None = None) -> None:
                 batches = _pending_batches(session, points_url, passages, args.batch_size)
             written, skipped = _index_batches(session, points_url, batches, workers,
                                               args.ollama_via_windows, args.collection,
-                                              initial_reused=reused, report=report, pause_files=pause_files)
+                                              initial_reused=reused, report=report, pause_files=pause_files,
+                                              fallback_workers=fallback_workers, digest=digest)
     except JobPaused:
         parser.exit(PAUSED_EXIT, "Paused with confirmed Qdrant upserts saved.\n")
     except requests.HTTPError as exc:

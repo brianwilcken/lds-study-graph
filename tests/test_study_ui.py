@@ -149,6 +149,20 @@ def test_dense_search_falls_back_to_the_same_model_on_another_host(monkeypatch):
     assert [call.args[1] for call in encoder.call_args_list] == ["http://primary.test", "http://backup.test"]
 
 
+def test_sparse_query_tries_both_primary_workers_before_saturn(monkeypatch):
+    monkeypatch.delenv("LDS_STUDY_FASTEMBED_URL", raising=False)
+    sparse = {"indices": [1], "values": [0.3]}
+    encode = Mock(side_effect=[ReadTimeout(), ReadTimeout(), [sparse]])
+    monkeypatch.setattr(retrieval, "_sparse_vectors", encode)
+    lease = Mock(return_value=nullcontext())
+    monkeypatch.setattr(retrieval.ask_workers, "reserve", lease)
+
+    assert retrieval._query_sparse(Mock(), "Faith") == sparse
+    endpoints = [f"http://192.168.68.{host}:8001" for host in (59, 74, 68)]
+    assert [call.args[1] for call in encode.call_args_list] == endpoints
+    assert lease.call_args.args == ((endpoints[-1],),)
+
+
 def test_live_graph_links_direct_passages_and_neighbor_evidence(monkeypatch):
     talk = {
         "talk_id": "talk", "chunk_id": "chunk", "start": 200, "end": 240,

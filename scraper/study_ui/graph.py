@@ -43,7 +43,7 @@ CALL (seed) {
         WHERE chunk.collection IN $collections
         RETURN evidence{.id, .text, .chunk_id, .start, .end, .relationship_id,
             kind: chunk.kind, collection: chunk.collection, title: document.title,
-            reference: chunk.reference, url: chunk.url, speaker: chunk.speaker} AS passage
+            reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker} AS passage
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)
           -[:EVIDENCE_OBJECT]->(target:ConferenceEntity)

@@ -7,20 +7,22 @@ import fcntl
 import json
 from pathlib import Path
 import subprocess
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from time import monotonic, sleep
+from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 
 from scraper.corpus_queue import DEFAULT_QUEUE, STAGES
 from scraper.import_store import (
-    FORMATS, ID_PATTERN, MAX_UPLOAD, ROOT, clean_filename, import_root, inbox_id, public_status,
+    FORMATS, ID_PATTERN, MAX_UPLOAD, ROOT, archive, clean_filename, fingerprint, import_root, inbox_id, public_status,
     publish_upload, rename_source, stage_details,
 )
 from scraper.pipeline_control import PAUSED_FILE, set_paused
+from scraper.web_import import FetchError, fetch_page
 
 router = APIRouter(prefix="/api/imports")
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -34,6 +36,10 @@ class SourceTitle(BaseModel):
 
 class PauseRequest(BaseModel):
     paused: bool
+
+
+class WebImport(BaseModel):
+    url: str = Field(max_length=4096)
 
 
 def is_local(request: Request) -> bool:
@@ -184,6 +190,31 @@ async def upload(request: Request, filename: str) -> dict:
         finally:
             temporary.unlink(missing_ok=True)
     return {"id": identifier, "name": destination.name, "state": "inbox"}
+
+
+@router.post("/url", status_code=202)
+def import_url(update: WebImport, request: Request) -> dict:
+    local_only(request)
+    try:
+        page = fetch_page(update.url)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except FetchError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    target = urlsplit(page.url)
+    slug = unquote(target.path.rstrip("/").rsplit("/", 1)[-1]).removesuffix(".html").removesuffix(".htm")
+    name = clean_filename(f"{slug.strip(' .') or target.hostname}.html")
+    root = import_root()
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root, prefix=".web-import-") as temporary:
+        incoming = Path(temporary) / name
+        incoming.write_bytes(page.content)
+        with (root / "web-import.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            record = archive(root, incoming, fingerprint(incoming), source_url=page.url, encoding=page.encoding)
+    if record is None:
+        raise HTTPException(500, "Could not archive the downloaded page.")
+    return {key: record[key] for key in ("id", "name", "state", "source_url")}
 
 
 @router.post("/{identifier}/title")

@@ -83,6 +83,28 @@ ssh -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey \
   -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.57 hostname
 ```
 
+### Administer the workers from Jupiter
+
+Jupiter's Ubuntu `bmwin` account has its own `~/.ssh/lds_cluster` identity
+and verified `~/.ssh/lds_cluster_known_hosts` file for Saturn, Venus, Pluto,
+Neptune, and Callisto. The cluster scripts use these paths automatically.
+Each worker has a dedicated `LdsClusterSshFromJupiter` firewall rule for
+TCP 22 and accepts the Jupiter key from `192.168.68.70`.
+
+```bash
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+  -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts -o IdentitiesOnly=yes \
+  -i ~/.ssh/lds_cluster bmwin@192.168.68.68 hostname
+```
+
+Jupiter can reach Ollama on TCP 11434 and FastEmbed on TCP 8001 on the same
+five workers. Their `LdsCluster-EmbeddingsFromJupiter` rules allow these
+ports from `192.168.68.70` on each worker's LAN address. Pluto's separate
+Ollama block rule excludes the Ceres and Jupiter addresses.
+
+The import controller uses SSH tunnels for loopback-bound Docling and
+Whisper containers. Pluto's Whisper endpoint is on remote loopback port 8003.
+
 Use `192.168.68.57` for Venus, `192.168.68.70` for Jupiter, or `192.168.68.59`
 for Neptune.
 
@@ -232,6 +254,9 @@ and unsupported files are kept in their own archive locations. The UI accepts
 up to 512 MiB per upload. Use the folder for larger local files.
 
 The drop box extracts text and headings from saved `.html` and `.htm` files.
+**Import URL** fetches one public HTML page, archives the response, and uses the
+final webpage address for citations. Linked pages and other resources stay outside
+that import. Identical downloads of the same page reuse the existing import.
 Save a copy containing the page text if the site loads its content with JavaScript.
 Gemma 4 26B reviews every candidate passage before the file enters either queue.
 Only passages classified as substantive source text are queued. Completed
@@ -343,7 +368,7 @@ stop_job 'scraper\.knowledge_graph --corpus data/retrieval/historical-conference
 stop_job 'scraper\.index_qdrant( |$)'
 ```
 
-**Start indexing** with Neptune for both dense and sparse embeddings. If local
+**Start indexing** with the cluster embedding pool. If local
 Docker Desktop is stopped, run `docker desktop start` first.
 
 ```bash
@@ -351,7 +376,7 @@ docker compose up -d --wait qdrant &&
   start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
     .venv/bin/python -u -m scraper.index_qdrant \
     --talks data/all-talks.json --corpus data/retrieval/corpus.json \
-    --ollama-url http://192.168.68.59:11434 --fastembed-url http://192.168.68.59:8001
+    --cluster-workers
 ```
 
 **Resume corpus-only indexing** on Neptune and Callisto. Each available worker
@@ -361,9 +386,7 @@ Both indexing commands share the same run lock.
 ```bash
 docker compose up -d --wait qdrant &&
   start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
-    .venv/bin/python -u -m scraper.index_qdrant --corpus data/retrieval/corpus.json \
-    --worker http://192.168.68.59:11434 http://192.168.68.59:8001 \
-    --worker http://192.168.68.74:11434 http://192.168.68.74:8001
+    .venv/bin/python -u -m scraper.index_qdrant --corpus data/retrieval/corpus.json --cluster-workers
 ```
 
 **Start or resume historical conference embeddings** on Neptune and Callisto.
@@ -376,14 +399,19 @@ docker compose up -d --wait qdrant &&
   start_job data/retrieval/qdrant-index.lock data/retrieval/qdrant-index.log \
     .venv/bin/python -u -m scraper.index_qdrant \
     --corpus data/retrieval/historical-conference-reports.json \
-    --worker http://192.168.68.59:11434 http://192.168.68.59:8001 \
-    --worker http://192.168.68.74:11434 http://192.168.68.74:8001
+    --cluster-workers
 ```
 
+The import queue uses `--cluster-workers` automatically. Neptune and Callisto
+share the work. If neither can embed, the indexer reserves one of Saturn,
+Jupiter, Venus, or Pluto, in that order. The reservation waits for any active
+graph chunk to finish. The indexer checks for the primary workers to return
+and resumes dispatching to them when ready.
+
 Ollama serves `bge-m3:latest` on port `11434`. FastEmbed serves
-`prithivida/Splade_PP_en_v1` on port `8001`. To use another worker, supply its
-address to the corresponding flags above. Keep the BGE-M3 model digest and
-SPLADE++ model revision consistent when switching workers.
+`prithivida/Splade_PP_en_v1` on port `8001`. A custom endpoint pair can be
+passed with `--worker OLLAMA_URL FASTEMBED_URL`. The indexer checks the BGE-M3
+digest against Qdrant and validates the sparse model before cluster dispatch.
 
 To provision sparse embeddings on a Windows worker, run this from the repo in
 Administrator PowerShell. Replace the LAN address with the worker’s address and

@@ -48,9 +48,10 @@ def _html_parts(node: Tag):
         yield False, " "
 
 
-def _html_passages(path: Path, document: dict):
-    soup = BeautifulSoup(path.read_bytes(), "lxml")
-    if canonical := soup.select_one('head link[rel~="canonical"][href]'):
+def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
+    soup = BeautifulSoup(path.read_bytes(), "lxml", from_encoding=encoding)
+    canonical = soup.select_one('head link[rel~="canonical"][href]')
+    if canonical and document["source_url"] == document["url"]:
         url = canonical["href"].strip()
         try:
             parsed = urlsplit(url)
@@ -211,14 +212,18 @@ def prepare(record: dict, root: Path, directory: Path, endpoint: str | None, rep
     title = Path(record["name"]).stem
     mode = record["conversion"]
     source = f"http://localhost:8080/api/imports/{record['id']}/source"
-    document = _document(title, COLLECTION, "speech" if mode == "speech" else "document", source, source)
+    document = _document(title, COLLECTION, "speech" if mode == "speech" else "document", source,
+                         record.get("source_url", source))
     if mode == "text":
         text = _read_text(path)
         passages = list(_prose_passages(document, title, source, text))
     elif mode == "html":
-        passages = list(_html_passages(path, document))
+        passages = list(_html_passages(path, document, encoding=record.get("encoding")))
         if not passages:
             raise ValueError("The HTML file contains no readable content. Save a copy with the page text included.")
+        if source_url := record.get("source_url"):
+            for passage in passages:
+                passage["source_url"] = source_url
     elif mode in {"pdf", "vision"}:
         analysis = json.loads((directory / "pages.json").read_text(encoding="utf-8"))
         pages = analysis["native"]
