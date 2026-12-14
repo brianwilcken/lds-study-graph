@@ -527,13 +527,14 @@ async function openEvidence(id) {
 function showView() {
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
+  const isLibrary = mode === "live" && location.hash === "#library";
   const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record)?$/)?.[1];
   const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
   const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
-  const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : "ask";
+  const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : isLibrary ? "library" : "ask";
   byId("source-section").hidden = view !== "ask";
   byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent
-    : isImports ? "Imports" : isHistory ? "History" : "Ask";
+    : isImports ? "Imports" : isHistory ? "History" : isLibrary ? "My library" : "Ask";
   for (const link of document.querySelectorAll(".nav-link")) {
     byId(link.dataset.view + "-view").hidden = link.dataset.view !== view;
     if (link.dataset.view === view) link.setAttribute("aria-current", "page");
@@ -548,6 +549,11 @@ function showView() {
       ? `${graph.nodes.length} nodes · ${graph.edges.length} relationships` : "";
     showGraphEmpty("editor", editorResult);
     renderInspector();
+  } else if (isLibrary) {
+    byId("library-list").replaceChildren();
+    byId("library-empty").hidden = true;
+    showError("library-error");
+    refreshLibrary();
   } else if (isImports) {
     refreshImports();
   } else if (isHistory) {
@@ -795,13 +801,14 @@ async function saveImportTitle(event) {
   else button.disabled = true;
   try {
     const receipt = item.upload ? await item.upload : item;
-    const result = await request("/api/imports/" + encodeURIComponent(receipt.id) + "/title", { title });
+    const base = item.personal ? "/api/library/" : "/api/imports/";
+    const result = await request(base + encodeURIComponent(receipt.id) + "/title", { title });
     item.title = result.title;
     if (!item.upload && renamingImport === item) dialog.close();
-    await refreshImports();
+    await (item.personal ? refreshLibrary() : refreshImports());
   } catch (error) {
-    showError(!item.upload && dialog.open && renamingImport === item ? "rename-import-error" : "import-error",
-      error.message);
+    const target = item.personal ? "library-error" : "import-error";
+    showError(!item.upload && dialog.open && renamingImport === item ? "rename-import-error" : target, error.message);
   } finally {
     if (!item.upload) button.disabled = false;
   }
@@ -849,37 +856,141 @@ async function uploadImports(files) {
 
 async function submitImportUrl(event) {
   event.preventDefault();
-  const input = byId("import-web-url");
-  const button = byId("import-url-submit");
-  const message = byId("import-message");
+  const personal = event.currentTarget.id === "library-url-form";
+  const prefix = personal ? "library" : "import";
+  const input = byId(prefix + "-web-url");
+  const button = byId(prefix + "-url-submit");
+  const message = byId(prefix + "-message");
   if (button.disabled) return;
   button.disabled = input.disabled = true;
-  showError("import-error");
-  message.textContent = "Fetching webpage…";
+  showError(prefix + "-error");
+  message.textContent = "Fetching URL…";
   try {
-    const receipt = await request("/api/imports/url", { url: input.value.trim() });
-    message.textContent = receipt.state === "received" ? "Webpage saved for HTML review." : "This webpage snapshot is already in Imports.";
+    const receipt = await request(personal ? "/api/library/url" : "/api/imports/url", { url: input.value.trim() });
+    if (personal) {
+      message.textContent = receipt.duplicate ? "This copy is already in your library." : "Saved a private copy to your library.";
+    } else {
+      message.textContent = receipt.state === "received" ? "Webpage saved for HTML review." : "This webpage snapshot is already in Imports.";
+    }
     input.value = "";
-    await refreshImports();
+    await (personal ? refreshLibrary() : refreshImports());
   } catch (error) {
     message.textContent = "";
-    showError("import-error", error.message);
+    showError(prefix + "-error", error.message);
   } finally {
     button.disabled = input.disabled = false;
   }
 }
 
-function bindImports() {
-  const drop = byId("import-drop");
-  byId("import-pick").addEventListener("click", () => byId("import-files").click());
-  byId("import-files").addEventListener("change", (event) => uploadImports(Array.from(event.target.files)));
-  byId("import-url-form").addEventListener("submit", submitImportUrl);
-  byId("import-refresh").addEventListener("click", refreshImports);
-  byId("import-pipeline-toggle").addEventListener("click", () => {
-    setImportPipelinePaused(canPauseQueues());
-  });
-  byId("import-pipeline-resume").addEventListener("click", () => setImportPipelinePaused(false));
-  byId("rename-import-form").addEventListener("submit", saveImportTitle);
+let libraryRequest = 0;
+let libraryTimer;
+
+function documentRow(item) {
+  const labels = { queued: "Queued", preparing: "Preparing", ready: "Prepared", failed: "Failed" };
+  const row = element("article", "", "library-row");
+  const description = element("div");
+  const link = element("a", item.title || item.name);
+  link.href = "/api/library/" + item.id + "/source";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const details = [item.title && item.name, item.name.split(".").pop().toUpperCase(),
+    new Date(item.created_at).toLocaleDateString(), item.kind === "html" && "Download HTML",
+    item.passages && passageCount.format(item.passages) + (item.passages === 1 ? " passage" : " passages")];
+  description.append(link, element("p", details.filter(Boolean).join(" · "), "import-detail"));
+  if (item.html_review) {
+    const { kept, reviewed } = item.html_review;
+    description.append(element("p", `HTML review kept ${kept} of ${reviewed} passages.`, "import-detail"));
+  }
+  if (item.source_url) {
+    const line = element("p", "", "import-detail");
+    const original = sourceLink({ url: item.source_url, title: "Open original on " + new URL(item.source_url).hostname });
+    line.append(original);
+    description.append(line);
+  }
+  if (item.notice) description.append(element("p", item.notice, item.state === "failed" ? "import-problem" : "import-detail"));
+  const badge = element("span", labels[item.state], "import-badge");
+  badge.dataset.state = item.state;
+  const rename = element("button", "Rename", "button quiet compact");
+  rename.type = "button";
+  rename.setAttribute("aria-label", "Rename " + link.textContent);
+  rename.onclick = () => openImportRename({ ...item, personal: true });
+  const actions = element("div", "", "import-row-actions");
+  actions.append(rename);
+  if (item.state === "failed") {
+    const retry = element("button", "Retry", "button quiet compact");
+    retry.type = "button";
+    retry.onclick = async () => {
+      retry.disabled = true;
+      showError("library-error");
+      try {
+        await request("/api/library/" + item.id + "/retry", {});
+        await refreshLibrary();
+      } catch (error) {
+        showError("library-error", error.message);
+        retry.disabled = false;
+      }
+    };
+    actions.append(retry);
+  }
+  row.append(description, badge, actions);
+  return row;
+}
+
+async function refreshLibrary() {
+  if (location.hash !== "#library") return;
+  clearTimeout(libraryTimer);
+  const current = ++libraryRequest;
+  try {
+    const { documents } = await request("/api/library");
+    if (current !== libraryRequest || location.hash !== "#library") return;
+    byId("library-list").replaceChildren(...documents.map(documentRow));
+    byId("library-empty").hidden = Boolean(documents.length);
+    if (documents.some((item) => ["queued", "preparing"].includes(item.state))) {
+      libraryTimer = setTimeout(refreshLibrary, 1500);
+    }
+  } catch (error) {
+    if (current === libraryRequest) showError("library-error", error.message);
+  }
+}
+
+async function uploadPersonal(files) {
+  const pick = byId("library-pick");
+  if (!files.length || pick.disabled) return;
+  pick.disabled = true;
+  const message = byId("library-message");
+  const errors = [];
+  let added = 0;
+  let duplicates = 0;
+  showError("library-error");
+  try {
+    for (const file of files) {
+      message.textContent = "Uploading " + file.name + "…";
+      try {
+        const response = await checkResponse(await fetch("/api/library", {
+          method: "POST", body: file,
+          headers: { "X-Study-Request": "1", "X-Study-Filename": encodeURIComponent(file.name) },
+        }));
+        if ((await response.json()).duplicate) duplicates++;
+        else added++;
+        await refreshLibrary();
+      } catch (error) {
+        errors.push(file.name + " · " + error.message);
+      }
+    }
+    message.textContent = [added && `${added} added to your library.`, duplicates && `${duplicates} already in your library.`]
+      .filter(Boolean).join(" ");
+    if (errors.length) showError("library-error", errors.join(" "));
+  } finally {
+    pick.disabled = false;
+    byId("library-files").value = "";
+  }
+}
+
+function bindFileDrop(prefix, upload) {
+  const drop = byId(prefix + "-drop");
+  const input = byId(prefix + "-files");
+  byId(prefix + "-pick").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => upload(Array.from(input.files)));
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
     drop.classList.add("is-dragging");
@@ -890,8 +1001,18 @@ function bindImports() {
   drop.addEventListener("drop", (event) => {
     event.preventDefault();
     drop.classList.remove("is-dragging");
-    uploadImports(Array.from(event.dataTransfer.files));
+    upload(Array.from(event.dataTransfer.files));
   });
+}
+
+function bindImports() {
+  bindFileDrop("import", uploadImports);
+  byId("import-url-form").addEventListener("submit", submitImportUrl);
+  byId("import-refresh").addEventListener("click", refreshImports);
+  byId("import-pipeline-toggle").addEventListener("click", () => {
+    setImportPipelinePaused(canPauseQueues());
+  });
+  byId("import-pipeline-resume").addEventListener("click", () => setImportPipelinePaused(false));
   window.setInterval(refreshImports, 3500);
 }
 
@@ -1121,7 +1242,7 @@ async function start() {
   window.addEventListener("hashchange", showView);
   window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
   try {
-    needsSources = location.hash.startsWith("#history");
+    needsSources = location.hash.startsWith("#history") || location.hash === "#library";
     const workspace = await request(needsSources ? "/api/workspace?catalog=false" : "/api/workspace");
     const role = workspace.user?.role;
     if (role !== "normal" && role !== "elevated") {
@@ -1139,6 +1260,17 @@ async function start() {
     }
     const isSample = mode === "sample";
     byId("history-nav").hidden = isSample;
+    byId("library-nav").hidden = isSample;
+    byId("rename-import-form").addEventListener("submit", saveImportTitle);
+    if (!isSample) {
+      byId("library-files").accept = byId("import-files").accept;
+      bindFileDrop("library", uploadPersonal);
+      byId("library-url-form").addEventListener("submit", submitImportUrl);
+      byId("library-refresh").addEventListener("click", () => {
+        showError("library-error");
+        refreshLibrary();
+      });
+    }
     if (isSample) needsSources = false;
     byId("other-sources-control").hidden = isSample;
     byId("effort-control").hidden = isSample;

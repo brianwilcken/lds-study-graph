@@ -47,3 +47,28 @@ def test_fetch_rechecks_every_redirect_before_connecting(monkeypatch):
     pool.assert_called_once()
     internal_pool.assert_not_called()
     assert lookup.call_count == 2
+
+
+@pytest.mark.parametrize(("mime", "suffix"), [
+    ("text/plain; charset=utf-8", ".txt"), ("text/markdown", ".md"), ("application/pdf", ".pdf"),
+    ("audio/mpeg", ".mp3"), ("image/png", None), ("", None),
+])
+def test_direct_file_links_are_opt_in_and_bounded(monkeypatch, mime, suffix):
+    monkeypatch.setattr(web_import.socket, "getaddrinfo", Mock(return_value=_dns("93.184.216.34")))
+    connection = MagicMock()
+    response = connection.urlopen.return_value.__enter__.return_value
+    response.status = 200
+    response.headers = {"Content-Type": mime}
+    response.read1.side_effect = [b"Content", b""]
+    monkeypatch.setattr(web_import, "HTTPSConnectionPool", Mock(return_value=connection))
+    url = "https://example.org/download"
+    with pytest.raises(ValueError, match="HTML webpage"):
+        web_import.fetch_page(url)
+    if suffix:
+        assert web_import.fetch_page(url, allow_files=True).suffix == suffix
+        response.headers["Content-Length"] = str(web_import._MAX_BYTES + 1)
+        with pytest.raises(ValueError, match="12 MiB"):
+            web_import.fetch_page(url, allow_files=True)
+    else:
+        with pytest.raises(ValueError, match="public link"):
+            web_import.fetch_page(url, allow_files=True)

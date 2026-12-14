@@ -2,6 +2,7 @@ requests>=2.31
 urllib3>=2.2.2,<3
 beautifulsoup4>=4.12
 lxml>=5.0
+pypdfium2>=4.30,<6
 gensim>=4.3
 pyLDAvis>=3.4
 matplotlib>=3.6

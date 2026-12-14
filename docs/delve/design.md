@@ -129,6 +129,12 @@ private library alongside the centrally managed collection. Personal
 imports belong to the researcher and stay private by default. Sharing a
 research session does not itself grant access to the underlying library.
 
+Central and personal imports use one processing pipeline. The same controller
+schedules text extraction, HTML review, OCR, and transcription. Ownership
+determines who can read the artifacts and where each stage can publish its
+results. Personal passages remain in private storage until the corresponding
+search and graph stages enforce document permissions.
+
 **Question 29.1 · Selective source sharing.** Owners can grant a named
 researcher read-only access to individual private documents. The recipient
 can read, search, Delve into, and cite each shared document. The rest of

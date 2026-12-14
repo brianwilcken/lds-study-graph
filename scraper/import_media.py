@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 
 from scraper.build_corpus import _CHUNK_CHARS, _HTML_BLOCKS, _document, _prose_passages
 from scraper.conference_vision_queue import RECIPE
-from scraper.import_store import save_json
+from scraper.import_store import MAX_TITLE, save_json
 from scraper.transcribe_conference_reports import make_converter
 from scraper.transcribe_speeches import converter_for
 
@@ -25,10 +25,13 @@ _HTML_HEADINGS = frozenset(f"h{level}" for level in range(1, 7))
 _HTML_TEXT_BLOCKS = _HTML_BLOCKS | {"article", "hr", "ol", "pre", "table", "ul"}
 
 
-def _read_text(path: Path) -> str:
+def _read_text(path: Path, encoding: str | None = None) -> str:
     with path.open("rb") as file:
         prefix = file.read(2)
-    encoding = "utf-16" if prefix in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    if prefix in (b"\xff\xfe", b"\xfe\xff"):
+        encoding = "utf-16"
+    elif not encoding or encoding.lower() == "utf-8":
+        encoding = "utf-8-sig"
     return path.read_text(encoding=encoding)
 
 
@@ -50,8 +53,12 @@ def _html_parts(node: Tag):
 
 def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
     soup = BeautifulSoup(path.read_bytes(), "lxml", from_encoding=encoding)
+    if document["collection"] == "personal" and document["source_url"] != document["url"] and soup.title:
+        title = " ".join(soup.title.get_text().split())[:MAX_TITLE].strip()
+        if title and all(ord(char) >= 32 for char in title):
+            document["title"] = title
     canonical = soup.select_one('head link[rel~="canonical"][href]')
-    if canonical and document["source_url"] == document["url"]:
+    if canonical and document["collection"] != "personal" and document["source_url"] == document["url"]:
         url = canonical["href"].strip()
         try:
             parsed = urlsplit(url)
@@ -86,7 +93,7 @@ def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
     yield from section(number, heading, parts)
 
 
-def inspect_original(path: Path, kind: str, directory: Path) -> str:
+def inspect_original(path: Path, kind: str, directory: Path, *, encoding: str | None = None) -> str:
     if kind == "pdf":
         from pypdfium2 import PdfDocument
         from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
@@ -107,7 +114,7 @@ def inspect_original(path: Path, kind: str, directory: Path) -> str:
         save_json(directory / "pages.json", {"native": pages, "vision": needs_vision})
         return "vision" if needs_vision else "pdf"
     if kind == "text":
-        _read_text(path)
+        _read_text(path, encoding)
         return "text"
     if kind == "html":
         return "html"
@@ -211,19 +218,22 @@ def prepare(record: dict, root: Path, directory: Path, endpoint: str | None, rep
     path = root / record["original"]
     title = Path(record["name"]).stem
     mode = record["conversion"]
+    personal = record.get("personal", False)
     source = f"http://localhost:8080/api/imports/{record['id']}/source"
-    document = _document(title, COLLECTION, "speech" if mode == "speech" else "document", source,
-                         record.get("source_url", source))
+    if personal:
+        source = f"/api/library/{record['id']}/source"
+    document = _document(title, "personal" if personal else COLLECTION,
+                         "speech" if mode == "speech" else "document", source,
+                         record.get("source_url") or source)
+    if personal:
+        document.update(id=record["id"], source_revision=record["sha256"])
     if mode == "text":
-        text = _read_text(path)
+        text = _read_text(path, record.get("encoding"))
         passages = list(_prose_passages(document, title, source, text))
     elif mode == "html":
         passages = list(_html_passages(path, document, encoding=record.get("encoding")))
         if not passages:
             raise ValueError("The HTML file contains no readable content. Save a copy with the page text included.")
-        if source_url := record.get("source_url"):
-            for passage in passages:
-                passage["source_url"] = source_url
     elif mode in {"pdf", "vision"}:
         analysis = json.loads((directory / "pages.json").read_text(encoding="utf-8"))
         pages = analysis["native"]
@@ -240,4 +250,7 @@ def prepare(record: dict, root: Path, directory: Path, endpoint: str | None, rep
         passages = list(_timed_passages(document, _speech_segments(path, directory, endpoint, report)))
     if not passages:
         raise ValueError("The file contains no usable text")
+    if source_url := record.get("source_url"):
+        for passage in passages:
+            passage["source_url"] = source_url
     return {"documents": [document], "chunks": passages}

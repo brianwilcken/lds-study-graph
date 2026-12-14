@@ -288,6 +288,21 @@ controller, and the local UI. It can be rerun after Ceres restarts. If the
 Docling environment is missing the audio dependency, install it with
 `.venv/bin/python -m pip --python data/retrieval/docling-venv/bin/python install imageio-ffmpeg==0.6.0`.
 
+The same `scraper.import_dropbox` controller schedules central imports and
+[personal library submissions](../guides/workspace.md#my-library) by arrival time.
+Run it on the workspace host with the same `LDS_STUDY_AUTH_DB` as the web
+service, or pass that database path to `--library-db`. The web service owns
+the account registry. The controller reads it and writes progress and
+checkpoints beside each private original. Only central records are listed in
+**Imports**. The global pause applies to both.
+
+When upgrading from the initial D006 release, restart the web service first
+to migrate the registry, then restart the idle import controller. Existing
+private originals enter the common preparation stages automatically. The
+controller saves their validated corpus as `prepared.json` in the document
+directory. Only central corpora continue to the graph and embedding watchers
+until those stages enforce document permissions.
+
 The controller checks file size and modification time before archiving a file.
 Originals go into `data/retrieval/imports/originals/` by type. Duplicate copies
 and unsupported files are kept in their own archive locations. The UI accepts

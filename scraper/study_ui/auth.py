@@ -9,7 +9,6 @@ from hashlib import scrypt, sha256
 from hmac import compare_digest
 import json
 import os
-from pathlib import Path
 import re
 from secrets import token_bytes, token_urlsafe
 import sqlite3
@@ -19,6 +18,8 @@ from time import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
+
+from scraper.library_store import database_path
 
 
 router = APIRouter(prefix="/api/auth")
@@ -34,11 +35,6 @@ LOGIN_SLOTS = BoundedSemaphore(2)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 LOGIN_ASSETS = {"/assets/login.js", "/assets/styles.css"}
 NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout"}
-
-
-def database_path() -> Path:
-    default = Path(__file__).resolve().parents[2] / "data/study-auth.sqlite3"
-    return Path(os.getenv("LDS_STUDY_AUTH_DB", default)).expanduser()
 
 
 @contextmanager
@@ -161,6 +157,8 @@ async def authorize(request: Request, call_next):
                     else JSONResponse({"detail": "Sign in to continue."}, status_code=401))
     elif user and user["role"] != "elevated" and not (
         path in NORMAL_PATHS or path.startswith("/assets/") or login_page or login_api
+        or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/source)?)?", path))
+        or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry))?", path))
         or (read and re.fullmatch(r"/api/research(?:/[0-9a-f]{32}(?:/(?:evidence|record))?)?", path))
     ):
         response = JSONResponse({"detail": "This feature requires elevated access."}, status_code=403)

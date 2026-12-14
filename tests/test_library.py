@@ -1,0 +1,464 @@
+"""Exercise private uploads against the shared import controller and an isolated account store."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from io import BytesIO
+import json
+from stat import S_IMODE
+from time import monotonic, sleep
+from unittest.mock import Mock
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
+import pypdfium2
+import pytest
+
+from scraper import corpus_queue, html_review, import_dropbox, import_media, import_store
+from scraper.import_workers import MediaWorker
+from scraper.pipeline_control import PAUSED_FILE, set_paused
+from scraper.study_ui import app, auth, imports_api, library, retrieval
+from scraper.web_import import WebPage
+
+WRITE = {"X-Study-Request": "1"}
+BASE = "/api/library"
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("LDS_STUDY_AUTH_DB", str(tmp_path / "accounts.sqlite3"))
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(tmp_path / "central"))
+    monkeypatch.setattr(imports_api, "DEFAULT_QUEUE", tmp_path / "queue")
+    monkeypatch.setattr(app, "_MODE", "live")
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: {"book-of-mormon", "imported"})
+
+    def review(session, endpoint, content):
+        return html_review._Review(decisions=[
+            {"number": row["number"], "classification": "source_content"} for row in json.loads(content)
+        ])
+
+    monkeypatch.setattr(html_review, "_request_review", review)
+    monkeypatch.setattr(import_dropbox, "release_graph_model", Mock())
+    monkeypatch.setattr(import_dropbox, "open_endpoint", lambda worker: nullcontext("http://test"))
+    auth.initialize()
+    with auth.connection() as db:
+        db.executemany("INSERT INTO users VALUES (?, ?, X'', X'')", [("reader", "normal"), ("admin", "elevated")])
+
+
+def browser():
+    return TestClient(app.app, base_url="https://testserver")
+
+
+def sign_in(client, user):
+    token = user.ljust(43, "0")
+    with auth.connection() as db:
+        db.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, unixepoch()+3600)", (auth.token_hash(token), user))
+    client.cookies.set(auth.SECURE_COOKIE, token)
+
+
+def upload(client, name, data):
+    return client.post(BASE, content=data, headers=WRITE | {"X-Study-Filename": quote(name)})
+
+
+def controller():
+    workers = [MediaWorker("Jupiter", "192.0.2.1", kind) for kind in ("html", "vision", "speech")]
+    return import_dropbox.Controller(import_store.import_root(), imports_api.DEFAULT_QUEUE, workers,
+                                     borrow=False, library_db=auth.database_path())
+
+
+def completed(client, identifier):
+    pipeline = controller()
+    controls = Mock()
+    deadline = monotonic() + 5
+    with ThreadPoolExecutor() as executor:
+        while monotonic() < deadline:
+            pipeline.tick(executor, controls)
+            row = client.get(f"{BASE}/{identifier}").json()
+            if row["state"] not in ("queued", "preparing"):
+                return row
+            sleep(0.01)
+    pytest.fail(f"Private preparation did not finish: {row}")
+
+
+def test_identical_manuscripts_separate_even_for_elevated_users(workspace):
+    data = b"Private words never sent to the public corpus."
+    with browser() as client:
+        assert client.get(BASE).status_code == 401
+        assert upload(client, "Notes.md", data).status_code == 401
+        sign_in(client, "reader")
+        response = upload(client, "Notes.md", data)
+        assert response.status_code == 202
+        first = response.json()
+        assert first["state"] == "queued" and not first["duplicate"]
+        url = f'{BASE}/{first["id"]}'
+        assert client.post(url + "/title", headers=WRITE, json={"title": "  Early draft  "}).json() == {
+            "title": "Early draft"}
+        ready = completed(client, first["id"])
+        assert ready["state"] == "ready" and ready["passages"] == 1
+        assert ready["title"] == "Early draft"
+        assert client.get(BASE).json() == {"documents": [ready]}
+        original = client.get(url + "/source")
+        assert original.content == data and original.headers["Cache-Control"] == "no-store"
+        assert original.headers["X-Content-Type-Options"] == "nosniff"
+        assert client.get(url + "/source", headers={"Range": "bytes=0-6"}).content == b"Private"
+        duplicate = upload(client, "Copy.md", data).json()
+        assert duplicate["duplicate"] and duplicate["id"] == first["id"] and duplicate["title"] == "Early draft"
+        assert client.get("/api/imports").status_code == 403
+        assert client.get("/api/workspace").json()["collections"] == {"book-of-mormon": "Book of Mormon"}
+
+        sign_in(client, "admin")
+        assert client.get(BASE).json()["documents"] == []
+        assert client.get(url).status_code == client.get(url + "/source").status_code == 404
+        assert client.post(url + "/title", json={"title": "Take over"}, headers=WRITE).status_code == 404
+        second = upload(client, "Notes.md", data).json()
+        assert not second["duplicate"] and second["id"] != first["id"]
+        other = f'{BASE}/{second["id"]}'
+        assert completed(client, second["id"])["title"] is None
+        assert client.get(other + "/source").content == data
+        assert [item["id"] for item in client.get(BASE).json()["documents"]] == [second["id"]]
+        assert client.get("/api/imports").json()["imports"] == []
+        assert client.post(f'/api/imports/{first["id"]}/publish', headers=WRITE).status_code == 404
+        assert not (imports_api.DEFAULT_QUEUE / "jobs").exists()
+        assert not import_store.import_root().exists()
+        assert "personal" not in retrieval.COLLECTIONS
+        assert client.post("/api/search", headers=WRITE, json={
+            "question": "Private words?", "collections": ["personal"]}).status_code == 422
+        central = client.post("/api/imports?filename=Notes.md", headers=WRITE, content=data)
+        assert central.status_code == 202
+        assert len(client.get("/api/imports").json()["imports"]) == 1
+        assert client.get(BASE + "/" + central.json()["id"]).status_code == 404
+        assert import_store.source_titles(import_store.import_root()) == {}
+
+    with browser() as client:
+        sign_in(client, "reader")
+        assert client.get(url).json() == ready
+        assert client.get(other).status_code == client.get(other + "/source").status_code == 404
+        assert client.post(other + "/title", headers=WRITE, json={"title": "Mine"}).status_code == 404
+        assert client.post(url + "/title", headers=WRITE, json={"title": ""}).json() == {"title": None}
+        assert client.get(url).json()["title"] is None
+        for identifier in (first["id"], second["id"]):
+            directory = library.root() / identifier
+            assert S_IMODE(directory.stat().st_mode) == 0o700
+            assert S_IMODE((directory / "original").stat().st_mode) == 0o600
+            corpus = json.loads((directory / "prepared.json").read_text())
+            doc, = corpus["documents"]
+            chunk, = corpus["chunks"]
+            assert doc["collection"] == chunk["collection"] == "personal"
+            assert doc["id"] == chunk["document_id"] == identifier
+            assert chunk["text"] == data.decode()
+            assert doc["url"] == chunk["url"] == f"{BASE}/{identifier}/source"
+        with auth.connection() as db:
+            db.execute("DELETE FROM users WHERE username='reader'")
+            db.execute("INSERT INTO users VALUES ('reader','elevated',X'',X'')")
+        sign_in(client, "reader")
+        assert client.get(BASE).json()["documents"] == []
+        assert client.get(url).status_code == client.get(url + "/source").status_code == 404
+
+
+def test_controller_recovers_original_owner_and_title_after_restart(workspace):
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        first = upload(client, "Manuscript.txt", b"First").json()
+        pipeline = controller()
+        pipeline.tick(executor, None)
+        pipeline.active[first["id"]].future.result(timeout=3)
+        # Simulate controller shutdown before acknowledging the result.
+        second = upload(client, "Second.txt", b"Second").json()
+        assert [d["state"] for d in client.get(BASE).json()["documents"]] == ["queued", "preparing"]
+        title = client.post(f'{BASE}/{first["id"]}/title', headers=WRITE, json={"title": "Saved"})
+        assert title.status_code == 200
+        sign_in(client, "admin")
+        assert client.get(BASE).json()["documents"] == []
+    with browser() as client:
+        sign_in(client, "reader")
+        assert completed(client, first["id"])["title"] == "Saved"
+        assert completed(client, second["id"])["state"] == "ready"
+        assert len(client.get(BASE).json()["documents"]) == 2
+
+
+def test_private_html_pdf_audio_and_failure_are_isolated(workspace, monkeypatch):
+    vision = Mock(return_value={"1": "Transcribed page."})
+    speech = Mock(return_value=[("Spoken words.", 1.0, 3.0)])
+    monkeypatch.setattr(import_media, "_ocr_pages", vision)
+    monkeypatch.setattr(import_media, "_speech_segments", speech)
+    with browser() as client:
+        sign_in(client, "reader")
+        html = b'<html><head><link rel="canonical" href="https://example.org/"></head><body><p>A note.</p></body></html>'
+        doc = upload(client, "Résumé.html", html).json()
+        url = f'{BASE}/{doc["id"]}/source'
+        assert completed(client, doc["id"])["state"] == "ready"
+        response = client.get(url)
+        assert response.content == html and response.headers["content-disposition"].startswith("attachment")
+        assert response.headers["content-type"] == "application/octet-stream"
+        prepared = (library.root() / doc["id"] / "prepared.json").read_text()
+        assert url in prepared and "example.org" not in prepared
+        blank = BytesIO()
+        pdf = pypdfium2.PdfDocument.new()
+        pdf.new_page(100, 100)
+        pdf.save(blank)
+        pdf.close()
+        for name, data, state in [("Scan.pdf", blank.getvalue(), "ready"), ("Meeting.mp3", b"Test audio", "ready"),
+                                  ("Unreadable.txt", b"\x80\x81", "failed"), ("Plain.txt", b"Notes", "ready")]:
+            row = upload(client, name, data).json()
+            assert completed(client, row["id"])["state"] == state
+            assert client.get(f'{BASE}/{row["id"]}/source').content == data
+        vision.assert_called_once()
+        speech.assert_called_once()
+        assert import_dropbox.release_graph_model.call_count == 2
+        for conversion in (vision, speech):
+            original, directory = conversion.call_args.args[:2]
+            assert original == directory / "original" and directory.parent == library.root()
+            chunk, = json.loads((directory / "prepared.json").read_text())["chunks"]
+            assert chunk["url"].startswith(f"{BASE}/{directory.name}/source#")
+            assert chunk["text"] in ("Spoken words.", "Transcribed page.")
+        assert not import_store.import_root().exists()
+        assert not imports_api.DEFAULT_QUEUE.exists()
+
+
+def test_private_upload_validation_and_write_headers(workspace):
+    with browser() as client:
+        sign_in(client, "reader")
+        assert client.post(BASE, headers={"X-Study-Filename": "a.txt"}, content=b"text").status_code == 403
+        assert upload(client, "empty.txt", b"").status_code == 422
+        assert upload(client, "sample.exe", b"data").status_code == 415
+        assert client.get(BASE).json()["documents"] == []
+        assert not list(library.root().iterdir())
+        row = upload(client, "notes.txt", b"text").json()
+        url = f'{BASE}/{row["id"]}/title'
+        assert client.post(url, headers=WRITE, json={"title": "a\nb"}).status_code == 422
+        assert client.post(url, headers=WRITE, json={"title": "a" * 201}).status_code == 422
+        assert client.post(url, json={"title": "blocked"}).status_code == 403
+
+
+def test_url_import_preserves_private_snapshot_and_final_citation(workspace, monkeypatch):
+
+    url = "https://example.org/faith?lang=eng"
+    html = (b'<head><title>Faith &amp; hope</title><link rel="canonical" href="https://elsewhere.example/"></head>'
+            b'<main><p>Studying caf\xe9 notes on faith.</p></main>')
+    page = WebPage(url, html, "windows-1252")
+    monkeypatch.setattr(imports_api, "fetch_page", lambda url, *, allow_files: page)
+    with browser() as client:
+        def save():
+            result = client.post(BASE + "/url", headers=WRITE, json={"url": "https://example.org/start"})
+            assert result.status_code == 202
+            return result.json()
+
+        sign_in(client, "reader")
+        receipt = save()
+        path = f'{BASE}/{receipt["id"]}'
+        assert receipt["name"] == "faith.html" and receipt["source_url"] == url
+        ready = completed(client, receipt["id"])
+        assert ready["state"] == "ready" and ready["title"] == "Faith & hope"
+        assert client.get(path + "/source").content == html
+        prepared = json.loads((library.root() / receipt["id"] / "prepared.json").read_text())
+        doc, = prepared["documents"]
+        passage, = prepared["chunks"]
+        assert passage["source_url"] == doc["source_url"] == url
+        assert passage["url"] == doc["url"] == path + "/source"
+        assert "café" in passage["text"]
+        client.post(path + "/title", headers=WRITE, json={"title": "Private notes"}).raise_for_status()
+        duplicate = save()
+        assert duplicate["duplicate"] and duplicate["id"] == receipt["id"] and duplicate["title"] == "Private notes"
+
+        sign_in(client, "admin")
+        assert client.get(BASE).json()["documents"] == []
+        assert client.get(path).status_code == client.get(path + "/source").status_code == 404
+        assert client.post(path + "/title", headers=WRITE, json={"title": "Other"}).status_code == 404
+        other = save()
+        assert not other["duplicate"] and other["id"] != receipt["id"] and not other["title"]
+        assert completed(client, other["id"])["state"] == "ready"
+        assert client.get("/api/imports").json()["imports"] == []
+        assert not import_store.import_root().exists() and not imports_api.DEFAULT_QUEUE.exists()
+
+        sign_in(client, "reader")
+        local = upload(client, "faith.html", html).json()
+        assert not local["duplicate"] and not local["source_url"]
+        page = WebPage("https://example.org/other", html, "windows-1252")
+        assert not save()["duplicate"]
+        page = WebPage(url, b"<p>New edition.</p>", "utf-8")
+        changed = save()
+        assert not changed["duplicate"] and changed["id"] != receipt["id"]
+        assert completed(client, changed["id"])["state"] == "ready"
+        assert client.get(path + "/source").content == html
+        assert client.get(path).json()["title"] == "Private notes"
+
+
+def test_url_import_rejects_inaccessible_sources_and_revoked_sessions(workspace, monkeypatch):
+    from scraper.web_import import FetchError, WebPage
+
+    url = BASE + "/url"
+    body = {"url": "https://example.org/"}
+    with browser() as client:
+        assert client.post(url, json=body, headers=WRITE).status_code == 401
+        sign_in(client, "reader")
+        assert client.post(url, json=body).status_code == 403
+        for address in ("file:///tmp/notes", "http://127.0.0.1/", "https://user:pass@example.org/"):
+            assert client.post(url, json={"url": address}, headers=WRITE).status_code == 422
+
+        def offline(url, **kwargs):
+            raise FetchError("Download failed.")
+
+        monkeypatch.setattr(imports_api, "fetch_page", offline)
+        assert client.post(url, json=body, headers=WRITE).status_code == 502
+
+        def revoke(url, **kwargs):
+            with auth.connection() as db:
+                db.execute("DELETE FROM sessions WHERE username='reader'")
+            return WebPage(url, b"<p>Private</p>", "utf-8")
+
+        monkeypatch.setattr(imports_api, "fetch_page", revoke)
+        assert client.post(url, json=body, headers=WRITE).status_code == 401
+        sign_in(client, "reader")
+        assert client.get(BASE).json()["documents"] == []
+        assert not list(library.root().iterdir())
+
+
+def test_existing_upload_survives_url_schema_upgrade(workspace):
+    from hashlib import sha256
+
+    data = b"Private manuscript."
+    identifier = "b" * 32
+    directory = library.root() / identifier
+    directory.mkdir(parents=True)
+    (directory / "original").write_bytes(data)
+    with auth.connection() as db:
+        db.execute("""CREATE TABLE library_documents (
+            id TEXT PRIMARY KEY, owner TEXT, name TEXT, kind TEXT, title TEXT, sha256 TEXT,
+            state TEXT, passages INTEGER, notice TEXT, created_at TEXT, UNIQUE(owner, kind, sha256))""")
+        db.execute("""INSERT INTO library_documents VALUES
+            (?, 'reader', 'draft.txt', 'text', 'My title', ?, 'preparing', 0, '', '2026-01-02')""",
+                   (identifier, sha256(data).hexdigest()))
+    with browser() as client:
+        sign_in(client, "reader")
+        row = completed(client, identifier)
+        assert row["state"] == "ready" and row["title"] == "My title" and not row["source_url"]
+        assert upload(client, "draft.txt", data).json()["id"] == identifier
+        assert client.get(f"{BASE}/{identifier}/source").content == data
+
+
+def test_direct_link_preserves_original_and_decodes_text_for_preparation(workspace, monkeypatch):
+
+    page = WebPage("https://example.org/download?id=12", b"R\xe9sum\xe9", "windows-1252", ".txt")
+    monkeypatch.setattr(imports_api, "fetch_page", lambda url, *, allow_files: page if allow_files else None)
+    with browser() as client:
+        sign_in(client, "reader")
+        receipt = client.post(BASE + "/url", headers=WRITE, json={"url": page.url}).json()
+        identifier = receipt["id"]
+        assert completed(client, identifier)["name"] == "download.txt"
+        source = client.get(f"{BASE}/{identifier}/source")
+        assert source.content == page.content and source.text == "Résumé"
+        prepared = json.loads((library.root() / identifier / "prepared.json").read_text())
+        passage, = prepared["chunks"]
+        assert passage["text"] == "Résumé" and passage["source_url"] == page.url
+
+
+def test_one_controller_reviews_central_and_personal_html_with_separate_checkpoints(workspace, monkeypatch):
+    def review(session, endpoint, content):
+        return html_review._Review(decisions=[{"number": 1, "classification": "source_content"},
+                                             {"number": 2, "classification": "boilerplate"}])
+
+    model = Mock(side_effect=review)
+    monkeypatch.setattr(html_review, "_request_review", model)
+    data = b"<main><h1>Alma</h1><p>Faith in God.</p><h2>Links</h2><p>Subscribe today.</p></main>"
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        receipt = upload(client, "Alma.html", data).json()
+        private = library.root() / receipt["id"]
+        url = BASE + "/" + receipt["id"]
+        sign_in(client, "admin")
+        client.post("/api/imports?filename=Alma.html", headers=WRITE, content=data).raise_for_status()
+        pipeline = controller()
+        controls = Mock()
+        paused = pipeline.queue / PAUSED_FILE
+        paused.parent.mkdir()
+        set_paused(paused, True)
+        pipeline.tick(executor, controls)
+        pipeline.tick(executor, controls)
+        assert not pipeline.active
+        sign_in(client, "reader")
+        assert "paused" in client.get(url).json()["notice"]
+        set_paused(paused, False)
+        for _ in range(4):
+            pipeline.tick(executor, controls)
+            assert len(pipeline.active) <= 1
+            for work in pipeline.active.values():
+                work.future.result(timeout=3)
+        assert model.call_count == 2 and controls.finish.call_count == 2
+        assert client.get(url).json()["html_review"]["kept"] == 1
+        (central, _), = import_store.records(pipeline.root)
+        for directory in (central, private):
+            assert len(list((directory / "html-review").glob("*.json"))) == 1
+        job, = corpus_queue.jobs_in_order(pipeline.queue)
+        public_corpus = json.loads((job / "corpus.json").read_text())
+        private_corpus = json.loads((private / "prepared.json").read_text())
+        assert public_corpus["documents"][0]["collection"] == "imported"
+        for corpus in (public_corpus, private_corpus):
+            assert [row["text"] for row in corpus["chunks"]] == ["Alma Faith in God."]
+        with pytest.raises(ValueError, match="central publication"):
+            corpus_queue.enqueue(pipeline.queue, private_corpus)
+        sign_in(client, "admin")
+        assert len(client.get("/api/imports").json()["imports"]) == 1
+        assert receipt["id"] not in client.get("/api/imports").text
+        assert receipt["id"] not in (job / "corpus.json").read_text()
+
+
+def test_failed_review_owner_can_retry_and_rename_during_review(workspace, monkeypatch):
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        page = WebPage("https://example.org/faith", b"<title>Faith</title><p>A study of faith.</p>", "utf-8")
+        monkeypatch.setattr(imports_api, "fetch_page", lambda url, **kwargs: page)
+        receipt = client.post(BASE + "/url", json={"url": page.url}, headers=WRITE).json()
+        url = f'{BASE}/{receipt["id"]}'
+        with monkeypatch.context() as failure:
+            failure.setattr(html_review, "_request_review", Mock(side_effect=ValueError("Sensitive worker error")))
+            failed = completed(client, receipt["id"])
+            assert failed["state"] == "failed" and "Sensitive" not in failed["notice"]
+        assert client.get(url + "/source").content == page.content
+        sign_in(client, "admin")
+        assert client.post(url + "/retry", headers=WRITE).status_code == 404
+        sign_in(client, "reader")
+        assert client.post(url + "/retry", headers=WRITE).json()["state"] == "queued"
+        pipeline = controller()
+        controls = Mock()
+        pipeline.tick(executor, controls)
+        pipeline.active[receipt["id"]].future.result(timeout=3)
+        client.post(url + "/title", headers=WRITE, json={"title": "My own title"}).raise_for_status()
+        pipeline.tick(executor, controls)
+        status = client.get(url).json()
+        assert status["state"] == "ready" and status["title"] == "My own title"
+        assert client.post(url + "/retry", headers=WRITE).status_code == 409
+
+
+def test_private_media_reuses_controller_failover_and_worker_reservations(workspace, monkeypatch):
+    from scraper.import_workers import WorkerUnavailable
+
+    def connect(worker):
+        if worker.host == "Jupiter":
+            raise WorkerUnavailable("No speech service")
+        return nullcontext("http://test")
+
+    monkeypatch.setattr(import_dropbox, "open_endpoint", connect)
+    monkeypatch.setattr(import_media, "_speech_segments", lambda *args: [("Test speech.", 0, 2)])
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        receipt = upload(client, "recording.wav", b"Test audio").json()
+        identifier = receipt["id"]
+        pipeline = controller()
+        pipeline.workers.append(MediaWorker("Venus", "192.0.2.2", "speech"))
+        controls = Mock()
+        pipeline.tick(executor, controls)
+        first = pipeline.active[identifier]
+        assert first.worker.host == "Jupiter"
+        with pytest.raises(WorkerUnavailable):
+            first.future.result(timeout=3)
+        pipeline.tick(executor, controls)
+        controls.finish.assert_called_once_with(first.worker.slot)
+        assert client.get(f"{BASE}/{identifier}").json()["state"] == "queued"
+        pipeline.tick(executor, controls)
+        second = pipeline.active[identifier]
+        assert second.worker.host == "Venus"
+        second.future.result(timeout=3)
+        pipeline.tick(executor, controls)
+        controls.finish.assert_called_with(second.worker.slot)
+        assert not pipeline.active
+        assert client.get(f"{BASE}/{identifier}").json()["passages"] == 1
+        assert not corpus_queue.jobs_in_order(pipeline.queue)

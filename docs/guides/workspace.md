@@ -273,6 +273,78 @@ routes, including zero matches and outages.
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_agentic_retrieval.py tests/test_study_auth.py -k 'trace or run_record or recover'
 ```
 
+## My library
+
+In the live workspace, open **My library** and drop files or select **Choose
+files**. Each account has its own library, including elevated accounts. Use
+plain text, Markdown, HTML, PDF, or audio files up to 512 MiB each. Uploading
+identical content in the same format twice keeps your existing entry and title.
+
+To save a public webpage or file, paste an HTTP or HTTPS address and select
+**Import URL**. The server fetches a single resource up to 12 MiB, without
+your browser cookies or JavaScript. For larger files or pages that require a
+login, save a local copy and upload it. The website receives a request from
+the server. The saved copy and its title stay in your account.
+
+Select the title to open the saved copy. HTML downloads as an attachment.
+**Open original** visits the final address after redirects. Reimporting
+unchanged content at that address keeps your existing entry. A changed page
+or a different final address creates a separate snapshot. Webpages use the
+page title when available.
+**Rename** accepts one line of up to 200 characters. Clear the title and save
+to display the filename again.
+
+| Status | What it means |
+| --- | --- |
+| Queued | Waiting for the import controller or an available worker. Pausing the pipeline also pauses dispatch for personal files. |
+| Preparing | The controller is extracting text, reviewing HTML, transcribing audio, or running OCR. The list refreshes automatically. |
+| Prepared | The private copy has passages. HTML entries also show how many passages passed review. |
+| Failed | Check the message, open the saved original, or select **Retry** to resume from saved work. |
+
+Personal and central files use [one import pipeline](../operations/pipelines.md#import-files-from-the-drop-folder).
+Cluster workers receive the content needed for HTML review, OCR, or audio
+transcription. Personal originals, checkpoints, and passages stay in owner-only
+storage. **Ask** cannot search personal files yet. They stay out of central
+imports, Qdrant, Neo4j, and shared caches. Use **Imports** only for material
+intended for central publication.
+
+Back up the account database (`LDS_STUDY_AUTH_DB`) and the
+adjacent directory with `.library` appended to its name, by default
+`data/study-auth.sqlite3.library/`. The database holds titles and ownership.
+The directory holds originals, progress, and prepared passages. The import
+controller resumes interrupted preparation at startup. Removing a user detaches
+their documents without erasing them. Recreating that username starts an empty
+library.
+
+### Verify D006
+
+1. Sign in as a normal user. In **My library**, upload a small `.txt` file
+   containing a few sentences. Wait for **Prepared** and a passage count.
+2. Select **Rename**, save a distinctive title, and reload. Open the title,
+   check the text, and copy the original's URL. Upload the same file again
+   and check that you still have one entry with your saved title.
+3. Sign in as an elevated user in a separate browser profile. Check that
+   the first user's file is absent from **My library** and **Imports**.
+   Open the copied URL. Expect HTTP 404. Remove the trailing `/source`
+   from the URL to check the status endpoint. Expect another 404.
+4. Upload the same file to the second user's **My library**. Expect a new
+   entry with the original filename and a different URL. Rename it and
+   confirm that the first user's title is unchanged after a refresh.
+5. In **My library**, paste
+   `https://www.churchofjesuschrist.org/study/scriptures/bofm/alma/32?lang=eng`
+   and select **Import URL**. Check the title, **Prepared** status, and HTML
+   review counts. Select the title to download the saved HTML. Select **Open original**
+   to visit the chapter. Verify the other account cannot access the saved copy.
+6. Upload a short recording of speech and a scanned PDF with legible text.
+   With the corresponding workers online, expect transcription and OCR to
+   finish with a passage count. Check that neither appears in central **Imports**.
+7. Run the isolated tests for ownership, validation, shared scheduling,
+   pause, retry, and recovery after an interrupted import.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_library.py tests/test_web_import.py tests/test_import_dropbox.py
+```
+
 ## Load sources
 
 The source picker lists collections after their passages are indexed in Qdrant
@@ -292,8 +364,8 @@ The historical conference reports resume through this queue.
 
 | Role | Access |
 | --- | --- |
-| `normal` | Ask, including graph-assisted answers and Connections within Ask. |
-| `elevated` | Ask, the Graph inspector, Imports, and Ask access to the Imported files collection. |
+| `normal` | Ask, including graph-assisted answers and Connections within Ask, personal History, and My library. |
+| `elevated` | All normal features, the Graph inspector, central Imports, and Ask access to the Imported files collection. Personal History and My library remain account-specific. |
 
 Manage accounts on the machine hosting the workspace. Run these commands as
 the same OS user as the web service. Use the same `LDS_STUDY_AUTH_DB` path if

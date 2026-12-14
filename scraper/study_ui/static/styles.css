@@ -344,7 +344,10 @@ dialog::backdrop { background: #10271f70; }
 .import-url { margin-top: 12px; padding: 14px 18px; }
 .import-url label { display: block; margin-bottom: 6px; font-weight: 650; }
 .import-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.import-url-row input { flex: 1 1 220px; min-width: 0; }
+.import-url-row input {
+  flex: 1 1 220px; min-width: 0; padding: 6px 10px; border: 1px solid #b6c6bb;
+  border-radius: 7px; color: var(--ink); background: var(--surface);
+}
 .import-message { padding: 12px 2px; font-size: 13px; min-height: 43px; }
 .import-status { overflow: hidden; }
 .import-status .card-heading { flex-wrap: wrap; }
@@ -410,3 +413,17 @@ dialog::backdrop { background: #10271f70; }
   .run-step { padding-left: 4px; }
 }
 #run-body .run-candidate summary { padding: 2px 0; font-size: 12px; }
+
+.icon-library { border: 1.5px solid currentColor; border-radius: 2px; }
+.icon-library::after { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 1.5px solid currentColor; }
+#library-view { max-width: 920px; }
+.library-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center;
+  padding: 16px 18px; border-top: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.library-row a { font-weight: 650; }
+.library-row [data-state="ready"] { background: #e0f1df; color: #235843; }
+@media (max-width: 630px) {
+  .library-row { grid-template-columns: 1fr auto; gap: 10px; justify-items: start; }
+  .library-row > div:first-child { grid-column: 1 / -1; }
+}

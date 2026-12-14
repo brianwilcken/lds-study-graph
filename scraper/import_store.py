@@ -130,10 +130,15 @@ def source_titles(root: Path) -> dict[str, str]:
         return dict(db.execute("SELECT id, title FROM titles"))
 
 
-def rename_source(root: Path, identifier: str, title: str) -> bool:
+def clean_title(title: str) -> str:
     title = title.strip()
     if len(title) > MAX_TITLE or any(ord(char) < 32 for char in title):
         raise ValueError(f"Enter a title of up to {MAX_TITLE} characters on one line.")
+    return title
+
+
+def rename_source(root: Path, identifier: str, title: str) -> bool:
+    title = clean_title(title)
     if not root.is_dir() or not ID_PATTERN.fullmatch(identifier):
         return False
     with _title_database(root) as db:

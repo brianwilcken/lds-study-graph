@@ -10,6 +10,7 @@ from the repository root unless a guide specifies another location.
 | Ask questions, inspect citations, or manage accounts | [Local research workspace](guides/workspace.md) |
 | Reopen saved answers, citations, passages, and graphs | [Private Ask history](guides/workspace.md#private-ask-history) |
 | Trace a passage from discovery to a cited paragraph | [Ask run records](guides/workspace.md#trace-a-saved-answer) |
+| Save private copies of webpages and files | [My library](guides/workspace.md#my-library) |
 | Download general conference talks as JSON | [Collect talks](guides/conference-talks.md) |
 | Compare themes across conferences | [Topic modeling](guides/topic-modeling.md) |
 | Extract entities and relationships from talks and books | [Build the knowledge graph](guides/knowledge-graph.md) |
@@ -18,7 +19,7 @@ from the repository root unless a guide specifies another location.
 
 For a new collection to appear in the workspace, publish its graph in
 Neo4j and index its passages in Qdrant. The [import pipeline](operations/pipelines.md#import-files-from-the-drop-folder)
-handles both steps for uploaded files.
+handles both steps for central uploads. Personal files in **My library** stay private.
 
 ## Operations
 

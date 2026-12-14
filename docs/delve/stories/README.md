@@ -67,7 +67,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Private libraries and source context
 
-- [ ] [D006 Keep personal imports separate](sources.md#d006-keep-personal-imports-separate)
+- [x] [D006 Keep personal imports separate](sources.md#d006-keep-personal-imports-separate) · [Test it](../../guides/workspace.md#verify-d006)
 - [ ] [D007 Search my documents alongside central sources](sources.md#d007-search-my-documents-alongside-central-sources)
 - [ ] [D008 Follow graph connections without exposing private material](sources.md#d008-follow-graph-connections-without-exposing-private-material)
 - [ ] [D009 Grant and withdraw document access](sources.md#d009-grant-and-withdraw-document-access)

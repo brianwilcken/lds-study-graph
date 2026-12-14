@@ -11,9 +11,12 @@ to everyone.
 
 **Acceptance criteria**
 
-- Upload a supported file, see its processing status, open it, and maintain its title. Keep
+- Upload a supported file or import a public URL, see its processing status, open it, and maintain its title. Keep
   ownership through the import queue and distinguish personal documents from legacy centrally
   administered imports.
+- Use one import controller for central and personal documents. Apply the same HTML
+  review, OCR, audio transcription, passage preparation, worker reservations, and retry
+  behavior. Keep private originals, checkpoints, and prepared passages owner-specific.
 - Upload identical files under two accounts. Each account sees only its own entry. Direct file
   and status requests enforce ownership. Private content stays out of central search, graph
   publication, and shared caches until access filtering is in place.

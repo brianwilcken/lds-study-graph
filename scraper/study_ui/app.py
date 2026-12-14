@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from scraper.study_ui import audit, auth, commentary, imports_api, research, retrieval
+from scraper.study_ui import audit, auth, commentary, imports_api, library, research, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
@@ -39,6 +39,7 @@ _STOP_WORDS = frozenset(
 async def lifespan(_: FastAPI):
     auth.initialize()
     research.initialize()
+    library.initialize()
     yield
 
 
@@ -47,6 +48,7 @@ app.middleware("http")(auth.authorize)
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
 app.include_router(auth.router)
 app.include_router(imports_api.router)
+app.include_router(library.router)
 app.include_router(research.router)
 
 

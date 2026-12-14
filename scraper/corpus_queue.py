@@ -55,6 +55,8 @@ def validate_corpus(corpus: dict) -> None:
 def enqueue(queue: Path, corpus: dict) -> tuple[Path, bool]:
     """Publish a complete, immutable corpus snapshot under its content hash."""
     validate_corpus(corpus)
+    if any(doc["collection"] == "personal" for doc in corpus["documents"]):
+        raise ValueError("Personal documents cannot enter the central publication queue.")
     content = json.dumps(corpus, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     jobs = queue / "jobs"
     jobs.mkdir(parents=True, exist_ok=True)

@@ -25,6 +25,9 @@
         <a href="#history" id="history-nav" class="nav-link" data-view="history" hidden>
           <span class="nav-icon icon-clock" aria-hidden="true"></span>History
         </a>
+        <a href="#library" id="library-nav" class="nav-link" data-view="library" hidden>
+          <span class="nav-icon icon-library" aria-hidden="true"></span>My library
+        </a>
         <a href="#graph" id="graph-nav" class="nav-link" data-view="graph" hidden>
           <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
         </a>
@@ -249,10 +252,44 @@
             </section>
           </div>
         </section>
+        <section id="library-view" aria-labelledby="library-heading" hidden>
+          <header class="page-heading">
+            <h1 id="library-heading">My library</h1>
+            <p>Only you can open these saved copies. Ask does not search them yet.</p>
+          </header>
+          <section id="library-drop" class="card import-drop" aria-labelledby="library-drop-label">
+            <div>
+              <h2 id="library-drop-label">Drop personal files here</h2>
+              <p>Text, Markdown, HTML, PDF, or audio. Up to 512 MiB per file.</p>
+            </div>
+            <button id="library-pick" type="button" class="button primary">Choose files</button>
+            <input id="library-files" type="file" multiple hidden>
+          </section>
+          <form id="library-url-form" class="card import-url">
+            <label for="library-web-url">Import a webpage or file from a public URL</label>
+            <div class="import-url-row">
+              <input id="library-web-url" type="url" placeholder="https://" maxlength="4096"
+                     aria-describedby="library-url-hint" autocomplete="off" required>
+              <button id="library-url-submit" type="submit" class="button primary">Import URL</button>
+            </div>
+            <p id="library-url-hint" class="import-detail">Up to 12 MiB per URL. For larger files, download and upload a copy.</p>
+          </form>
+          <p id="library-message" class="import-message" role="status"></p>
+          <p id="library-error" class="notice notice-error" role="alert" hidden></p>
+          <section class="card" aria-labelledby="documents-heading">
+            <div class="card-heading">
+              <h2 id="documents-heading">Private documents</h2>
+              <button id="library-refresh" type="button" class="button quiet compact">Refresh</button>
+            </div>
+            <p id="library-empty" class="import-empty">No documents yet.</p>
+            <div id="library-list"></div>
+          </section>
+        </section>
+
         <section id="imports-view" aria-labelledby="imports-heading" hidden>
           <header class="page-heading">
-            <h1 id="imports-heading">Imports</h1>
-            <p>Add sources to the study graph and follow their progress.</p>
+            <h1 id="imports-heading">Central imports</h1>
+            <p>These files enter the shared processing queue. For private documents, use <a href="#library">My library</a>.</p>
           </header>
           <section id="import-drop" class="card import-drop" aria-labelledby="import-drop-label">
             <div>

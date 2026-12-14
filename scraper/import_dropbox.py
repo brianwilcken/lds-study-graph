@@ -7,6 +7,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 import fcntl
 import json
+import logging
 from pathlib import Path
 import signal
 import sqlite3
@@ -14,7 +15,10 @@ import subprocess
 from threading import Event
 import time
 
-from scraper.corpus_queue import DEFAULT_QUEUE, STAGES, enqueue, graph_export, graph_export_version, requeue_stage
+from scraper import library_store
+from scraper.corpus_queue import (
+    DEFAULT_QUEUE, STAGES, enqueue, graph_export, graph_export_version, requeue_stage, validate_corpus,
+)
 from scraper.export_neo4j import export_neo4j
 from scraper.html_review import review_html
 from scraper.import_media import inspect_original, prepare
@@ -83,14 +87,24 @@ class Running:
 
 
 class Controller:
-    def __init__(self, root: Path, queue: Path, workers: list[MediaWorker], *, borrow: bool):
+    def __init__(self, root: Path, queue: Path, workers: list[MediaWorker], *, borrow: bool,
+                 library_db: Path | None = None):
         self.root = root
         self.queue = queue
         self.workers = workers
         self.borrow = borrow
+        self.library_db = library_db
         self.files = {}
         self.active: dict[str, Running] = {}
         self.cooldown = {}
+
+    def records(self):
+        yield from records(self.root)
+        if self.library_db is not None:
+            try:
+                yield from library_store.records(self.library_db)
+            except sqlite3.OperationalError:
+                print("Library registry unavailable. Retrying on the next scan.", flush=True)
 
     def scan(self) -> None:
         present = {}
@@ -116,9 +130,15 @@ class Controller:
             return review_html(corpus, directory, f"{worker.slot}:11434", report)
         if worker is None:
             return prepare(record, self.root, directory, None, report), None
-        if record.get("borrowed") and not worker.endpoint:
-            report("Releasing the graph model")
-            release_graph_model(worker)
+        if not worker.endpoint:
+            # HTML review can leave Gemma resident even on an idle worker.
+            report("Preparing the worker for Docling")
+            try:
+                release_graph_model(worker)
+            except WorkerUnavailable:
+                # A dedicated media worker can run Docling without Ollama.
+                if record.get("borrowed"):
+                    raise
         report("Connecting to Docling")
         with open_endpoint(worker) as endpoint:
             return prepare(record, self.root, directory, endpoint, report), None
@@ -127,10 +147,20 @@ class Controller:
         worker = running.worker
         try:
             corpus, review = running.future.result()
-            job, _ = enqueue(self.queue, corpus)
             fields = {"html_review": review} if review is not None else {}
-            update(directory, record, state="queued", corpus_job=job.name,
-                   passages=len(corpus["chunks"]), progress="", error="", **fields)
+            if record.get("personal"):
+                # D007/D008 must enforce ownership before either index can consume this corpus.
+                validate_corpus(corpus)
+                save_json(directory / "prepared.json", corpus)
+                fields["state"] = "prepared"
+                if record["kind"] == "html" and record.get("source_url"):
+                    title = corpus["documents"][0]["title"]
+                    if title != Path(record["name"]).stem:
+                        fields["page_title"] = title
+            else:
+                job, _ = enqueue(self.queue, corpus)
+                fields.update(state="queued", corpus_job=job.name)
+            update(directory, record, passages=len(corpus["chunks"]), progress="", error="", **fields)
         except WorkerUnavailable as exc:
             self.cooldown[(worker.host, worker.kind)] = time.monotonic() + 60
             update(directory, record, state=f"waiting_{worker.kind}", progress="", error=str(exc))
@@ -205,7 +235,7 @@ class Controller:
     def tick(self, executor, controls) -> None:
         self.scan()
         register_prepared_jobs(self.root, self.queue)
-        ordered = sorted(records(self.root), key=lambda entry: entry[1]["created"])
+        ordered = sorted(self.records(), key=lambda entry: entry[1]["created"])
         borrowers = {record["borrowed"]["host"]: record["id"] for _, record in ordered if record.get("borrowed")}
         for directory, record in ordered:
             identifier = record["id"]
@@ -227,7 +257,10 @@ class Controller:
                         (directory / PUBLISH_REQUEST).unlink(missing_ok=True)
                 continue
 
-            if self._manual_publication(executor, directory, record):
+            if record.get("detached"):
+                _restore(directory, record)
+                continue
+            if not record.get("personal") and self._manual_publication(executor, directory, record):
                 continue
 
             if (directory / "retry").is_file():
@@ -264,10 +297,12 @@ class Controller:
             if record["state"] == "received":
                 original = self.root / record["original"]
                 if not original.is_file():
+                    if record.get("personal"):
+                        update(directory, record, state="failed", error="Missing original")
                     continue
                 try:
-                    route = inspect_original(original, record["kind"], directory)
-                except (OSError, ValueError, RuntimeError, ImportError) as exc:
+                    route = inspect_original(original, record["kind"], directory, encoding=record.get("encoding"))
+                except (OSError, ValueError, RuntimeError, ImportError, LookupError) as exc:
                     update(directory, record, state="failed", error=str(exc)[:550])
                     continue
                 update(directory, record, conversion=route,
@@ -288,7 +323,7 @@ class Controller:
                        progress="", error="")
                 self.active[identifier] = Running(executor.submit(self._prepare, directory, record.copy(), worker),
                                                   "prepare", worker)
-            elif record["state"] == "queued":
+            elif record["state"] == "queued" and not record.get("personal"):
                 stages = stage_details(self.root, record, self.queue)
                 if record.get("neo4j") in (None, "pending", "running", "partial") and stages["graph"] == "done" \
                         and not any(job.kind == "neo4j" for job in self.active.values()):
@@ -301,10 +336,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=import_root())
     parser.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
+    parser.add_argument("--library-db", type=Path, default=library_store.database_path(),
+                        help="Workspace account database containing personal imports")
     parser.add_argument("--vision-worker", action="append", default=[], metavar="NAME=URL")
     parser.add_argument("--speech-worker", action="append", default=[], metavar="NAME=URL")
     parser.add_argument("--idle-only", action="store_true", help="Leave assigned graph workers in their current pools")
     args = parser.parse_args()
+    # Docling warnings can quote speech segments. Keep per-document diagnostics
+    # in the import record and out of the shared controller log.
+    for name in ("docling", "docling_core"):
+        logger = logging.getLogger(name)
+        logger.addHandler(logging.NullHandler())
+        logger.propagate = False
     root = args.root.resolve()
     (root / "inbox").mkdir(parents=True, exist_ok=True)
     stop = Event()
@@ -312,7 +355,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     try:
         workers = workers_for("vision", args.vision_worker) + workers_for("speech", args.speech_worker) + workers_for("html", [])
-        controller = Controller(root, args.queue.resolve(), workers, borrow=not args.idle_only)
+        controller = Controller(root, args.queue.resolve(), workers, borrow=not args.idle_only,
+                                library_db=args.library_db)
         slots = list(dict.fromkeys(worker.slot for worker in workers))
         with (root / "controller.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -322,7 +366,7 @@ def main() -> None:
                 while not stop.is_set():
                     controller.tick(executor, controls)
                     stop.wait(POLL)
-                for directory, record in records(root):
+                for directory, record in controller.records():
                     if running := controller.active.get(record["id"]):
                         if running.kind == "prepare":
                             controller._poll_preparation(directory, record, running, controls)
