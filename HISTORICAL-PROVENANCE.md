@@ -1,6 +1,6 @@
 # Historical Provenance and Ecclesiastical Authority
 
-**December 13, 2026 · Design draft · Delve Question 22.1**
+**December 14, 2026 · Policy interview complete · Delve Question 22.1**
 
 This project is a prerequisite for [Delve’s authority-aware evidence
 evaluation](DELVE.md#doctrinal-authority-over-time). Saving research,
@@ -24,7 +24,10 @@ cannot establish that the speaker spoke on its behalf.
 | --- | --- |
 | Person | Stable identity, name variants, and evidence for matching a byline to that person. Preserve the original byline. |
 | Office and membership | Person, office, governing body, dated terms, and sources for each boundary. Preserve overlapping callings and historical names. |
-| Statement | Speaker or issuing body, exact source span, event, delivery date, place, audience, and evidence of speaking capacity when available. |
+| Service event | Person, office or body, type of milestone, date and precision, supporting source, and term affected. |
+| Presiding body | Governing body, period of presiding authority, and dated sources documenting dissolution and reorganization of the First Presidency. |
+| Statement | Speaker, issuing body if applicable, exact source span, event, delivery date, place, audience, and evidence of speaking capacity when available. |
+| Eyewitness account | Witness, event described, event date, date first recorded, source span, and whether the account was contemporaneous or retrospective. |
 | Publication | Work, edition, publication date, compiler, source location, and revision. A later quotation links to the earlier statement when identifiable. |
 | Institutional action | Issuing body, dated text, and the specific statement or scriptural passage it addresses. Record the language supporting any claimed endorsement, interpretation, clarification, or replacement. |
 
@@ -48,9 +51,68 @@ statement issued collectively by a governing body greater weight than an
 individual expression by one of its members, even a senior member. Preserve
 the issuing body and the evidence of collective authorization.
 
-The rule below takes precedence for official statements by the President
-of the Church. The relative weight of a First Presidency statement and a
-joint proclamation with the Quorum of the Twelve remains open.
+Question 22.4 takes precedence for official statements by the President
+of the Church.
+
+### HP-1 · Presiding authority and joint statements
+
+**Sources.** [Doctrine and Covenants 107:22–24, 33](https://www.churchofjesuschrist.org/study/scriptures/dc-testament/dc/107?lang=eng&id=p22-p24,p33#p22)
+compares the two quorums and describes how the Twelve serve under the
+direction of the Presidency. In [“The Quorum of the First Presidency”](https://www.churchofjesuschrist.org/study/ensign/2005/12/the-quorum-of-the-first-presidency?lang=eng),
+President Gordon B. Hinckley explains when the Twelve exercise presiding
+authority during an interval between presidencies.
+
+**HP-1.1 · Agreed.** While the First Presidency is organized, Delve
+recognizes it as the highest presiding body. Between its dissolution and
+reorganization, the Quorum of the Twelve Apostles holds that authority
+collectively. Upon reorganization the First Presidency resumes presiding.
+Apply this rule at the date of the statement. An individual Apostle’s
+remarks during the interval still require evidence of authorization to
+be attributed to the quorum.
+
+**HP-1.2 · Agreed.** When a First Presidency statement and a proclamation
+jointly signed by the First Presidency and the Quorum of the Twelve teach
+the same doctrine, Delve gives them equal doctrinal weight. The joint
+proclamation provides additional evidence of institutional unanimity.
+Preserve each document’s date, issuing bodies, and documented concurrence
+so readers can see who affirmed the teaching.
+
+### HP-2 · Institutional authorization
+
+**HP-2.1 · Agreed.** When an Apostle explicitly states that the First
+Presidency asked him to convey a specific instruction, attribute that
+instruction to the First Presidency and apply its institutional authority.
+Retain the Apostle as the speaker. Link the declaration of authorization
+to the exact passage it covers. Attribute the rest of the address to the
+speaker individually unless there is separate evidence of authorization.
+
+**HP-2.2 · Agreed.** When the First Presidency assigns an Apostle a
+subject, record the assignment as context. Attribute his exposition to
+him individually. Apply First Presidency authority only to specific
+teachings for which there is separate evidence of endorsement or delegation.
+
+**HP-2.3 · Proposal declined.** The researcher declined the proposed
+intermediate rank for official Church publications, above an individual
+General Authority’s interpretation and below prophetic teachings and
+formal declarations.
+
+**HP-2.4 · Agreed.** Delve treats official publication of doctrinal
+instruction through an authorized Church channel as sufficient evidence
+of institutional endorsement. Record the publication, edition, and
+passage supporting that finding. If the author or approving body is
+unidentified, leave that attribution unknown.
+
+**HP-2.5 · Agreed.** Official publication alone does not give an unsigned
+teaching in a current Church manual the same doctrinal authority as a
+formal First Presidency statement.
+
+**HP-2.6 · Agreed.** Treat unsigned instruction in official Church
+publications as institutionally endorsed supporting evidence without
+assigning it a fixed ecclesiastical rank. Trace references to scripture
+and identifiable prophetic teachings to their original sources within
+the researcher's permitted scope. Evaluate each source under its own
+authority rules. Keep the publication’s interpretation distinct from
+the cited teaching and identify any reference that could not be verified.
 
 ## Official statements by the President of the Church
 
@@ -143,6 +205,35 @@ historical sources, describe what those sources support. A deliberate
 restriction is part of the research method. Reserve the age warning and
 targeted search for questions assessing current doctrine.
 
+## HP-3 · Historical doctrinal interpretation
+
+**HP-3.1 · Agreed.** When a researcher explicitly asks what the Church
+understood at a historical date, use the teachings and revelations
+available by that date and the ecclesiastical authority in effect then.
+Evaluate each earlier statement in light of the speaker’s office at the
+time of delivery. Later doctrinal developments cannot determine what
+people understood at the requested date.
+
+**HP-3.2 · Agreed.** When a later compilation reproduces a teaching
+recorded at the time of delivery, use the original teaching date to
+determine historical eligibility. Preserve the contemporaneous record,
+transcription history, compiler, edition, and publication date as distinct
+parts of the citation trail. Attribute editorial additions to the compiler
+and assess them using their own dates.
+
+**HP-3.3 · Agreed.** A retrospective eyewitness account is eligible
+evidence about the original event even when no contemporaneous record
+survives. Identify the witness and label the account as retrospective.
+Show when the event occurred, when the witness first recorded the account,
+and the interval between them, preserving the precision of the dates.
+Attribute the recollected wording to the witness’s account.
+
+**HP-3.4 · Agreed.** When two eyewitness accounts conflict and their
+credibility is otherwise comparable, give greater evidentiary weight
+to the contemporaneous account on the disputed point. Preserve and cite
+both accounts. Explain where they differ and how the timing of each
+record affects the assessment.
+
 ## Relevance and authority
 
 **Question 22.12 · Agreed.** Relevance to the researcher's question governs
@@ -154,6 +245,35 @@ Apply authority to individual claims during interpretation and synthesis.
 For example, a later President may clarify one point in an earlier treatise.
 Give that clarification precedence on that point for current doctrine.
 The treatise can remain the strongest source for the rest of the question.
+
+## HP-4 · Historical leadership verification
+
+**HP-4.1 · Agreed.** Use official Church-maintained historical records
+as the primary sources for appointments and terms of service. When an
+official record and a third-party account disagree about the same event,
+give the official record precedence. Preserve both accounts, their dates,
+and their citations so researchers can inspect the discrepancy.
+
+**HP-4.2 · Agreed.** Record each documented milestone separately, including
+when a calling was extended, announced, sustained, followed by ordination
+or setting apart, and when service began. Use the officially established
+effective date to determine whether the person held the office when a
+statement was made. Apply the same distinction to releases, reassignments,
+and changes in governing body membership.
+
+**HP-4.3 · Agreed.** Preserve the date precision supported by the records.
+If service began sometime in 1852, retain the year without assigning a
+month or day. When the possible start or end dates would yield different
+answers about the speaker’s office, mark that office as **uncertain** for
+the statement and explain which date is unresolved. Use the office with
+confidence when the records establish service throughout the relevant period.
+
+**HP-4.4 · Agreed.** When official Church records give conflicting
+effective dates for the same event and neither resolves the discrepancy,
+preserve both dates and citations, show the conflict to researchers, and
+flag it for human review. Until resolved, mark the affected office as
+**uncertain** only when the choice of date could change whether the speaker
+held that office. Evaluate statements outside the disputed period normally.
 
 ## Resolving an office for a statement
 
@@ -168,18 +288,20 @@ The treatise can remain the strongest source for the rest of the question.
 4. Report speaking capacity and collective authorization separately.
    Label each finding verified, inferred, disputed, or unknown, and let
    readers inspect the supporting material.
-5. Preserve the registry version used by each saved analysis. Corrections
+5. Resolve the presiding body from the documented succession timeline.
+   If the available dates cannot establish which body presided, record
+   the uncertainty. A gap in the roster cannot establish a dissolution.
+6. Preserve the registry version used by each saved analysis. Corrections
    can prompt review without changing the historical record of an answer.
 
 For scripture, present the canonical passage, any applicable documented
 First Presidency interpretation, and the model’s analysis separately.
 Do not infer institutional adoption from a citation alone.
 
-## Decisions still needed
+## Policy status
 
-- How should Delve weigh a First Presidency statement relative to a joint
-  proclamation by the First Presidency and the Quorum of the Twelve?
-- What establishes that a statement represents a governing body?
-- How should Delve answer a question about doctrine as understood at a
-  particular historical date?
-- Which sources and review procedures establish a verified leadership term?
+The [policy interview](DELVE-RESEARCH-LEDGER.md#entry-074) concluded on
+December 14, 2026. The 16 decisions cover presiding authority, institutional
+authorization, historical evidence, and leadership verification. The
+[implementation plan](HISTORICAL-PROVENANCE-PLAN.md) describes how to
+build and test these rules before Delve uses them to weigh evidence.

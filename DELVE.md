@@ -10,7 +10,7 @@ that readers can trace back to the sources.
 This document records agreed behavior. The [implementation recommendations](#implementation-recommendations)
 are proposals. The [research ledger](DELVE-RESEARCH-LEDGER.md#delve-design-record)
 records the decisions and prior work. Its [BibTeX bibliography](delve.bib)
-covers research methods and software, separate from the sources a researcher
+covers research methods, software, and historical provenance, separate from the sources a researcher
 will cite in a Delve publication.
 
 | Research task | Design sections |
@@ -357,7 +357,8 @@ Respect selected collections and cross-source settings even when the
 question asks about current doctrine. If the researcher selects only
 historical archives, answer from those archives. Keep conclusions tied
 to the sources examined. For historical questions, skip the current
-doctrine check and age warning.
+doctrine check and age warning. For an explicit historical date, apply
+the [historical interpretation rule](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation).
 
 **Question 22.12 · Agreed.** Rank evidence by how directly and fully it
 addresses the researcher's question. A historical treatise that covers
@@ -782,11 +783,10 @@ can explain earlier decisions.
 
 ## Remaining work
 
-The main design interview is complete. The separate [historical provenance
-project](HISTORICAL-PROVENANCE.md#decisions-still-needed) retains open
-questions about authority and historical interpretation. These affect
-authority-aware evaluation. Session history and branching can proceed
-independently.
+The main design interview and the [historical provenance policy
+interview](HISTORICAL-PROVENANCE.md#policy-status) are complete. Authority-aware
+evaluation depends on implementing and testing the [provenance rules](HISTORICAL-PROVENANCE-PLAN.md).
+Session history and branching can proceed independently.
 
 The [prior-work review](DELVE-RESEARCH-LEDGER.md#evidence-by-claim) gives
 the rationale for evaluating this design. The [Ask pilot](RETRIEVAL-EVALUATION.md)

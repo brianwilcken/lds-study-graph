@@ -6,8 +6,9 @@ This ledger records what the literature and product documentation establish, whi
 design decisions came from the researcher, and which questions remain open.
 The [Delve design](DELVE.md) consolidates the original interview and follow-up decisions.
 The [running bibliography](#running-bibliography) and [BibTeX file](delve.bib)
-use the same citation keys. The sources below concern research methods and
-software. A future publication will need separate citations for theological claims.
+use the same citation keys. The sources cover research methods, software,
+and the historical provenance design. Each publication needs its own
+citations for the claims it makes.
 
 ## Research question
 
@@ -67,7 +68,7 @@ describe the researcher's preferences and have not been evaluated in a user stud
 | 17 | **Resolved in [Entry 002](#entry-002).** Preserve branch snapshots and let the researcher choose which changes to apply. |
 | 18–20 | **Resolved in [Entry 003](#entry-003).** Synthesize selected branches, annotate and pin evidence, and choose what to publish. |
 | 21 | **Resolved in [Entry 005](#entry-005).** Explore context and interpretations within the faith tradition by default. Require an explicit request for a deliberate counterargument search. |
-| 22 | **Requirements in [Entry 006](#entry-006).** Account for leadership membership over time and the First Presidency’s interpretation of scripture. Remaining policy questions belong to the [provenance project](HISTORICAL-PROVENANCE.md#decisions-still-needed). |
+| 22 | **Requirements in [Entry 006](#entry-006).** Account for leadership membership over time and the First Presidency’s interpretation of scripture. The [provenance project](HISTORICAL-PROVENANCE.md#policy-status) records the follow-up decisions. |
 | 22.1 | **Resolved in [Entry 008](#entry-008).** Establish a separate provenance and authority project before authority-aware evaluation. |
 | 22.2 | **Resolved in [Entry 009](#entry-009).** Use the office and speaking capacity at the time of each statement. |
 | 22.3 | **Resolved in [Entry 010](#entry-010).** Give collective statements greater doctrinal weight than individual expressions, subject to Question 22.4. |
@@ -714,8 +715,170 @@ The researcher approved a [self-contained ZIP export](DELVE.md#portable-markdown
 with a Markdown document, selected figures in both SVG and PNG, a BibTeX
 bibliography, and an optional JSON evidence audit. Relative links keep the
 included files connected after extraction. This completes the main Delve
-interview. The [historical provenance project](HISTORICAL-PROVENANCE.md#decisions-still-needed)
-tracks its own remaining decisions.
+interview. The [historical provenance project](HISTORICAL-PROVENANCE.md#policy-status)
+tracks its policy decisions separately.
+
+## Entry 058
+
+**December 13, 2026 · HP-1 · Presiding authority and joint statements**
+
+The researcher identified section 107 as a starting point for
+[HP-1](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements).
+No decision on the relative weight of joint statements has been recorded.
+
+| ID | Finding | Source and locator | Limit on interpretation |
+| --- | --- | --- | --- |
+| C20 | Section 107 compares the authority of the Twelve as a quorum with the Presidency and describes the Twelve acting under the Presidency’s direction. | [Doctrine and Covenants 107](#dc107), verses 22–24 and 33 | The comparison concerns quorums. It does not assign a weight to a publication based on its signatories. |
+| C21 | President Hinckley cites President Joseph F. Smith to explain the distinction between an organized First Presidency and periods when the Twelve preside. | [Hinckley, 2005](#hinckley2005quorum), “Set Forth by Revelation” | The 1906 statement is cited through Hinckley. The original publication was not independently checked. |
+
+## Entry 059
+
+**December 13, 2026 · HP-1.1 · Presiding authority between presidencies**
+
+The researcher approved the [succession rule](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements)
+informed by [C20 and C21](#entry-058). Delve recognizes the Twelve acting
+collectively as the highest presiding body during the interval between
+dissolution and reorganization of the First Presidency. The First Presidency
+resumes presiding upon reorganization. The relative weight of a joint
+proclamation remains a separate decision.
+
+## Entry 060
+
+**December 13, 2026 · HP-1.2 · Joint proclamations**
+
+The researcher approved [equal doctrinal weight](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements)
+for a First Presidency statement and a joint proclamation with the Quorum
+of the Twelve affirming the same teaching. Delve records the broader
+concurrence as evidence of institutional unanimity. This resolves the
+design question left open in [Entry 059](#entry-059).
+
+## Entry 061
+
+**December 13, 2026 · HP-2.1 · Explicitly delegated instruction**
+
+The researcher approved [attributing a specific instruction to the First
+Presidency](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+when an Apostle explicitly states that the Presidency asked him to convey
+it. Preserve the Apostle’s identity as speaker. The delegation covers
+only the identified instruction.
+
+## Entry 062
+
+**December 13, 2026 · HP-2.2 · Assignment of a subject**
+
+The researcher confirmed that [assigning a speaking topic](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+leaves the Apostle’s teachings under his individual authority. Attribution
+to the First Presidency requires additional evidence covering the specific
+teaching.
+
+## Entry 063
+
+**December 13, 2026 · HP-2.3 · Official Church publications**
+
+The researcher answered No to the [proposed intermediate rank](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+for official Church publications. The answer leaves open whether publication
+alone establishes institutional endorsement of an unsigned teaching.
+
+## Entry 064
+
+**December 13, 2026 · HP-2.4 · Institutional endorsement through publication**
+
+The researcher approved [official publication through an authorized Church
+channel](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization) as
+sufficient evidence of institutional endorsement of doctrinal instruction,
+even when the author and approving authorities are unidentified. The
+decision establishes no particular doctrinal rank.
+
+## Entry 065
+
+**December 13, 2026 · HP-2.5 · Doctrinal weight of unsigned instruction**
+
+The researcher declined to give an unsigned teaching in a current Church
+manual the same authority as a formal First Presidency statement on the
+basis of publication alone. The [institutional endorsement](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+recorded under HP-2.4 still applies. No alternative rank was selected.
+
+## Entry 066
+
+**December 14, 2026 · HP-2.6 · Supporting evidence in official publications**
+
+The researcher approved treating [unsigned doctrinal instruction](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+in official Church publications as institutionally endorsed supporting
+evidence without a fixed ecclesiastical rank. Trace cited scripture and
+identifiable prophetic teachings to their original sources and evaluate
+their authority separately from the publication’s interpretation.
+
+## Entry 067
+
+**December 14, 2026 · HP-3.1 · Historical boundaries**
+
+The researcher approved [evaluating historical questions in their own
+time](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation).
+Delve uses teachings, revelations, and ecclesiastical authority available
+at the requested date. Subsequent doctrinal developments do not govern
+the interpretation of that period.
+
+## Entry 068
+
+**December 14, 2026 · HP-3.2 · Historical teachings in later publications**
+
+The researcher confirmed that [a contemporaneously recorded teaching](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+retains its original date for historical eligibility when republished.
+Preserve the publication date, compiler, edition, and transcription history.
+Editorial commentary retains its own date and attribution.
+
+## Entry 069
+
+**December 14, 2026 · HP-3.3 · Retrospective eyewitness accounts**
+
+The researcher approved [including later eyewitness recollections](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+as evidence about an earlier event even when no contemporary record survives.
+Delve identifies the account as retrospective and shows the event date,
+the first recording date, and the elapsed time. Relative weight remains open.
+
+## Entry 070
+
+**December 14, 2026 · HP-3.4 · Conflicting eyewitness accounts**
+
+The researcher approved [giving greater weight to a contemporaneous account](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+when conflicting eyewitness accounts are otherwise comparably credible.
+Delve preserves both accounts and explains the specific discrepancies.
+
+## Entry 071
+
+**December 14, 2026 · HP-4.1 · Leadership records**
+
+The researcher approved [giving official Church-maintained records
+precedence](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification)
+for appointments and terms of service when third-party accounts conflict.
+Keep the conflicting records available for scholarly review.
+
+## Entry 072
+
+**December 14, 2026 · HP-4.2 · Effective dates of service**
+
+The researcher approved [recording appointment milestones separately](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification).
+Use the officially established effective dates to resolve offices and
+memberships at the time of a statement. This includes releases and
+reassignments.
+
+## Entry 073
+
+**December 14, 2026 · HP-4.3 · Incomplete service dates**
+
+The researcher approved [preserving documented date precision](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification).
+When the available dates leave the speaker’s office uncertain at the
+time of a statement, Delve identifies the uncertainty and its cause.
+
+## Entry 074
+
+**December 14, 2026 · HP-4.4 · Conflicting official records**
+
+The researcher approved [preserving both official records](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification)
+and flagging unresolved conflicts over effective dates for human review.
+Only statements for which the disputed date could change the speaker’s
+office receive an uncertainty warning about that conflict. This concludes
+the Historical Provenance policy interview.
 
 ## Running bibliography
 
@@ -813,6 +976,18 @@ marimo documentation. Page dated December 11.
 
 LangChain. n.d. [Use time-travel](https://docs.langchain.com/oss/python/langgraph/use-time-travel).
 LangGraph Python documentation.
+
+### Sources for historical provenance
+
+#### dc107
+
+The Church of Jesus Christ of Latter-day Saints. [Doctrine and Covenants, section 107](https://www.churchofjesuschrist.org/study/scriptures/dc-testament/dc/107?lang=eng).
+English online edition, verses 22–24 and 33.
+
+#### hinckley2005quorum
+
+Hinckley, Gordon B. 2005. [The Quorum of the First Presidency](https://www.churchofjesuschrist.org/study/ensign/2005/12/the-quorum-of-the-first-presidency?lang=eng).
+*Ensign*, December, 46–50.
 
 ## Maintaining the record
 
