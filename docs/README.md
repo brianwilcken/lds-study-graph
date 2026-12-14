@@ -23,6 +23,8 @@ handles both steps for central uploads. Personal files in **My library** stay pr
 
 ## Operations
 
+- [Infrastructure decisions](operations/infrastructure.md) distinguish
+  today's home cluster from the planned production service.
 - [Start and stop pipeline jobs](operations/pipelines.md) covers workers,
   imports, transcription, graph extraction, and indexing.
 - [Transcribe historical scans](operations/historical-scans.md) covers
