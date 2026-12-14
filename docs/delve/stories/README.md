@@ -1,0 +1,157 @@
+# Delve user stories
+
+[Documentation](../../README.md#delve) · [Design](../design.md) · [Decision record](../research-ledger.md#delve-design-record) · [Acceptance scenarios](../design.md#acceptance-scenarios)
+
+Start with [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately). Each checkbox represents one
+implementation and review. The numbers give a suggested delivery order. **Needs**
+lists direct prerequisites, so work on one area can proceed independently once
+its prerequisites are met. Keep IDs stable when refining the plan.
+
+| Stories | Milestone | What a researcher can verify |
+| --- | --- | --- |
+| D001–D005 | [Saved Ask history](history.md) | Reopen an investigation after a restart. |
+| D006–D014 | [Private libraries and source context](sources.md) | Search an authorized collection and read the surrounding passage. |
+| D015–D024 | [Starting a Delve](branching.md) | Investigate passages, entities, and claims without losing the original question. |
+| D025–D036 | [Evidence review and revision](review.md) | Change evidence and decide what to revisit downstream. |
+| D037–D043 | [Notes, pins, and synthesis](synthesis.md) | Combine selected evidence into findings that survive later edits. |
+| D044–D052 | [Sharing and peer review](collaboration.md) | Share selected work and exchange changes without giving up ownership. |
+| D053–D066 | [Historical provenance and authority](provenance.md) | Verify attributions before using them to interpret a doctrinal claim. |
+| D067–D075 | [Publication and export](publication.md) | Produce a selective, citable publication that opens outside Delve. |
+
+## How to implement one story
+
+1. Open the first unchecked story whose prerequisites are complete. Read its
+   decision references and the linked design section. The scope and ordering
+   here are implementation proposals. The design governs behavior.
+2. Deliver the smallest working change that meets the listed criteria, including
+   storage, access checks, API, and workspace controls where needed. Keep
+   unfinished operations distinguishable from completed findings.
+3. Add a repeatable test for each outcome, including the specified failure or
+   permission case. For saved data, test reopening after restart. For model
+   operations, inspect actual inputs and calls using controlled responses.
+4. Run applicable regression tests, exercise the user workflow, and update the
+   relevant guide. Check the box here only after verification. Record any
+   remaining manual checks with the implementation.
+
+Question numbers refer to the [Delve interview](../research-ledger.md#delve-design-record).
+HP references use the [historical provenance policy](../historical-provenance.md).
+The [provenance plan](../historical-provenance-plan.md) supplies additional test cases.
+
+## Implementation boundaries
+
+- **First usable increments.** [D003](history.md#d003-read-my-saved-answer-with-working-citations) restores a complete Ask answer.
+  [D020](branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt) delivers the first end-to-end passage investigation.
+  [D024](branching.md#d024-prune-and-restore-a-subtree) completes all three starting paths and reversible pruning.
+- **Ownership.** Enforce permissions on the server for every read, write, and
+  new source lookup. Exercise normal and elevated accounts. A retained excerpt,
+  a session invitation, and permission to open a document are distinct.
+- **History.** Save stable input and output references from the first story
+  that creates them. Keep the branch tree, evidence dependencies, and corpus
+  graph distinct. Protect original citations during migrations and retries.
+- **Historical provenance.** The metadata audit can begin after [D013](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits). Keep authority-based
+  interpretation disabled until [D066](provenance.md#d066-enable-verified-interpretation-in-delve). Branching, synthesis, and publication
+  can proceed without that interpretation.
+- **Publication.** Word is the first manuscript format. Manuscript editing and
+  bibliographic corrections stay in external tools. Production tuning and
+  formal academic evaluation remain outside this delivery sequence.
+
+## Implementation checklist
+
+### Saved Ask history
+
+- [ ] [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately)
+- [ ] [D002 Reopen the exact evidence and graph](history.md#d002-reopen-the-exact-evidence-and-graph)
+- [ ] [D003 Read my saved answer with working citations](history.md#d003-read-my-saved-answer-with-working-citations)
+- [ ] [D004 Recover interrupted work](history.md#d004-recover-interrupted-work)
+- [ ] [D005 Trace how a result was produced](history.md#d005-trace-how-a-result-was-produced)
+
+### Private libraries and source context
+
+- [ ] [D006 Keep personal imports separate](sources.md#d006-keep-personal-imports-separate)
+- [ ] [D007 Search my documents alongside central sources](sources.md#d007-search-my-documents-alongside-central-sources)
+- [ ] [D008 Follow graph connections without exposing private material](sources.md#d008-follow-graph-connections-without-exposing-private-material)
+- [ ] [D009 Grant and withdraw document access](sources.md#d009-grant-and-withdraw-document-access)
+- [ ] [D010 Delete a private manuscript while retaining citations](sources.md#d010-delete-a-private-manuscript-while-retaining-citations)
+- [ ] [D011 Identify sections and passage order at import](sources.md#d011-identify-sections-and-passage-order-at-import)
+- [ ] [D012 Recover unclear structure automatically](sources.md#d012-recover-unclear-structure-automatically)
+- [ ] [D013 Resolve the same section from search and graph hits](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits)
+- [ ] [D014 Read an excerpt in context](sources.md#d014-read-an-excerpt-in-context)
+
+### Starting a Delve
+
+- [ ] [D015 Start a child investigation from a passage](branching.md#d015-start-a-child-investigation-from-a-passage)
+- [ ] [D016 Choose how far to explore](branching.md#d016-choose-how-far-to-explore)
+- [ ] [D017 Find passages inside and beyond the source section](branching.md#d017-find-passages-inside-and-beyond-the-source-section)
+- [ ] [D018 Explore and score the associated graph](branching.md#d018-explore-and-score-the-associated-graph)
+- [ ] [D019 Choose whether to seek counterarguments](branching.md#d019-choose-whether-to-seek-counterarguments)
+- [ ] [D020 Receive a cited answer about the starting excerpt](branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt)
+- [ ] [D021 Delve from an entity](branching.md#d021-delve-from-an-entity)
+- [ ] [D022 Delve from a relationship](branching.md#d022-delve-from-a-relationship)
+- [ ] [D023 Navigate the combined research graph](branching.md#d023-navigate-the-combined-research-graph)
+- [ ] [D024 Prune and restore a subtree](branching.md#d024-prune-and-restore-a-subtree)
+
+### Evidence review and revision
+
+- [ ] [D025 Inspect excluded candidates](review.md#d025-inspect-excluded-candidates)
+- [ ] [D026 Decide which evidence belongs in a branch](review.md#d026-decide-which-evidence-belongs-in-a-branch)
+- [ ] [D027 Revise only the commentary](review.md#d027-revise-only-the-commentary)
+- [ ] [D028 Check whether selected passages were discussed](review.md#d028-check-whether-selected-passages-were-discussed)
+- [ ] [D029 Compare and restore commentary](review.md#d029-compare-and-restore-commentary)
+- [ ] [D030 Choose whether to supply prior analysis](review.md#d030-choose-whether-to-supply-prior-analysis)
+- [ ] [D031 See which conclusions a change may affect](review.md#d031-see-which-conclusions-a-change-may-affect)
+- [ ] [D032 Accept selected parent updates](review.md#d032-accept-selected-parent-updates)
+- [ ] [D033 Re-explore one branch](review.md#d033-re-explore-one-branch)
+- [ ] [D034 Re-explore only affected descendants](review.md#d034-re-explore-only-affected-descendants)
+- [ ] [D035 Compare a corrected source](review.md#d035-compare-a-corrected-source)
+- [ ] [D036 Adopt a source correction selectively](review.md#d036-adopt-a-source-correction-selectively)
+
+### Notes, pins, and synthesis
+
+- [ ] [D037 Attach private research notes](synthesis.md#d037-attach-private-research-notes)
+- [ ] [D038 Pin evidence across branches](synthesis.md#d038-pin-evidence-across-branches)
+- [ ] [D039 Choose the evidence for a synthesis](synthesis.md#d039-choose-the-evidence-for-a-synthesis)
+- [ ] [D040 Generate a cited synthesis](synthesis.md#d040-generate-a-cited-synthesis)
+- [ ] [D041 Account for pins beyond one model window](synthesis.md#d041-account-for-pins-beyond-one-model-window)
+- [ ] [D042 Review synthesis changes](synthesis.md#d042-review-synthesis-changes)
+- [ ] [D043 Permanently delete a pruned subtree](synthesis.md#d043-permanently-delete-a-pruned-subtree)
+
+### Sharing and peer review
+
+- [ ] [D044 Share a selected read-only snapshot](collaboration.md#d044-share-a-selected-read-only-snapshot)
+- [ ] [D045 Update or revoke one invitation](collaboration.md#d045-update-or-revoke-one-invitation)
+- [ ] [D046 Fork a shared version](collaboration.md#d046-fork-a-shared-version)
+- [ ] [D047 Compare an update against my fork](collaboration.md#d047-compare-an-update-against-my-fork)
+- [ ] [D048 Merge selected changes into my fork](collaboration.md#d048-merge-selected-changes-into-my-fork)
+- [ ] [D049 Submit selected work to the original author](collaboration.md#d049-submit-selected-work-to-the-original-author)
+- [ ] [D050 Accept individual contributions](collaboration.md#d050-accept-individual-contributions)
+- [ ] [D051 Request a revision on a specific item](collaboration.md#d051-request-a-revision-on-a-specific-item)
+- [ ] [D052 Resubmit with additional evidence](collaboration.md#d052-resubmit-with-additional-evidence)
+
+### Historical provenance and authority
+
+- [ ] [D053 Audit what survives ingestion](provenance.md#d053-audit-what-survives-ingestion)
+- [ ] [D054 Trace the speaker and source of a statement](provenance.md#d054-trace-the-speaker-and-source-of-a-statement)
+- [ ] [D055 Maintain a cited leadership registry](provenance.md#d055-maintain-a-cited-leadership-registry)
+- [ ] [D056 Resolve incomplete and conflicting service dates](provenance.md#d056-resolve-incomplete-and-conflicting-service-dates)
+- [ ] [D057 Inspect office and presiding authority at delivery](provenance.md#d057-inspect-office-and-presiding-authority-at-delivery)
+- [ ] [D058 Distinguish collective and delegated statements](provenance.md#d058-distinguish-collective-and-delegated-statements)
+- [ ] [D059 Recognize institutional endorsement](provenance.md#d059-recognize-institutional-endorsement)
+- [ ] [D060 Identify presidential teachings in context](provenance.md#d060-identify-presidential-teachings-in-context)
+- [ ] [D061 Trace scriptural interpretations](provenance.md#d061-trace-scriptural-interpretations)
+- [ ] [D062 Answer a question as of a historical date](provenance.md#d062-answer-a-question-as-of-a-historical-date)
+- [ ] [D063 Compare contemporary and retrospective accounts](provenance.md#d063-compare-contemporary-and-retrospective-accounts)
+- [ ] [D064 Compare successive teachings on a specific point](provenance.md#d064-compare-successive-teachings-on-a-specific-point)
+- [ ] [D065 Check for later guidance within my scope](provenance.md#d065-check-for-later-guidance-within-my-scope)
+- [ ] [D066 Enable verified interpretation in Delve](provenance.md#d066-enable-verified-interpretation-in-delve)
+
+### Publication and export
+
+- [ ] [D067 Preview the material I want to publish](publication.md#d067-preview-the-material-i-want-to-publish)
+- [ ] [D068 Build a bibliography from selected citations](publication.md#d068-build-a-bibliography-from-selected-citations)
+- [ ] [D069 Preview Chicago notes](publication.md#d069-preview-chicago-notes)
+- [ ] [D070 Prepare a graph figure](publication.md#d070-prepare-a-graph-figure)
+- [ ] [D071 Download a Word manuscript](publication.md#d071-download-a-word-manuscript)
+- [ ] [D072 Distribute a PDF](publication.md#d072-distribute-a-pdf)
+- [ ] [D073 Exchange references with a citation manager](publication.md#d073-exchange-references-with-a-citation-manager)
+- [ ] [D074 Take my research offline](publication.md#d074-take-my-research-offline)
+- [ ] [D075 Verify a publication after the research changes](publication.md#d075-verify-a-publication-after-the-research-changes)

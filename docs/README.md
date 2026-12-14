@@ -45,7 +45,8 @@ includes results, limitations, and [reproduction commands](retrieval/evaluation.
 
 Delve is a proposed research workspace for saving investigations, branching
 from evidence, and sharing findings. Start with the [design](delve/design.md)
-for the workflow and acceptance scenarios.
+for the workflow and acceptance scenarios. The [user story checklist](delve/stories/README.md)
+organizes implementation into eight milestones, starting with private Ask history.
 
 - The [research ledger](delve/research-ledger.md) records prior work and
   design decisions. Its [running bibliography](delve/research-ledger.md#running-bibliography)

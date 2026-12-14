@@ -2,9 +2,20 @@
 
 [Documentation](../README.md#guides)
 
-To run Neo4j locally with Docker Compose, create a password file and start
-the service. The database uses a named volume and the password stays under
-the Git-ignored `data/` directory. [Neo4j Docker Compose documentation](https://neo4j.com/docs/operations-manual/current/docker/docker-compose-standalone/)
+[Compose](../../compose.yaml) uses one credential file at two paths.
+
+| Where | Path | Used by |
+| --- | --- | --- |
+| Host, relative to the repository root | `data/neo4j/auth.txt` | Compose secret source and the workspace default for `LDS_STUDY_NEO4J_AUTH_FILE` |
+| Inside the Neo4j container | `/run/secrets/neo4j_auth` | `NEO4J_AUTH_FILE` and the container health check |
+
+Compose mounts the host file read-only when it creates the container.
+Git ignores `data/`, so a fresh clone needs the host file. If you are
+reusing an existing database volume, restore its matching credentials
+before starting Neo4j. Generating a new file will not reset that password.
+
+For a new database, run the following from the repository root.
+[Neo4j Docker Compose documentation](https://neo4j.com/docs/operations-manual/current/docker/docker-compose-standalone/)
 
 ```bash
 (
