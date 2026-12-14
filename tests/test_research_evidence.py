@@ -1,4 +1,4 @@
-"""D002 round trips through real HTTP routes and a persistent, isolated SQLite file."""
+"""Reopen private evidence and commentary through HTTP with a persistent, isolated SQLite file."""
 
 from hashlib import sha256
 import json
@@ -73,6 +73,7 @@ def test_reopen_frozen_evidence_offline_after_restart(sources, monkeypatch, stre
             session_id = result["session_id"]
         row, = browser.get("/api/research").json()["sessions"]
         assert row["has_evidence"] and "result" not in row
+        assert not row["has_answer"]
         assert row["status"] == ("partial" if stream else "complete")
         assert row["session_id"] == session_id
 
@@ -93,6 +94,13 @@ def test_reopen_frozen_evidence_offline_after_restart(sources, monkeypatch, stre
         assert record["question"] == QUESTION
         assert record["access_role"] == "normal" and record["acquired_at"]
         assert record["settings"]["collections"] == [BOOK]
+        if stream:
+            assert record["commentary"]["notice"] == events[-1]["notice"]
+            assert "offline" in record["commentary"]["notice"]
+            assert record["commentary"]["model"] is None
+            assert record["commentary"]["paragraphs"] == record["commentary"]["evidence_ids"] == []
+        else:
+            assert record["commentary"] is None
         saved = record["result"]
         assert saved["graph"] == result["graph"]
         assert saved["passages"] == result["passages"]
@@ -129,3 +137,88 @@ def test_old_entries_and_empty_results_are_distinct(sources):
         assert latest["has_evidence"] and not original["has_evidence"]
         url = f'/api/research/{response.json()["session_id"]}/evidence'
         assert browser.get(url).json()["result"]["passages"] == []
+        assert browser.get(url).json()["commentary"] is None
+
+
+def test_saved_answer_preserves_prompt_order_and_citations_offline(sources, monkeypatch):
+    points, _ = sources
+    paragraphs = [
+        {"text": "The second source qualifies the first.", "citations": ["a", "z"]},
+        {"text": "The graph provides another example.", "citations": ["evidence-e"]},
+    ]
+
+    def answer(result, *, model, report, emit, cancelled):
+        emit(paragraphs[0], model)
+        emit(paragraphs[1], model)
+        return {"model": model, "explanation": paragraphs, "notice": ""}
+
+    monkeypatch.setattr(commentary, "answer", answer)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        response = browser.post("/api/search/stream", headers=HEADERS,
+                                json={"question": QUESTION, "collections": [BOOK], "model": "gemma4:12b"})
+        events = [json.loads(line) for line in response.iter_lines()]
+        assert [e["paragraph"] for e in events if e["type"] == "commentary_paragraph"] == paragraphs
+        assert events[-1]["explanation"] == paragraphs
+        row, = browser.get("/api/research").json()["sessions"]
+        assert row["has_answer"] and "commentary" not in row
+        url = f'/api/research/{row["session_id"]}/evidence'
+        before = browser.get(url).json()
+
+    points.reverse()
+    points[0]["payload"]["text"] = "Revised text"
+    offline = Mock(side_effect=AssertionError("Saved answers must not call live services"))
+    monkeypatch.setattr(commentary, "answer", offline)
+    monkeypatch.setattr(retrieval, "lookup", offline)
+    monkeypatch.setattr(retrieval, "PassageGraph", offline)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        record = browser.get(url).json()
+        assert record == before
+        assert record["question"] == QUESTION
+        assert record["revision_id"] == row["revision_id"]
+        saved = record["commentary"]
+        assert saved["created_at"] and saved["model"] == "gemma4:12b"
+        assert saved["paragraphs"] == paragraphs
+        assert saved["evidence_ids"] == ["z", "a", "evidence-e"]
+        assert saved["unresolved"] == [] and not saved["notice"]
+        passages = {p["id"]: p["quote"] for p in record["result"]["passages"]}
+        assert [passages[pid] for pid in saved["paragraphs"][0]["citations"]] == [
+            "Second result", "A quotation  with\nspacing and faith.",
+        ]
+        # Simulate a missing target in only the isolated copy of the old evidence.
+        record["result"]["passages"].pop(0)
+        with auth.connection() as db:
+            db.execute("UPDATE research_evidence SET result=? WHERE revision_id=?",
+                       (json.dumps(record["result"]), row["revision_id"]))
+        broken = browser.get(url).json()["commentary"]
+        assert broken["unresolved"] == ["z"]
+        assert broken["paragraphs"] == paragraphs
+        assert broken["evidence_ids"] == saved["evidence_ids"]
+        assert len(browser.get("/api/research").json()["sessions"]) == 1
+        sign_in(browser, "other")
+        assert browser.get(url).status_code == 404
+        offline.assert_not_called()
+
+
+def test_partial_commentary_keeps_emitted_text_and_notice(sources, monkeypatch):
+    paragraph = {"text": "Only the first paragraph finished.", "citations": ["z"]}
+
+    def answer(result, *, model, report, emit, cancelled):
+        emit(paragraph, model)
+        raise app.AskWorkerUnavailable("Worker interrupted.")
+
+    monkeypatch.setattr(commentary, "answer", answer)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        response = browser.post("/api/search/stream", headers=HEADERS,
+                                json={"question": QUESTION, "model": "gemma4:e4b", "expand": False})
+        final = json.loads(list(response.iter_lines())[-1])
+        record = browser.get(f'/api/research/{final["session_id"]}/evidence').json()
+        assert record["status"] == "partial"
+        saved = record["commentary"]
+        assert saved["model"] == "gemma4:e4b"
+        assert saved["paragraphs"] == final["explanation"] == [paragraph]
+        assert saved["notice"] == final["notice"]
+        assert "Worker interrupted" in saved["notice"]
+        assert saved["evidence_ids"] == ["z", "a"]

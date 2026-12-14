@@ -41,6 +41,14 @@ def initialize() -> None:
                 access_role TEXT NOT NULL,
                 result TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS research_commentary (
+                revision_id TEXT PRIMARY KEY REFERENCES research_evidence(revision_id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                model TEXT,
+                evidence_ids TEXT NOT NULL,
+                paragraphs TEXT NOT NULL,
+                notice TEXT NOT NULL
+            );
         """)
         # The workspace runs one server process. No prior runs survive its restart.
         db.execute("UPDATE research_revisions SET status = 'interrupted' WHERE status = 'running'")
@@ -72,12 +80,21 @@ class Run:
             """, (self.revision_id, datetime.now(timezone.utc).isoformat(), self.access_role,
                   json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
 
-    def finish(self, status: str) -> None:
+    def finish(self, status: str, *, answer: dict | None = None) -> None:
+        """Commit the terminal status and its answer together, once per revision."""
         with auth.connection() as db:
-            db.execute("""
+            updated = db.execute("""
                 UPDATE research_revisions SET status = ?, model = ?
                 WHERE revision_id = ? AND status = 'running'
             """, (status, self.model, self.revision_id))
+            if updated.rowcount and answer is not None:
+                db.execute("""
+                    INSERT INTO research_commentary
+                        (revision_id, created_at, model, evidence_ids, paragraphs, notice)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (self.revision_id, datetime.now(timezone.utc).isoformat(), answer.get("model") or None,
+                      json.dumps(answer["evidence_ids"]), json.dumps(answer["explanation"], ensure_ascii=False),
+                      answer.get("notice", "")))
 
 
 def begin(owner: str, question: str, settings: dict, *, role: str = "normal") -> Run:
@@ -96,14 +113,17 @@ def begin(owner: str, question: str, settings: dict, *, role: str = "normal") ->
 
 _ROOT = """
     SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.model, r.status,
-           EXISTS (SELECT 1 FROM research_evidence e WHERE e.revision_id = r.revision_id) AS has_evidence
+           EXISTS (SELECT 1 FROM research_evidence e WHERE e.revision_id = r.revision_id) AS has_evidence,
+           EXISTS (SELECT 1 FROM research_commentary c
+                   WHERE c.revision_id = r.revision_id AND c.paragraphs != '[]') AS has_answer
     FROM research_sessions s JOIN research_revisions r USING (session_id)
     WHERE s.owner = ? AND r.revision_number = 1
 """
 
 
 def _record(row) -> dict:
-    return dict(row) | {"settings": json.loads(row["settings"]), "has_evidence": bool(row["has_evidence"])}
+    return dict(row) | {"settings": json.loads(row["settings"]), "has_evidence": bool(row["has_evidence"]),
+                        "has_answer": bool(row["has_answer"])}
 
 
 @router.get("")
@@ -138,12 +158,27 @@ def session(session_id: str, request: Request) -> dict:
 def evidence(session_id: str, request: Request) -> dict:
     with auth.connection() as db:
         row = db.execute("""
-            SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings,
-                   e.acquired_at, e.access_role, e.result
+            SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.status,
+                   e.acquired_at, e.access_role, e.result, c.created_at AS answered_at,
+                   c.model, c.evidence_ids, c.paragraphs, c.notice
             FROM research_sessions s JOIN research_revisions r USING (session_id)
             JOIN research_evidence e USING (revision_id)
+            LEFT JOIN research_commentary c USING (revision_id)
             WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
         """, (request.state.user["username"], session_id)).fetchone()
     if row is None:
         raise HTTPException(404, "Saved evidence not found.")
-    return dict(row) | {"settings": json.loads(row["settings"]), "result": json.loads(row["result"])}
+    result = json.loads(row["result"])
+    commentary = None
+    if row["answered_at"] is not None:
+        ids = json.loads(row["evidence_ids"])
+        paragraphs = json.loads(row["paragraphs"])
+        targets = set(ids).intersection(p["id"] for p in result["passages"])
+        missing = dict.fromkeys(pid for p in paragraphs for pid in p["citations"] if pid not in targets)
+        commentary = {
+            "created_at": row["answered_at"], "model": row["model"], "evidence_ids": ids,
+            "paragraphs": paragraphs, "notice": row["notice"], "unresolved": list(missing),
+        }
+    metadata = {key: row[key] for key in ("session_id", "created_at", "revision_id", "question",
+                                         "status", "acquired_at", "access_role")}
+    return metadata | {"settings": json.loads(row["settings"]), "result": result, "commentary": commentary}

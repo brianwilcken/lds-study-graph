@@ -80,25 +80,36 @@ the time, selected sources, graph settings, effort, model used, and session ID.
 Use **Refresh** to check an ongoing search or **Show older questions** to page
 back. A dash in the model field means no model use was recorded.
 
-Choose **Open evidence** to read a saved search. Passages keep their original
-order and wording. **Source details** shows the saved reference, identifiers,
-and a fingerprint of the quoted text. The publication link may open a newer
-edition. Select a saved connection to see its supporting text and follow
-**Go to passage** to the matching excerpt.
+Choose **Open answer** to read the saved commentary alongside its evidence.
+The card shows the model that wrote the answer and any notice that accompanied
+it. Select a numbered citation to jump to the original passage. Use **Back to
+commentary** to return to the citation. A missing target appears as **Unresolved
+citation**. The other citations keep their original numbers.
+
+**Open evidence** appears for searches with saved results and no answer.
+If commentary was unavailable, the saved notice explains what happened.
+Searches completed before D003 retain the evidence saved at the time, without
+any reconstructed commentary.
+
+Passages keep their original order and wording. **Source details** shows the
+saved reference, identifiers, and a fingerprint of the quoted text. The
+publication link may open a newer edition. Select a saved connection to see
+its supporting text and follow **Go to passage** to the matching excerpt.
 
 The workspace saves the evidence when retrieval finishes, before writing
-commentary. Opening it uses the saved revision without searching again.
+commentary. It saves the answer when the commentary stream finishes.
+Reopening a saved revision requires no new search or model call.
 You can bookmark its private link and reopen it after signing in. Searches
 from before D002 and runs that failed before producing a snapshot show
 **No saved evidence**. A completed search with zero matches has an empty
-snapshot. Saved commentary is planned for [D003](../delve/stories/history.md#d003-read-my-saved-answer-with-working-citations).
+snapshot.
 
 Sample searches and rejected submissions stay out of history. An accepted
 search can show **No matches** or **Failed**. **Partial results** indicates
 that passages were found but graph exploration or commentary reported a
 limitation.
 
-The server stores sessions, root revisions, and evidence in the SQLite database selected
+The server stores sessions, revisions, evidence, and commentary in the SQLite database selected
 by `LDS_STUDY_AUTH_DB`. Keep that file and its backups private. Signing out
 does not remove history. Removing an account detaches its history, so creating
 another account with the same username cannot recover it.
@@ -129,7 +140,7 @@ routes, including zero matches and outages.
 1. In **Ask**, select **Book of Mormon**, enable graph connections, and
    use Low effort. Ask “What does Alma 32 teach about faith?” Note the first
    two passages and the node and relationship counts.
-2. Open **History** and choose **Open evidence** for the new question.
+2. Open **History** and choose **Open answer** or **Open evidence** for the new question.
    Compare the wording, order, and graph counts. The layout may reposition
    the nodes. Choose a relationship and follow **Go to passage**.
 3. Copy the saved page URL. Sign out, sign back in, and open that URL.
@@ -138,6 +149,29 @@ routes, including zero matches and outages.
 4. To verify recovery after a restart with live lookups disabled, run the
    isolated tests below. They also change the source text and result order
    after saving. The running databases can stay online.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py
+```
+
+### Verify D003
+
+1. In **Ask**, select **Book of Mormon**, enable graph connections, and use
+   Low effort. Ask “Compare Nephi going to get the brass plates with the
+   brother of Jared building barges. What did each do when the Lord gave a
+   difficult command? Give a separate cited paragraph for each example.”
+   Wait for commentary to finish.
+2. Note the model, paragraph order, and two citation numbers. Open each
+   citation and note the passage title and wording.
+3. Sign out and back in. Choose **History** and **Open answer** for the
+   question. Compare the commentary and model with the original.
+4. Select each numbered citation in **Saved commentary**. Confirm that
+   each focuses its original passage. Use **Back to commentary** to return
+   to the same number. Reload the page and check that the answer persists
+   without creating another history entry.
+5. Run the isolated tests to check unavailable commentary, partial answers,
+   changed result order, and missing citation targets without modifying
+   the live database.
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_research_evidence.py

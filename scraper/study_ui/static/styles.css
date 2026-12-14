@@ -232,7 +232,12 @@ h2 { font-size: 16px; font-weight: 690; letter-spacing: -.022em; }
 .explanation-text { padding: 0 18px 20px; line-height: 1.68; }
 .explanation-text p + p { margin-top: 12px; }
 .explanation-notice { font-size: 13px; color: var(--muted); }
-#explanation:not(:empty) + .explanation-notice { margin-top: 12px; }
+.explanation-text div:not(:empty) + .explanation-notice { margin-top: 12px; }
+#saved-answer { margin-bottom: 20px; }
+#saved-answer .card-heading { flex-wrap: wrap; gap: 4px 12px; }
+#saved-paragraphs p { white-space: pre-wrap; }
+.unresolved-citation { color: #922b26; font-size: 13px; font-weight: 600; margin-left: 6px; }
+.citation-return { margin: 8px 0 0 25px; }
 .citation {
   display: inline-flex; justify-content: center; align-items: center; width: 20px; height: 20px;
   margin: 0 0 0 4px; color: var(--green-dark); background: var(--green-soft);
@@ -240,6 +245,7 @@ h2 { font-size: 16px; font-weight: 690; letter-spacing: -.022em; }
   text-decoration: none; vertical-align: baseline;
 }
 .citation:hover { background: #d8ebdb; }
+button.citation { padding: 0; vertical-align: middle; }
 .evidence-section { margin-top: 20px; }
 .section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 2px 9px; }
 .passages { display: grid; gap: 8px; }

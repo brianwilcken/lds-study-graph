@@ -53,7 +53,7 @@
         <section id="history-index" aria-labelledby="history-heading">
           <header class="page-heading">
             <h1 id="history-heading">Ask history</h1>
-            <p>Only you can see these questions. Expand a question for settings or open its saved evidence.</p>
+            <p>Only you can see these questions. Expand a question for settings or open its saved answer and evidence.</p>
           </header>
           <div class="card">
             <div class="card-heading">
@@ -75,14 +75,26 @@
               <button id="saved-jump" type="button" class="button quiet compact">Jump to saved connections ↓</button>
             </header>
             <div class="result-grid">
-              <section aria-labelledby="saved-passages-heading">
-                <div class="section-heading">
-                  <h2 id="saved-passages-heading">Saved passages</h2>
-                  <span class="count" id="saved-count"></span>
-                </div>
-                <p id="saved-empty" hidden>No passages matched this search.</p>
-                <div id="saved-passages" class="passages"></div>
-              </section>
+              <div class="reading-column">
+                <article id="saved-answer" class="card" aria-labelledby="saved-answer-heading" hidden>
+                  <div class="card-heading">
+                    <h2 id="saved-answer-heading">Saved commentary</h2>
+                    <span id="saved-model" class="count"></span>
+                  </div>
+                  <div class="explanation-text">
+                    <div id="saved-paragraphs"></div>
+                    <p id="saved-notice" class="explanation-notice" hidden></p>
+                  </div>
+                </article>
+                <section aria-labelledby="saved-passages-heading">
+                  <div class="section-heading">
+                    <h2 id="saved-passages-heading">Saved passages</h2>
+                    <span class="count" id="saved-count"></span>
+                  </div>
+                  <p id="saved-empty" hidden>No passages matched this search.</p>
+                  <div id="saved-passages" class="passages"></div>
+                </section>
+              </div>
               <section class="card graph-card" aria-labelledby="saved-graph-heading">
                 <div class="card-heading">
                   <div>

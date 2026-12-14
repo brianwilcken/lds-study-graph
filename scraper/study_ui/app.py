@@ -265,13 +265,17 @@ async def stop_exploration(request: StopRequest, browser: Request) -> dict:
 
 
 def _write_answer(result, model, cancelled, send):
+    emitted = []
+
+    def publish(paragraph, model_name):
+        emitted.append(paragraph)
+        send({"type": "commentary_paragraph", "paragraph": paragraph, "model": model_name})
+
     try:
         explanation = commentary.answer(
             result, model=model, cancelled=cancelled,
             report=lambda message: send({"type": "status", "message": message}),
-            emit=lambda paragraph, model_name: send({
-                "type": "commentary_paragraph", "paragraph": paragraph, "model": model_name,
-            }),
+            emit=publish,
         )
     except AskWorkerUnavailable as exc:
         explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
@@ -281,6 +285,10 @@ def _write_answer(result, model, cancelled, send):
             "explanation": [], "model": "",
             "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
         }
+    if emitted:
+        # The browser has already shown these paragraphs, even if the worker then failed.
+        explanation["explanation"] = emitted + explanation["explanation"][len(emitted):]
+        explanation["model"] = explanation.get("model") or model
     send({"type": "commentary", **explanation})
 
 
@@ -346,7 +354,10 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
                     status = _status(frozen)
                     if status == "complete" and event.get("notice"):
                         status = "partial"
-                    await run_in_threadpool(saved.finish, status)
+                    # The commentary prompt numbers all frozen passages in this order.
+                    # A worker availability notice alone does not establish model exposure.
+                    ids = [p["id"] for p in frozen["passages"]] if event.get("model") else []
+                    await run_in_threadpool(saved.finish, status, answer=event | {"evidence_ids": ids})
                     finished = True
             yield line(event)
             if event["type"] == "commentary":

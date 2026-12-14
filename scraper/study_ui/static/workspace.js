@@ -346,7 +346,7 @@ function historyRow(session) {
   row.append(summary, fields);
   entry.append(row);
   if (session.has_evidence) {
-    const open = element("a", "Open evidence", "button quiet compact");
+    const open = element("a", session.has_answer ? "Open answer" : "Open evidence", "button quiet compact");
     open.href = "#history/" + session.session_id;
     entry.append(open);
   } else {
@@ -377,10 +377,50 @@ async function loadHistory(older = false) {
   }
 }
 
-function renderSavedConnections(result) {
+function savedCitation(id, number) {
+  const passage = byId("saved-passage-" + id);
+  if (!number || !passage) {
+    return element("span", number ? `Unresolved citation ${number}` : "Unresolved citation", "unresolved-citation");
+  }
+  const citation = element("button", String(number), "citation");
+  citation.type = "button";
+  citation.setAttribute("aria-label", `Go to saved passage ${number}`);
+  citation.addEventListener("click", () => {
+    byId("saved-passages").querySelector(".citation-return")?.remove();
+    const back = element("button", "↑ Back to commentary", "button quiet compact citation-return");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      citation.focus();
+      back.remove();
+    });
+    passage.append(back);
+    passage.focus({ preventScroll: true });
+    passage.scrollIntoView({ block: "start" });
+  });
+  return citation;
+}
+
+function renderSavedCommentary(session, numbers) {
+  const answer = session.commentary;
+  const paragraphs = byId("saved-paragraphs");
+  paragraphs.replaceChildren();
+  byId("saved-model").textContent = answer?.model || "";
+  byId("saved-answer").hidden = !answer && session.status !== "running";
+  if (!answer) {
+    showError("saved-notice", session.status === "running" ? "Commentary is in progress. Refresh to check again." : "");
+    return;
+  }
+  for (const item of answer.paragraphs) {
+    const paragraph = element("p", item.text);
+    for (const id of item.citations) paragraph.append(savedCitation(id, numbers.get(id)));
+    paragraphs.append(paragraph);
+  }
+  showError("saved-notice", answer.notice);
+}
+
+function renderSavedConnections(result, numbers) {
   const graph = result.graph;
   const items = new Map([...graph.nodes, ...graph.edges].map((item) => [item.id, item]));
-  const numbers = new Map(result.passages.map((item, index) => [item.id, index + 1]));
   const selection = byId("saved-selection");
   const support = byId("saved-support");
   selection.replaceChildren();
@@ -413,9 +453,14 @@ function renderSavedConnections(result) {
       for (const pid of edge.evidence) {
         const span = edge.spans?.find((s) => s.passage_id === pid);
         if (span?.text) support.append(element("blockquote", span.text));
+        const target = byId("saved-passage-" + pid);
+        if (!target) {
+          support.append(element("p", "Unresolved passage", "unresolved-citation"));
+          continue;
+        }
         const link = element("button", "Go to passage " + numbers.get(pid), "button quiet compact");
         link.type = "button";
-        link.addEventListener("click", () => byId("saved-passage-" + pid).focus());
+        link.addEventListener("click", () => target.focus());
         support.append(link);
       }
     }
@@ -440,10 +485,15 @@ async function openEvidence(id) {
     byId("saved-meta").textContent = `Evidence saved ${date} · ${session.settings.effort} effort`;
     byId("saved-count").textContent = String(result.passages.length);
     byId("saved-empty").hidden = result.passages.length > 0;
-    byId("saved-passages").replaceChildren(...result.passages.map((p, i) => passageCard(p, i + 1, true)));
+    // Preserve the original numbering even if a cited passage is missing.
+    const ids = session.commentary?.evidence_ids;
+    const order = ids?.length ? ids : result.passages.map((p) => p.id);
+    const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
+    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true)));
+    renderSavedCommentary(session, numbers);
     content.hidden = false;
     showError("saved-message", result.graph_notice);
-    renderSavedConnections(result);
+    renderSavedConnections(result, numbers);
     byId("saved-heading").focus({ preventScroll: true });
     window.scrollTo(0, 0);
   } catch (error) {
