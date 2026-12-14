@@ -222,3 +222,118 @@ def test_partial_commentary_keeps_emitted_text_and_notice(sources, monkeypatch):
         assert saved["notice"] == final["notice"]
         assert "Worker interrupted" in saved["notice"]
         assert saved["evidence_ids"] == ["z", "a"]
+
+
+def test_trace_query_through_ranking_prompt_and_citation(sources, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    import httpx
+    from scraper.study_ui import ask_workers, audit, exploration
+
+    _, graph = sources
+    model = "gemma4:12b"
+    worker = ask_workers.BIG_FOUR[0]
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {worker: model})
+    row = graph.neighbors.return_value[0]
+
+    def candidate(number):
+        excerpt = row["extra"] | {"id": str(number), "text": f"Candidate words {number}"}
+        return row | {"relationship_id": str(number), "excerpts": [{"direct_id": None, "excerpt": excerpt}]}
+
+    graph.candidates.side_effect = [[candidate(1), candidate(1), candidate(2), candidate(3)], []]
+    rank_response = Mock()
+    rank_response.json.return_value = {"message": {"content": json.dumps({"picks": [
+        {"candidate_id": 1, "evidence_ids": [1], "score": 5},
+        {"candidate_id": 2, "evidence_ids": [2], "score": 4},
+    ]})}}
+    rank = AsyncMock(return_value=rank_response)
+    monkeypatch.setattr(httpx.AsyncClient, "post", rank)
+    response = MagicMock()
+    response.__aenter__.return_value = response
+    content = json.dumps({"paragraphs": [{"text": "A supported answer.", "citations": [3]}]})
+    response.aiter_lines.return_value.__aiter__.return_value = [json.dumps({"message": {"content": content}, "done": True})]
+    write = Mock(return_value=response)
+    monkeypatch.setattr(httpx.AsyncClient, "stream", write)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        response = browser.post("/api/search/stream", headers=HEADERS, json={
+            "question": QUESTION, "collections": [BOOK], "effort": "medium", "model": model})
+        events = [json.loads(line) for line in response.iter_lines()]
+        assert all(e["type"] != "audit" for e in events)
+        url = "/api/research/" + events[0]["session_id"]
+        saved = browser.get(url + "/evidence").json()
+        trace = saved["run_record"]
+        assert trace == browser.get(url + "/record").json()["run_record"]
+        assert trace["revision_id"] == saved["revision_id"]
+        search, hop, last, answer = trace["operations"]
+        assert [op["kind"] for op in trace["operations"]] == ["search", "graph", "graph", "commentary"]
+        batch, = hop["batches"]
+        assert len({op["operation_id"] for op in [*trace["operations"], batch]}) == 5
+        for op in [*trace["operations"], batch]:
+            assert op["outcome"] == "complete" and op["started_at"] <= op["ended_at"]
+            assert op["input_version"] and op["output_version"]
+        for previous, current in zip(trace["operations"], trace["operations"][1:]):
+            assert previous["output_version"] == current["input_version"]
+        assert search["passage_ids"] == ["z", "a"]
+        assert search["sources"][0]["source_revision"] == "edition-A"
+        assert search["settings"]["passage_limit"] == 8
+        assert hop["settings"]["hop_limit"] == 3 and hop["settings"]["time_limit_seconds"] == 45
+        assert hop["seed_ids"] == hop["known_ids"] == search["passage_ids"]
+        assert hop["skipped"][0]["decision"] == "duplicate"
+        assert batch["model"] == answer["model"] == model
+        ranking_input = json.loads(rank.call_args.kwargs["json"]["messages"][1]["content"])
+        assert batch["input_version"] == audit.version(ranking_input)
+        assert len(ranking_input["candidates"]) == 3
+        selected, also_selected, omitted = batch["candidates"]
+        assert selected["score"] == 5 and selected["decision"] == "retained"
+        assert omitted["decision"] == "omitted" and "score" not in omitted
+        assert "Candidate words" not in json.dumps(trace)
+        assert omitted["evidence"][0]["id"] == "3"
+        pid = selected["evidence"][0]["passage_id"]
+        link = next(link for link in hop["links"] if link["edge_id"] == selected["edge_id"])
+        assert link["paths"] == [["mention-passage-z-entity-f", "relationship-1"]]
+        assert link["passage_ids"] == [pid]
+        payload = write.call_args.kwargs["json"]
+        prompt = json.loads(payload["messages"][1]["content"])
+        assert answer["attempts"][0]["prompt_version"] == audit.version([payload["messages"][0]["content"], prompt])
+        assert [p["text"] for p in prompt["excerpts"]] == [" ".join(p["quote"].split()) for p in saved["result"]["passages"]]
+        assert answer["evidence_ids"][2] == pid
+        assert answer["citations"] == [{"paragraph": 1, "passage_ids": [pid]}]
+        assert also_selected["evidence"][0]["passage_id"] in answer["evidence_ids"]
+        assert answer["relationship_ids"] == ["relationship-1", "relationship-2"]
+        sign_in(browser, "other")
+        assert browser.get(url + "/record").status_code == 404
+
+    monkeypatch.setitem(exploration.BUDGETS, "medium", (99, 999))
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        assert browser.get(url + "/record").status_code == 401
+        sign_in(browser)
+        assert browser.get(url + "/evidence").json() == saved
+        rank.assert_awaited_once()
+        write.assert_called_once()
+
+
+def test_run_record_without_model_ranking_or_confirmed_prompt(sources, monkeypatch):
+    monkeypatch.setattr(commentary, "answer", Mock(side_effect=app.AskWorkerUnavailable("offline")))
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        for suffix in ("", "/stream"):
+            response = browser.post("/api/search" + suffix, headers=HEADERS, json={
+                "question": QUESTION, "collections": [BOOK], "model": "gemma4:12b"})
+            url = "/api/research/" + json.loads(next(response.iter_lines()))["session_id"]
+            record = browser.get(url + "/record").json()["run_record"]
+            search, hop, *other = record["operations"]
+            assert search["model"] is hop["model"] is None
+            assert hop["settings"]["ranking"] is False
+            assert hop["batches"] == [] and '"score"' not in json.dumps(record)
+            assert hop["links"][-1]["passage_ids"] == ["z", "evidence-e"]
+            if suffix:
+                answer, = other
+                assert answer["model"] is None and answer["outcome"] == "unavailable"
+                assert answer["evidence_ids"] == answer["attempts"] == []
+            else:
+                assert not other
+        with auth.connection() as db:
+            db.execute("DELETE FROM research_runs")
+        assert browser.get(url + "/evidence").json()["run_record"] is None
+        assert browser.get(url + "/record").status_code == 404

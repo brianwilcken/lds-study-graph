@@ -8,7 +8,7 @@ from time import monotonic
 import httpx
 from pydantic import BaseModel, Field, StrictInt
 
-from scraper.study_ui import ask_workers
+from scraper.study_ui import ask_workers, audit
 from scripts.worker_pools import ASK_POOL, worker_pool
 
 _LOG = logging.getLogger(__name__)
@@ -20,21 +20,29 @@ Prefer specific new facts or independent sources over repeating known evidence. 
 how we reached a candidate, not proof. Return an empty list if nothing helps."""
 
 
+MIN_SCORE = 3
+MAX_PICKS = 3
+
+
+def options(model):
+    return {"temperature": 0, "num_ctx": 8192 if model == "gemma4:26b" else 16384, "num_predict": 180}
+
+
 class _Pick(BaseModel):
     candidate_id: StrictInt
-    score: StrictInt = Field(ge=3, le=5)
+    score: StrictInt = Field(ge=MIN_SCORE, le=5)
     evidence_ids: list[StrictInt] = Field(min_length=1, max_length=3)
 
 
 class _Ranking(BaseModel):
-    picks: list[_Pick] = Field(max_length=3)
+    picks: list[_Pick] = Field(max_length=MAX_PICKS)
 
 
 async def rank(client, url, model, batch):
     response = await client.post(f"{url}/api/chat", json={
         "model": model, "stream": False, "think": False, "keep_alive": "10m",
         "format": _Ranking.model_json_schema(),
-        "options": {"temperature": 0, "num_ctx": 8192 if model == "gemma4:26b" else 16384, "num_predict": 180},
+        "options": options(model),
         "messages": [
             {"role": "system", "content": _SYSTEM},
             {"role": "user", "content": json.dumps(batch, ensure_ascii=False)},
@@ -54,7 +62,7 @@ async def rank(client, url, model, batch):
         ids = allowed.get(pick.candidate_id, set()).intersection(pick.evidence_ids)
         if ids:
             picks.append((pick.score, pick.candidate_id, sorted(ids)))
-            if len(picks) == 3:
+            if len(picks) == MAX_PICKS:
                 break
     return picks
 
@@ -73,7 +81,7 @@ async def score(batches, hosts, model, deadline, stop, report):
     def progress():
         report(completed, sorted(ask_workers.worker_name(url) for url in active), scores)
 
-    async def dispatch(batch):
+    async def dispatch(index, batch):
         nonlocal completed
         while hosts and not stop.is_set() and monotonic() < deadline:
             eligible = tuple(hosts)
@@ -83,15 +91,18 @@ async def score(batches, hosts, model, deadline, stop, report):
                     if lease and not lease[1]:
                         url = lease[0]
                         active.add(url)
+                        audit.report("dispatch", index=index, worker=ask_workers.worker_name(url), model=model)
                         progress()
                         try:
                             picks = await rank(client, url, model, batch)
                         except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
                             _LOG.warning("Ranking failed on %s", ask_workers.worker_name(url), exc_info=True)
+                            audit.report("batch_end", index=index, outcome="failed")
                             hosts.remove(url)
                             break
                         else:
                             if not stop.is_set() and monotonic() <= deadline:
+                                audit.report("batch_end", index=index, outcome="complete", picks=picks)
                                 scores.extend(picks)
                                 completed += 1
                             return
@@ -102,7 +113,7 @@ async def score(batches, hosts, model, deadline, stop, report):
 
     progress()
     async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=3)) as client:
-        tasks = asyncio.gather(*(dispatch(batch) for batch in batches))
+        tasks = asyncio.gather(*(dispatch(i, batch) for i, batch in enumerate(batches)))
         stopped = asyncio.create_task(stop.wait())
         try:
             done, _ = await asyncio.wait([tasks, stopped], timeout=max(0, deadline - monotonic()),

@@ -346,9 +346,10 @@ function historyRow(session) {
   }
   row.append(summary, fields);
   entry.append(row);
-  if (session.has_evidence) {
-    const open = element("a", session.has_answer ? "Open answer" : "Open evidence", "button quiet compact");
-    open.href = "#history/" + session.session_id;
+  if (session.has_evidence || (session.has_record && session.status !== "running")) {
+    const label = session.has_answer ? "Open answer" : session.has_evidence ? "Open evidence" : "Open run record";
+    const open = element("a", label, "button quiet compact");
+    open.href = "#history/" + session.session_id + (session.has_evidence ? "" : "/record");
     entry.append(open);
   } else {
     const message = session.status === "running" ? "Retrieving evidence…" : "No saved evidence";
@@ -410,6 +411,7 @@ function renderSavedCommentary(session, numbers) {
   if (!answer) return;
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
+    paragraph.tabIndex = -1;
     for (const id of item.citations) paragraph.append(savedCitation(id, numbers.get(id)));
     paragraphs.append(paragraph);
   }
@@ -475,10 +477,21 @@ async function openEvidence(id) {
   content.hidden = true;
   showError("saved-message", "Opening saved evidence…");
   try {
-    const session = await request("/api/research/" + id + "/evidence");
-    if (current !== historyRequest || location.hash !== "#history/" + id) return;
+    const hash = location.hash;
+    const session = await request("/api/research/" + id + (hash.endsWith("/record") ? "/record" : "/evidence"));
+    if (current !== historyRequest || location.hash !== hash) return;
     const { result } = session;
     byId("saved-heading").textContent = session.question;
+    byId("saved-results").hidden = !result;
+    if (!result) {
+      byId("saved-meta").textContent = researchStatuses[session.status] + " · No saved evidence";
+      byId("saved-refresh").hidden = byId("saved-jump").hidden = true;
+      renderRunRecord(session, new Map());
+      content.hidden = false;
+      showError("saved-message");
+      byId("saved-heading").focus();
+      return;
+    }
     const date = new Date(session.acquired_at).toLocaleString();
     const meta = [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
     if (result.progress) {
@@ -495,6 +508,7 @@ async function openEvidence(id) {
     const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
     byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true)));
     renderSavedCommentary(session, numbers);
+    renderRunRecord(session, numbers);
     content.hidden = false;
     const messages = [result.graph_notice];
     if (session.status === "running") messages.push("Ask is still working. Refresh progress to see the latest saved results.");
@@ -513,7 +527,7 @@ async function openEvidence(id) {
 function showView() {
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
-  const savedId = location.hash.match(/^#history\/([a-f0-9]{32})$/)?.[1];
+  const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record)?$/)?.[1];
   const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
   const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
   const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : "ask";

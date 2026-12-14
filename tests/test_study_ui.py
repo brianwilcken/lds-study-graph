@@ -11,7 +11,7 @@ from requests import ReadTimeout
 from scraper import corpus_queue, import_store
 from scraper.build_corpus import _document, _prose_passages
 from scraper.index_qdrant import _MODEL_METADATA
-from scraper.study_ui import commentary, retrieval, source_catalog
+from scraper.study_ui import audit, commentary, retrieval, source_catalog
 from scraper.study_ui import app as study_app
 from scraper.study_ui.app import PreviewRequest, SearchRequest, _search, deletion_preview
 from scraper.study_ui.sample import QUESTION
@@ -60,7 +60,11 @@ def test_live_query_applies_source_filter_to_both_fusion_inputs(monkeypatch):
     ]
     session.post.return_value.json.return_value = {"result": {"points": [{"id": "p1"}]}}
 
-    assert retrieval._retrieve(session, "Faith", ["book-of-mormon"]) == [{"id": "p1"}]
+    audit_events = []
+    with audit.capture(audit_events.append):
+        assert retrieval._retrieve(session, "Faith", ["book-of-mormon"]) == [{"id": "p1"}]
+    assert audit_events[0]["settings"]["dense_model_digest"] == "indexed-model"
+    assert audit_events[1]["settings"] == {"method": "reciprocal rank fusion", "prefetch_limit": 40}
     query = session.post.call_args.kwargs["json"]
     assert sparse_encoder.call_args.kwargs["input_type"] == "query"
     assert query["query"] == {"fusion": "rrf"}

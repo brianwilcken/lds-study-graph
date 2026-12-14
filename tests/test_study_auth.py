@@ -239,6 +239,9 @@ def test_history_only_records_accepted_live_requests(workspace, endpoint, monkey
             latest = history()[0]
             assert latest["session_id"] == failed.json()["session_id"]
             assert latest["status"] == "failed"
+            failure = browser.get(workspace + "/api/research/" + latest["session_id"] + "/record", timeout=3).json()
+            search, = failure["run_record"]["operations"]
+            assert search["outcome"] == "failed" and search["output_version"] is None
             assert "imported" not in latest["settings"]["collections"]
         assert len(history()) == 3
 
@@ -329,6 +332,10 @@ def test_recover_validated_paragraph_from_stalled_worker(workspace, monkeypatch,
             assert final["status"] == "interrupted"
         assert final["commentary"]["paragraphs"] == saved["commentary"]["paragraphs"]
         assert final["revision_id"] == saved["revision_id"]
+        op = final["run_record"]["operations"][-1]
+        assert op["outcome"] == final["status"]
+        assert op["evidence_ids"] == ["b", "a"]
+        assert op["citations"] == [{"paragraph": 1, "passage_ids": ["a"]}]
         research.initialize()
         assert browser.get(url, timeout=3).json() == final
         row, = browser.get(history, timeout=3).json()["sessions"]

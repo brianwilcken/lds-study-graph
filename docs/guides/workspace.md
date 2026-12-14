@@ -112,9 +112,9 @@ only its question and settings.
 
 Reopening a saved revision requires no new search or model call.
 You can bookmark its private link and reopen it after signing in. Searches
-from before D002 and runs that failed before producing a snapshot show
-**No saved evidence**. A completed search with zero matches has an empty
-snapshot.
+from before D002 show **No saved evidence**. If a new search fails before
+saving any passages, **Open run record** shows the failed operation.
+A completed search with zero matches has an empty snapshot.
 
 Sample searches and rejected submissions stay out of history. An accepted
 search can show **No matches** or **Failed**. **Partial results** indicates
@@ -125,6 +125,39 @@ The server stores sessions, revisions, evidence, and commentary in the SQLite da
 by `LDS_STUDY_AUTH_DB`. Keep that file and its backups private. Signing out
 does not remove history. Removing an account detaches its history, so creating
 another account with the same username cannot recover it.
+
+### Trace a saved answer
+
+Open **Run record** above the saved results. Choose **Trace a passage**
+or use **Trace passage** on a saved excerpt. The trace shows where the
+passage appeared in the initial search, the graph paths it helped uncover
+or that led to it, and its use in ranking and commentary. Arrows follow
+the direction of the saved relationships. Select **Cited in paragraph**
+to jump to the corresponding text.
+
+**Exposure only** means the model received an excerpt for commentary and
+no saved paragraph cites it. The model may have received only part of a
+long passage. A prompt record cannot establish the influence of an input.
+For an interrupted answer, the trace covers only the saved paragraphs.
+
+Expand an entry under **Operations** for timestamps, settings, worker
+attempts, identifiers and outcomes. SHA-256 fingerprints identify the
+versions of inputs and outputs. A graph hop takes the previous evidence
+snapshot as input. Its ranking batches have separate fingerprints for
+their candidate inputs and validated selections. The commentary operation
+links the final evidence to the prompt and saved answer.
+
+For Medium and High, expand a graph hop and a batch to see which
+relationships and supporting spans the model selected. A score belongs
+to a relationship. A scored selection can still fall outside the branch
+limit. **Unselected** means a completed batch had no valid selection for
+that candidate. Ask records no inferred reason. Unsent and incomplete
+batches have no model decision. Low skips model ranking.
+
+Records store compact references for unselected candidates. They do not
+store additional copies of the excluded text or raw prompts. Searches
+from before D005 have no run record. Opening an older result does not
+repeat the search or reconstruct missing decisions.
 
 ### Verify D001
 
@@ -215,6 +248,29 @@ routes, including zero matches and outages.
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_agentic_retrieval.py tests/test_study_auth.py -k 'recover or first_send'
+```
+
+### Verify D005
+
+1. In **Ask**, select **Book of Mormon**, enable **Follow graph connections**
+   and choose **Medium**. Ask “What does Alma 32 teach about faith? Include
+   an example from a related passage outside that chapter. Cite the relevant
+   passages in two separate paragraphs.”
+2. After commentary finishes, choose **History → Open answer → Run record**.
+   In **Trace a passage**, pick a cited passage. Follow **Cited in paragraph**
+   and check that the citation returns to the correct passage. Choose
+   **Trace passage** on a graph result to inspect its discovery path.
+3. Pick a passage supplied to commentary that has no citation. Expect
+   **Exposure only**. Expand **Passage search**, a **Graph hop** and
+   **Commentary**. Check the model, timestamps and version fingerprints.
+   Inspect a batch and compare retained and omitted candidates.
+4. Reload and verify the revision and operation IDs are unchanged. Repeat
+   with **Low** to check that the graph hop has no model scores.
+5. Run the isolated tests for a known cited graph passage, an uncited input,
+   an offline replay, candidate limits, incomplete batches, and access checks.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_agentic_retrieval.py tests/test_study_auth.py -k 'trace or run_record or recover'
 ```
 
 ## Load sources

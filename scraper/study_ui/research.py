@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import auth
+from scraper.study_ui import audit, auth
 
 router = APIRouter(prefix="/api/research")
 
@@ -35,6 +34,10 @@ def initialize() -> None:
                     ('running', 'complete', 'no_results', 'partial', 'stopped', 'failed', 'interrupted')),
                 UNIQUE (session_id, revision_number)
             );
+            CREATE TABLE IF NOT EXISTS research_runs (
+                revision_id TEXT PRIMARY KEY REFERENCES research_revisions(revision_id) ON DELETE CASCADE,
+                record TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS research_evidence (
                 revision_id TEXT PRIMARY KEY REFERENCES research_revisions(revision_id) ON DELETE CASCADE,
                 acquired_at TEXT NOT NULL,
@@ -51,7 +54,19 @@ def initialize() -> None:
             );
         """)
         # The workspace runs one server process. No prior runs survive its restart.
+        for row in db.execute("""
+            SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)
+            WHERE status = 'running'
+        """).fetchall():
+            record = json.loads(row["record"])
+            audit.finish(record, "interrupted", audit.now())
+            db.execute("UPDATE research_runs SET record = ? WHERE revision_id = ?",
+                       (_encode(record), row["revision_id"]))
         db.execute("UPDATE research_revisions SET status = 'interrupted' WHERE status = 'running'")
+
+
+def _encode(record):
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
 
 
 @dataclass
@@ -59,19 +74,22 @@ class Run:
     session_id: str
     revision_id: str
     access_role: str
+    record: dict
     model: str | None = None
 
     def observe(self, event: dict, selected_model: str) -> None:
+        if event["type"] == "audit":
+            audit.observe(self.record, event)
         # A selected model may never get a worker or any candidates to score.
         if event.get("active_workers"):
             self.model = selected_model
-        if event.get("model"):
+        if event.get("model") and event.get("action") != "prompt":
             self.model = event["model"]
 
     def checkpoint(self, *, result: dict | None = None, answer: dict | None = None,
                    status: str = "running") -> None:
         """Replace the current snapshot atomically. Late writes cannot reopen a closed revision."""
-        now = datetime.now(timezone.utc).isoformat()
+        now = audit.now()
         with auth.connection() as db:
             updated = db.execute("""
                 UPDATE research_revisions SET status = ?, model = COALESCE(?, model)
@@ -80,6 +98,7 @@ class Run:
             if not updated.rowcount:
                 return
             if result is not None:
+                audit.evidence(self.record, result, now)
                 snapshot = {key: result[key] for key in (
                     "passages", "graph", "graph_expanded", "graph_notice", "exploration_reason", "progress"
                 ) if key in result}
@@ -91,6 +110,7 @@ class Run:
                 """, (self.revision_id, now, self.access_role,
                       json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
             if answer is not None:
+                audit.commentary(self.record, answer, status, now)
                 # Each update contains the full validated prefix, including the final event.
                 db.execute("""
                     INSERT INTO research_commentary
@@ -103,26 +123,35 @@ class Run:
                 """, (self.revision_id, now, answer.get("model") or None, json.dumps(answer["evidence_ids"]),
                       json.dumps(answer["explanation"], ensure_ascii=False), answer.get("notice", "")))
 
+            if status != "running":
+                audit.finish(self.record, status, now)
+            db.execute("UPDATE research_runs SET record = ? WHERE revision_id = ?",
+                       (_encode(self.record), self.revision_id))
+
     def finish(self, status: str, *, answer: dict | None = None) -> None:
         self.checkpoint(status=status, answer=answer)
 
 
 def begin(owner: str, question: str, settings: dict, *, role: str = "normal") -> Run:
-    run = Run(uuid4().hex, uuid4().hex, role)
+    now = audit.now()
+    revision = uuid4().hex
+    run = Run(uuid4().hex, revision, role, audit.begin(revision, question, settings, now))
     with auth.connection() as db:
         db.execute("""
             INSERT INTO research_sessions (session_id, owner, created_at) VALUES (?, ?, ?)
-        """, (run.session_id, owner, datetime.now(timezone.utc).isoformat()))
+        """, (run.session_id, owner, now))
         db.execute("""
             INSERT INTO research_revisions
                 (revision_id, session_id, revision_number, question, settings, status)
             VALUES (?, ?, 1, ?, ?, 'running')
         """, (run.revision_id, run.session_id, question, json.dumps(settings)))
+        db.execute("INSERT INTO research_runs (revision_id, record) VALUES (?, ?)", (revision, _encode(run.record)))
     return run
 
 
 _ROOT = """
     SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.model, r.status,
+           EXISTS (SELECT 1 FROM research_runs a WHERE a.revision_id = r.revision_id) AS has_record,
            EXISTS (SELECT 1 FROM research_evidence e WHERE e.revision_id = r.revision_id) AS has_evidence,
            EXISTS (SELECT 1 FROM research_commentary c
                    WHERE c.revision_id = r.revision_id AND c.paragraphs != '[]') AS has_answer
@@ -133,7 +162,7 @@ _ROOT = """
 
 def _record(row) -> dict:
     return dict(row) | {"settings": json.loads(row["settings"]), "has_evidence": bool(row["has_evidence"]),
-                        "has_answer": bool(row["has_answer"])}
+                        "has_answer": bool(row["has_answer"]), "has_record": bool(row["has_record"])}
 
 
 @router.get("")
@@ -170,10 +199,11 @@ def evidence(session_id: str, request: Request) -> dict:
         row = db.execute("""
             SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.status,
                    e.acquired_at, e.access_role, e.result, c.created_at AS answered_at,
-                   c.model, c.evidence_ids, c.paragraphs, c.notice
+                   c.model, c.evidence_ids, c.paragraphs, c.notice, a.record
             FROM research_sessions s JOIN research_revisions r USING (session_id)
             JOIN research_evidence e USING (revision_id)
             LEFT JOIN research_commentary c USING (revision_id)
+            LEFT JOIN research_runs a USING (revision_id)
             WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
         """, (request.state.user["username"], session_id)).fetchone()
     if row is None:
@@ -191,4 +221,21 @@ def evidence(session_id: str, request: Request) -> dict:
         }
     metadata = {key: row[key] for key in ("session_id", "created_at", "revision_id", "question",
                                          "status", "acquired_at", "access_role")}
-    return metadata | {"settings": json.loads(row["settings"]), "result": result, "commentary": commentary}
+    return metadata | {"settings": json.loads(row["settings"]), "result": result, "commentary": commentary,
+                       "run_record": json.loads(row["record"]) if row["record"] else None}
+
+
+@router.get("/{session_id}/record")
+def record(session_id: str, request: Request) -> dict:
+    """A lookup failure may have a record but no evidence snapshot."""
+    with auth.connection() as db:
+        row = db.execute("""
+            SELECT s.session_id, r.revision_id, r.question, r.status, r.settings, a.record
+            FROM research_sessions s JOIN research_revisions r USING (session_id)
+            JOIN research_runs a USING (revision_id)
+            WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
+        """, (request.state.user["username"], session_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Run record not found.")
+    return {"session_id": session_id, "revision_id": row["revision_id"], "question": row["question"],
+            "status": row["status"], "settings": json.loads(row["settings"]), "run_record": json.loads(row["record"])}

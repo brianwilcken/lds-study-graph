@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from scraper.study_ui import auth, commentary, imports_api, research, retrieval
+from scraper.study_ui import audit, auth, commentary, imports_api, research, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
@@ -180,8 +180,7 @@ def _status(result: dict) -> str:
     return "partial" if result.get("graph_notice") else "complete"
 
 
-def _search_live(request: SearchRequest, selected: list[str], allowed: list[str], run: research.Run) -> dict:
-    result, hits = retrieval.lookup(request.question, selected, request.expand)
+def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str], run: research.Run) -> dict:
     if not hits or not request.expand:
         return result
     run.checkpoint(result=result)
@@ -189,12 +188,15 @@ def _search_live(request: SearchRequest, selected: list[str], allowed: list[str]
 
     def report(event):
         run.observe(event, model)
+        if event["type"] == "audit" and audit.needs_checkpoint(event):
+            run.checkpoint()
         if event["type"] == "hop":
             run.checkpoint(result=event["result"])
 
     exploration = Exploration(result, hits, allowed, request.effort, model, asyncio.Event(), report,
                               checkpoint=lambda snapshot: run.checkpoint(result=snapshot))
-    return asyncio.run(exploration.run())
+    with audit.capture(report):
+        return asyncio.run(exploration.run())
 
 
 def _submit(request: SearchRequest, user: dict, *, stream: bool):
@@ -214,11 +216,12 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
                 return result
         else:
             run = begin(selected, allowed)
+            with audit.capture(lambda event: audit.observe(run.record, event)):
+                result, hits = retrieval.lookup(request.question, selected, request.expand)
             if not stream:
-                result = _search_live(request, selected, allowed, run)
+                result = _explore(request, result, hits, allowed, run)
                 run.checkpoint(result=result, status=_status(result))
                 return result | {"session_id": run.session_id}
-            result, hits = retrieval.lookup(request.question, selected, request.expand)
         return _SearchStream(result, saved=run, model=request.model, hits=hits, collections=allowed,
                              effort=request.effort, owner=owner)
     except retrieval.RetrievalUnavailable as exc:
@@ -272,11 +275,12 @@ def _write_answer(result, model, cancelled, send):
         send({"type": "commentary_paragraph", "paragraph": paragraph, "model": model_name})
 
     try:
-        explanation = commentary.answer(
-            result, model=model, cancelled=cancelled,
-            report=lambda message: send({"type": "status", "message": message}),
-            emit=publish,
-        )
+        with audit.capture(send):
+            explanation = commentary.answer(
+                result, model=model, cancelled=cancelled,
+                report=lambda message: send({"type": "status", "message": message}),
+                emit=publish,
+            )
     except AskWorkerUnavailable as exc:
         explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
     except Exception as exc:
@@ -339,7 +343,8 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
         if explore:
             run = Exploration(result, hits, collections, effort, model, stop, pending.put_nowait,
                               checkpoint=lambda data: pending.put_nowait({"type": "batch", "result": data}))
-            frozen = await run.run()
+            with audit.capture(pending.put_nowait):
+                frozen = await run.run()
             _active.pop(search_id, None)
         pending.put_nowait({"type": "writing", "message": "Writing the cited answer",
                             "reason": frozen.get("exploration_reason"), "notice": frozen.get("graph_notice", "")})
@@ -359,8 +364,14 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
                 saved.observe(event, model)
                 if kind in ("batch", "hop"):
                     await run_in_threadpool(saved.checkpoint, result=event["result"])
-                elif kind == "writing" and explore:
-                    await run_in_threadpool(saved.checkpoint, result=frozen)
+                elif kind == "audit" and audit.needs_checkpoint(event):
+                    await run_in_threadpool(saved.checkpoint)
+                elif kind == "writing":
+                    if explore:
+                        await run_in_threadpool(saved.checkpoint, result=frozen)
+                    audit.observe(saved.record, {"action": "writing", "time": audit.now(),
+                                                "settings": {"requested_model": model}})
+                    await run_in_threadpool(saved.checkpoint)
                 elif kind in ("commentary_paragraph", "commentary"):
                     ids = [p["id"] for p in frozen["passages"]] if event.get("model") else []
                     if kind == "commentary_paragraph":
@@ -373,7 +384,7 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
                         if status == "complete" and event.get("notice"):
                             status = "partial"
                         await run_in_threadpool(saved.finish, status, answer=event | {"evidence_ids": ids})
-            if kind != "batch":
+            if kind not in ("batch", "audit"):
                 events.put_nowait(event)
             if kind == "writing":
                 ready.set()

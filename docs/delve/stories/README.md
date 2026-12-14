@@ -63,7 +63,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - [x] [D002 Reopen the exact evidence and graph](history.md#d002-reopen-the-exact-evidence-and-graph) · [Test it](../../guides/workspace.md#verify-d002)
 - [x] [D003 Read my saved answer with working citations](history.md#d003-read-my-saved-answer-with-working-citations) · [Test it](../../guides/workspace.md#verify-d003)
 - [x] [D004 Recover interrupted work](history.md#d004-recover-interrupted-work) · [Test it](../../guides/workspace.md#verify-d004)
-- [ ] [D005 Trace how a result was produced](history.md#d005-trace-how-a-result-was-produced)
+- [x] [D005 Trace how a result was produced](history.md#d005-trace-how-a-result-was-produced) · [Test it](../../guides/workspace.md#verify-d005)
 
 ### Private libraries and source context
 

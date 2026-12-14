@@ -12,7 +12,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, StrictInt
 
-from scraper.study_ui import ask_workers
+from scraper.study_ui import ask_workers, audit
 
 DEFAULT_MODEL = "gemma4:e4b"
 AskModel = Literal["gemma4:e4b", "gemma4:12b", "gemma4:26b"]
@@ -147,6 +147,10 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
     context = 8192 if model == "gemma4:26b" else 16384
     prompt = _prompt(result, context)
     passage_ids = [row["id"] for row in result["passages"]]
+    options = {"temperature": 0.2, "num_ctx": context, "num_predict": 800}
+    edge_ids = [e["id"] for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
+    audit.report("prompt", model=model, worker=ask_workers.worker_name(url),
+                 prompt_version=audit.version([_SYSTEM_PROMPT, prompt]), settings=options)
     stream = _ParagraphStream()
     paragraphs = []
     complete = False
@@ -164,7 +168,7 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                 json={
                     "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
                     "format": _Commentary.model_json_schema(),
-                    "options": {"temperature": 0.2, "num_ctx": context, "num_predict": 800},
+                    "options": options,
                     "messages": [
                         {"role": "system", "content": _SYSTEM_PROMPT},
                         {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
@@ -172,6 +176,9 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                 },
             ) as response:
                 response.raise_for_status()
+                audit.report("received", model=model, ids=passage_ids,
+                             lengths=[len(item["text"]) for item in prompt["excerpts"]],
+                             edges=edge_ids[:len(prompt["related_graph_edges"])])
                 async for line in response.aiter_lines():
                     if cancelled is not None and cancelled.is_set():
                         raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")

@@ -8,6 +8,7 @@
   <title>Scripture Study Graph</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
+  <script defer src="/assets/run-record.js"></script>
   <script defer src="/assets/workspace.js"></script>
 </head>
 <body>
@@ -75,7 +76,11 @@
               <button id="saved-refresh" type="button" class="button quiet compact" hidden>Refresh progress</button>
               <button id="saved-jump" type="button" class="button quiet compact">Jump to saved connections ↓</button>
             </header>
-            <div class="result-grid">
+            <details class="card" id="run-record">
+              <summary>Run record</summary>
+              <div id="run-body"></div>
+            </details>
+            <div class="result-grid" id="saved-results">
               <div class="reading-column">
                 <article id="saved-answer" class="card" aria-labelledby="saved-answer-heading" hidden>
                   <div class="card-heading">

@@ -9,6 +9,7 @@ from the repository root unless a guide specifies another location.
 | --- | --- |
 | Ask questions, inspect citations, or manage accounts | [Local research workspace](guides/workspace.md) |
 | Reopen saved answers, citations, passages, and graphs | [Private Ask history](guides/workspace.md#private-ask-history) |
+| Trace a passage from discovery to a cited paragraph | [Ask run records](guides/workspace.md#trace-a-saved-answer) |
 | Download general conference talks as JSON | [Collect talks](guides/conference-talks.md) |
 | Compare themes across conferences | [Topic modeling](guides/topic-modeling.md) |
 | Extract entities and relationships from talks and books | [Build the knowledge graph](guides/knowledge-graph.md) |

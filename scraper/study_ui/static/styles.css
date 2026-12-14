@@ -385,3 +385,28 @@ dialog::backdrop { background: #10271f70; }
   .history-status { grid-column: 2; justify-self: start; }
   .import-drop { align-items: flex-start; flex-direction: column; }
 }
+
+#run-record { margin-bottom: 22px; }
+#run-record summary { padding: 14px 18px; font-weight: 600; color: var(--green); cursor: pointer; }
+#run-record summary:hover { background: #f6faf6; }
+#run-body { padding: 4px 18px 16px; font-size: 14px; }
+#run-body dl { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 6px 16px; font-size: 13px; }
+#run-body dt { color: var(--muted); }
+#run-body dd { margin: 0; }
+#run-body h3 { margin: 20px 0 10px; }
+#trace-passage { display: block; width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.trace-output { padding: 12px 16px; background: #f6faf6; border-radius: 8px; margin: 10px 0 18px; }
+.trace-output ol { margin: 0; padding-left: 20px; }
+.trace-output li + li { margin-top: 5px; }
+.trace-output button, #saved-view .passage > button { margin: 10px 8px 0 0; }
+.run-step { padding-left: 12px; border-top: 1px solid var(--line); }
+#run-body .run-step > summary { padding: 10px 0; }
+.run-step p { margin-bottom: 6px; }
+.run-candidate { border-left: 3px solid var(--line); padding-left: 12px; margin: 12px 0; font-size: 13px; }
+#saved-paragraphs p:focus { outline: 2px solid var(--focus); outline-offset: 3px; }
+@media (max-width: 630px) {
+  #run-body dl { grid-template-columns: 1fr; gap: 2px; }
+  #run-body dd { margin-bottom: 6px; }
+  .run-step { padding-left: 4px; }
+}
+#run-body .run-candidate summary { padding: 2px 0; font-size: 12px; }

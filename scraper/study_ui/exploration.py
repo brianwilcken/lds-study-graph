@@ -10,7 +10,7 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 import requests
 
-from scraper.study_ui import ask_workers, commentary, ranking, retrieval
+from scraper.study_ui import ask_workers, audit, commentary, ranking, retrieval
 
 _LOG = logging.getLogger(__name__)
 Effort = Literal["low", "medium", "high"]
@@ -51,12 +51,14 @@ class _State(TypedDict):
     frontier: dict[str, list]
     candidates: dict[int, Candidate]
     scores: list
+    batches: list
 
 
 class Exploration:
     def __init__(self, result, hits, collections, effort: Effort, model, stop, report, *, checkpoint=None):
-        self.depth, seconds = BUDGETS[effort]
-        self.deadline = monotonic() + seconds if seconds else None
+        self.effort = effort
+        self.depth, self.seconds = BUDGETS[effort]
+        self.deadline = monotonic() + self.seconds if self.seconds else None
         self.question = result["question"]
         self.hits = hits
         self.collections = collections
@@ -113,11 +115,20 @@ class Exploration:
     def candidates(self, rows, frontier):
         candidates = {}
         number = 0
+        skipped = []
         for row in rows:
             source, target = row["source"]["id"], row["target"]["id"]
             if source not in frontier:
                 source, target = target, source
-            if source not in frontier or row["relationship_id"] in self.visited:
+            if source not in frontier:
+                continue
+            duplicate = row["relationship_id"] in self.visited
+            if duplicate or len(candidates) >= _MAX_BATCHES * _BATCH_SIZE:
+                refs = [e["excerpt"]["id"] for e in row["excerpts"]
+                        if e["excerpt"]["collection"] in self.collections]
+                if refs:
+                    skipped.append({"edge_id": f'relationship-{row["relationship_id"]}', "source_ids": refs,
+                                    "decision": "duplicate" if duplicate else "candidate_limit"})
                 continue
             evidence = {}
             for support in row["excerpts"]:
@@ -139,8 +150,8 @@ class Exploration:
             if evidence:
                 self.visited.add(row["relationship_id"])
                 candidates[len(candidates) + 1] = Candidate(row, frontier[source], target, evidence)
-            if len(candidates) == _MAX_BATCHES * _BATCH_SIZE:
-                break
+        if skipped:
+            audit.report("skipped", items=skipped)
         return candidates
 
     def progress(self, hop, total=0, done=0, workers=(), found=0):
@@ -148,10 +159,22 @@ class Exploration:
                      "completed_batches": done, "total_batches": total, "active_workers": list(workers),
                      "evidence_found": len(self.graph.passages) - len(self.hits) + found})
 
+    def start_hop(self, hop, frontier):
+        settings = {"effort": self.effort, "collections": self.collections, "hop_limit": self.depth,
+                    "time_limit_seconds": self.seconds}
+        if self.depth == 1:
+            settings.update(passage_limit=retrieval._EXPANSION_LIMIT, ranking=False)
+        else:
+            settings.update(ranking=True, candidate_limit=_BATCH_SIZE * _MAX_BATCHES, batch_size=_BATCH_SIZE,
+                            branch_limit=_BRANCHES, minimum_score=ranking.MIN_SCORE)
+        audit.report("hop_start", hop=hop, settings=settings,
+                     seed_ids=[f"entity-{i}" for i in frontier] or [hit["id"] for hit in self.hits])
+        self.progress(hop)
+
     async def prepare(self, state: _State):
         frontier = state["frontier"]
         hop = state["hop"] + 1
-        self.progress(hop)
+        self.start_hop(hop, frontier)
         data = await self.read(self.fetch, frontier)
         candidates = {}
         if data:
@@ -160,15 +183,32 @@ class Exploration:
                 frontier = self.graph.start(seeds)
             self.expanded.update(frontier)
             candidates = self.candidates(rows, frontier)
-        return {"hop": hop, "candidates": candidates}
+        return {"hop": hop, "candidates": candidates, "batches": self.batches(candidates)}
 
     def batches(self, candidates):
         compact = self.model == "gemma4:26b"
-        recent = list(self.graph.passages.values())[-8:]
-        known = [p["quote"][:60] for p in recent[-3:]] if compact else [p["quote"][:100] for p in recent]
+        count, length = (3, 60) if compact else (8, 100)
+        recent = list(self.graph.passages.values())[-count:]
+        known = [p["quote"][:length] for p in recent]
         prompts = [item.prompt(key, compact) for key, item in candidates.items()]
-        return [{"question": self.question, "known": known, "candidates": prompts[i:i + _BATCH_SIZE]}
-                for i in range(0, len(prompts), _BATCH_SIZE)]
+        batches = [{"question": self.question, "known": known, "candidates": prompts[i:i + _BATCH_SIZE]}
+                   for i in range(0, len(prompts), _BATCH_SIZE)]
+
+        def reference(key):
+            item = candidates[key]
+            row = item.row
+            via = row["target"]["id"] if item.neighbor == row["source"]["id"] else row["source"]["id"]
+            return {"number": key, "relationship": _relationship(row), "edge_id": f'relationship-{row["relationship_id"]}',
+                    "via": f"entity-{via}", "paths": self.graph.paths.get(via, []),
+                    "evidence": [audit.reference(p) | {"number": n} for n, p in item.evidence.items()]}
+
+        audit.report("plan", known_ids=[p["id"] for p in recent],
+                     settings=ranking.options(self.model) | {"max_picks": ranking.MAX_PICKS,
+                                                             "context_chars": length},
+                     batches=[{"input_version": audit.version(batch),
+                               "candidates": [reference(c["candidate_id"]) for c in batch["candidates"]]}
+                              for batch in batches])
+        return batches
 
     async def score(self, state: _State):
         candidates = state["candidates"]
@@ -177,7 +217,7 @@ class Exploration:
         if state["hop"] == 1:
             models = await self.read(ask_workers.commentary_models, commentary.preferred_worker(), self.model, None)
             self.hosts = list(models or {})[:4]
-        batches = self.batches(candidates)
+        batches = state["batches"]
         completed = 0
 
         def progress(done, workers, scores):
@@ -205,6 +245,7 @@ class Exploration:
         # On Pluto a 26B prompt can take most of Medium's 45 seconds.
         first_share = 2.85 if self.model == "gemma4:26b" else 2
         limit = min(self.deadline, now + share * (first_share if state["hop"] == 1 else 1.25))
+        audit.report("budget", seconds=round(max(0, limit - now), 3))
         scores = await ranking.score(batches, self.hosts, self.model, limit, self.stop, progress)
         if not self.hosts:
             self.reason = "unavailable"
@@ -259,6 +300,7 @@ class Exploration:
     async def merge(self, state: _State):
         frontier = self.apply_scores(self.graph, state["candidates"], state["scores"])
         self.report({"type": "hop", "hop": state["hop"], "result": self.graph.snapshot()})
+        audit.report("hop_end", outcome=self.finished() or "complete")
         return {"frontier": frontier}
 
     def route(self, state: _State):
@@ -268,11 +310,15 @@ class Exploration:
         result = self.graph.result
         try:
             if self.depth == 1:
-                self.progress(1)
-                expanded = await self.read(retrieval.expand_low, result, self.hits, self.collections)
+                self.start_hop(1, {})
+                skipped = []
+                expanded = await self.read(retrieval.expand_low, result, self.hits, self.collections, skipped)
                 if expanded:
+                    if skipped:
+                        audit.report("skipped", items=skipped)
                     result = expanded
                     self.report({"type": "hop", "hop": 1, "result": result})
+                audit.report("hop_end", outcome=self.finished() or "complete")
             else:
                 workflow = StateGraph(_State)
                 workflow.add_node("prepare", self.prepare)
@@ -287,6 +333,7 @@ class Exploration:
         except Exception:
             _LOG.warning("Graph exploration failed", exc_info=True)
             self.reason = "error"
+            audit.report("hop_end", outcome="error")
             result = self.graph.snapshot()
         reason = self.finished() or ("deadline" if self.partial_hop else "complete")
         notice = {

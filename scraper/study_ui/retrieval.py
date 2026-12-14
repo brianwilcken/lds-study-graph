@@ -18,7 +18,7 @@ from scraper.index_qdrant import (
     _validate_collection_config,
 )
 from scraper.study_ui.graph import PassageGraph
-from scraper.study_ui import ask_workers, source_catalog
+from scraper.study_ui import ask_workers, audit, source_catalog
 from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints
 
 
@@ -125,6 +125,7 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
             "Passage search is unavailable. Check Qdrant and its embedding configuration."
         ) from exc
 
+    audit.report("search_settings", settings={**_MODEL_METADATA, "dense_model_digest": digest})
     dense = _query_dense(session, question, digest)
     sparse = _query_sparse(session, question)
 
@@ -140,6 +141,10 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
         ]
         query["query"] = {"fusion": "rrf"}
         del query["using"]
+    audit.report("search_settings", settings={
+        "method": "reciprocal rank fusion" if "prefetch" in query else "dense",
+        "prefetch_limit": query["prefetch"][0]["limit"] if "prefetch" in query else None,
+    })
     try:
         response = session.post(f"{index}/points/query", json=query, timeout=_TIMEOUT)
         response.raise_for_status()
@@ -253,7 +258,7 @@ class EvidenceGraph:
         }
 
 
-def expand_low(result: dict, hits: list[dict], collections: list[str]) -> dict:
+def expand_low(result: dict, hits: list[dict], collections: list[str], skipped=None) -> dict:
     graph = EvidenceGraph(result, collections)
     graph.load_titles()
     with requests.Session() as session:
@@ -274,6 +279,10 @@ def expand_low(result: dict, hits: list[dict], collections: list[str]) -> dict:
                         graph.passages[passage_id] = _passage(passage_id, extra, "graph", graph.titles)
                     if passage_id in graph.passages:
                         evidence[passage_id] = graph.passages[passage_id]
+                    elif skipped is not None:
+                        skipped.append({"edge_id": f'relationship-{row["relationship_id"]}',
+                                        "decision": "passage_limit", "passage_id": passage_id,
+                                        "collection": extra["collection"]})
                 if evidence:
                     graph.connect(row, evidence)
     return graph.snapshot()
@@ -286,6 +295,7 @@ def lookup(question: str, collections: list[str], expand: bool) -> tuple[dict, l
     }
     if not collections:
         return result, []
+    audit.report("search_settings", settings={"passage_limit": _DIRECT_LIMIT})
     titles = source_titles(import_root()) if "imported" in collections else {}
     with requests.Session() as session:
         session.trust_env = False

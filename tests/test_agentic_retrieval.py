@@ -417,6 +417,14 @@ def test_recover_completed_batch_mid_hop(monkeypatch, research_db, ending, statu
     assert len(requests) == 2
     after = research.evidence(run.session_id, reader)
     assert after["status"] == status
+    hop = after["run_record"]["operations"][1]
+    complete, unfinished = hop["batches"]
+    assert complete["outcome"] == "complete"
+    assert complete["candidates"][0]["decision"] == "retained"
+    assert complete["candidates"][0]["score"] == 5
+    assert unfinished["outcome"] == {"disconnect": "interrupted", "stop": "stopped", "deadline": "deadline"}[ending]
+    assert unfinished["attempts"][0]["outcome"] == unfinished["outcome"]
+    assert all("score" not in item and "decision" not in item for item in unfinished["candidates"])
     assert after["result"]["graph"] == snapshot["graph"]
     assert after["result"]["passages"] == snapshot["passages"]
     if ending == "disconnect":
@@ -451,3 +459,41 @@ def test_disconnect_at_first_send_preserves_retrieval(monkeypatch, research_db, 
     assert record["status"] == "interrupted"
     assert record["result"]["passages"] == initial()["passages"]
     assert not app._active and not worker_pools.snapshot()
+
+
+def test_run_record_distinguishes_branch_cap_candidate_cap_and_unsent(monkeypatch, research_db):
+    from scraper.study_ui import research
+
+    monkeypatch.setattr(app, "_MODE", "live")
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: {BOOK})
+    monkeypatch.setattr(retrieval, "lookup", lambda *_: (initial(), [{"id": "p"}]))
+    monkeypatch.setattr(exploration, "_BRANCHES", 1)
+    monkeypatch.setattr(exploration, "_MAX_BATCHES", 1)
+    db = graph(monkeypatch)
+    rows = [relation(n, 0, n) for n in range(1, 8)] + [relation("private", 0, 8, "imported")]
+    db.candidates.side_effect = [rows, [], rows]
+    rank = AsyncMock(return_value=[(5, 1, [1]), (4, 2, [2])])
+    monkeypatch.setattr(ranking, "rank", rank)
+    browser = Mock()
+    browser.state.user = {"username": "reader", "role": "normal"}
+    request = app.SearchRequest(question="Faith?", collections=[BOOK], effort="medium", model=MODEL)
+
+    def run():
+        result = app.search(request, browser)
+        record = research.record(result["session_id"], browser)["run_record"]
+        assert "private" not in json.dumps(record)
+        return record["operations"][1]
+
+    hop = run()
+    assert hop["settings"]["candidate_limit"] == 6
+    assert hop["skipped"] == [{"edge_id": "relationship-7", "source_ids": ["7"], "decision": "candidate_limit"}]
+    first, second, *_ = hop["batches"][0]["candidates"]
+    assert first["decision"] == "retained" and first["score"] == 5
+    assert second["decision"] == "branch_limit" and second["score"] == 4
+    ask_workers.commentary_models.return_value = {}
+    unavailable = run()
+    batch, = unavailable["batches"]
+    assert unavailable["outcome"] == batch["outcome"] == "unavailable"
+    assert batch["attempts"] == [] and batch["model"] is None
+    assert all("score" not in row and "decision" not in row for row in batch["candidates"])
+    rank.assert_awaited_once()
