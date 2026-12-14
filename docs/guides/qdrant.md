@@ -6,11 +6,11 @@ Use [conference talks](conference-talks.md) or the [prepared corpus](knowledge-g
 as input. Check that the [embedding services](../operations/embeddings.md)
 are available before starting the indexer.
 
-Run the indexer from the repository root on Ceres. The pilot indexes four
+Run the indexer from the repository root on Jupiter. The pilot indexes four
 conference chunks and four prepared corpus chunks in `lds_passages`.
 
 ```bash
-docker compose up -d --wait qdrant
+~/.local/bin/lds-study-compose up -d --wait qdrant
 .venv/bin/python -m scraper.index_qdrant \
   --talks data/all-talks.json --corpus data/retrieval/corpus.json \
   --ollama-url http://192.168.68.59:11434 \
@@ -29,6 +29,13 @@ The `chunk_id` and `talk_id` payload fields let conference results link to
 Neo4j. FastEmbed processes the sparse windows in small batches to limit
 memory use. Rerunning skips points whose text and metadata already match.
 Use a new `--collection` name if you change embedding models.
+
+The [embeddings watcher](../operations/pipelines.md#import-files-from-the-drop-folder)
+also indexes personal documents in this collection. The `personal` payload
+collection and `document_id` identify each private source. Ask authorizes the
+selected IDs from the account database and applies the selection to both
+prefetches and the fused query. Direct Qdrant access bypasses workspace
+permissions. Keep the service on loopback and protect backups as private data.
 
 ```bash
 curl --fail-with-body -sS http://127.0.0.1:6333/collections/lds_passages

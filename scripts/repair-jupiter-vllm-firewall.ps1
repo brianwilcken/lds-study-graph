@@ -1,4 +1,4 @@
-# Run in administrator PowerShell on Jupiter. Safe to run repeatedly.
+# Historical Ceres-to-Jupiter deployment only. The current coordinator uses a local tunnel.
 # Keep Docker's explicit block on every TCP port except the scoped vLLM port.
 # UDP and Hyper-V rules are unchanged.
 #Requires -RunAsAdministrator

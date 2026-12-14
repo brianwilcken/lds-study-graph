@@ -99,7 +99,7 @@ LIMIT 25;
 
 ## Update Neo4j from the latest corpus extraction
 
-Run this from the repository root on Ceres after setting up Neo4j above. It
+Run this from the repository root on Jupiter after setting up Neo4j above. It
 loads nodes, relationships, and source evidence from the prepared corpus,
 including the standard works, *Jesus the Christ*, and the other books and
 resources. The extractor publishes a cumulative
@@ -108,10 +108,10 @@ The most recent `Published` line in `data/knowledge-graph/corpus/run.log`
 shows which collection the snapshot covers.
 
 ```bash
-docker compose up -d --wait neo4j &&
+~/.local/bin/lds-study-compose up -d --wait neo4j &&
 .venv/bin/python -m scraper.export_neo4j \
   data/knowledge-graph/corpus/knowledge-graph-corpus.json &&
-docker compose exec -T neo4j sh -c \
+~/.local/bin/lds-study-compose exec -T neo4j sh -c \
   'NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")" cypher-shell --fail-fast -a bolt://127.0.0.1:7687 -u neo4j -d neo4j' \
   < data/knowledge-graph/corpus/neo4j-import.cypher
 ```

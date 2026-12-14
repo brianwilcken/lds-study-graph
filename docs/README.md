@@ -29,7 +29,7 @@ handles both steps for central uploads. Personal files in **My library** stay pr
   Docling, the multi-GPU queue, and vLLM deployment.
 - [Serve embeddings](operations/embeddings.md) covers local FastEmbed,
   NEPTUNE, and Saturn.
-- [Set up SSH access to Pluto](operations/pluto-ssh.txt) from Ceres.
+- [Set up SSH access to Pluto](operations/pluto-ssh.txt) from Jupiter.
 - [Migrate from Ceres to Jupiter](operations/jupiter-migration.md) covers
   backup, restoration, and cutover.
 

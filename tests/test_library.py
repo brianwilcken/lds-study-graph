@@ -462,3 +462,149 @@ def test_private_media_reuses_controller_failover_and_worker_reservations(worksp
         assert not pipeline.active
         assert client.get(f"{BASE}/{identifier}").json()["passages"] == 1
         assert not corpus_queue.jobs_in_order(pipeline.queue)
+
+
+def test_private_index_uses_shared_watcher_retries_and_skips_detached(workspace, tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import os
+    from types import SimpleNamespace
+    from scraper.index_qdrant import _corpus_passages
+
+    queue = imports_api.DEFAULT_QUEUE
+    monkeypatch.setattr(corpus_queue, "PIPELINE_LOCKS", {"embeddings": tmp_path / "embedding.lock"})
+    attempts = []
+
+    @contextmanager
+    def index(command, **kwargs):
+        assert command[3:6] == ["scraper.index_qdrant", "--corpus", str(directory / "prepared.json")]
+        assert command[command.index("--pause-file") + 1] == str(queue / PAUSED_FILE)
+        assert "--cluster-workers" in command and kwargs["pass_fds"]
+        assert kwargs["stdout"].name == str(directory / "embeddings.log")
+        revision = command[command.index("--library-revision") + 1]
+        point, = _corpus_passages(directory / "prepared.json", revision)
+        assert point[1]["source_revision"] == revision and point[1]["document_id"] == directory.name
+        attempts.append(point)
+        yield SimpleNamespace(pid=os.getpid(), wait=lambda: int(len(attempts) == 1))
+
+    def run(stage="embeddings"):
+        return corpus_queue.run_next(queue, stage, library_db=auth.database_path())
+
+    with browser() as client:
+        sign_in(client, "reader")
+        identifier = upload(client, "Faith.txt", b"Private text").json()["id"]
+        url = f"{BASE}/{identifier}"
+        directory = library.root() / identifier
+        assert not completed(client, identifier)["searchable"]
+        with pytest.raises(ValueError):
+            list(_corpus_passages(directory / "prepared.json", "wrong revision"))
+        monkeypatch.setattr(corpus_queue.subprocess, "Popen", index)
+        assert not run("graph")
+        set_paused(queue / PAUSED_FILE, True)
+        assert not run()
+        set_paused(queue / PAUSED_FILE, False)
+        assert run() and not run()
+        assert client.get(url).json()["state"] == "failed"
+        assert client.get("/api/workspace").json()["documents"] == {}
+        assert client.post(url + "/retry", headers=WRITE).status_code == 202
+        assert run() and attempts[0] == attempts[1] and not run()
+        assert client.get(url).json()["searchable"]
+        assert client.get("/api/workspace").json()["documents"] == {identifier: "Faith.txt"}
+        assert not (queue / "jobs").exists()
+        second = upload(client, "More.txt", b"Detach before indexing.").json()["id"]
+        completed(client, second)
+        with auth.connection() as db:
+            db.execute("DELETE FROM users WHERE username='reader'")
+            db.execute("INSERT INTO users VALUES ('reader', 'normal', X'', X'')")
+        assert not run()
+        sign_in(client, "reader")
+        assert client.get("/api/workspace").json()["documents"] == {}
+        assert client.post("/api/search", headers=WRITE, json={
+            "question": "Faith?", "collections": [], "document_ids": [identifier]}).status_code == 404
+
+
+def test_ask_filters_personal_evidence_before_commentary_and_saves_acquisition(workspace, monkeypatch):
+    from scraper.index_qdrant import _corpus_passages
+    from scraper.study_ui import commentary
+
+    book = "book-of-mormon"
+    central = {"id": "central", "payload": {"collection": book, "title": "Alma", "kind": "scripture",
+                                             "text": "Central evidence", "chunk_id": "central"}}
+    points = [central, {"id": "restricted", "payload": central["payload"] | {
+        "collection": "imported", "text": "Restricted central import"}}]
+    prompts = []
+
+    def answer(result, **options):
+        prompts.append(commentary._prompt(result))
+        return {"model": "gemma4:12b", "explanation": [{"text": "Two sources.", "citations": [
+            p["id"] for p in result["passages"]]}], "notice": ""}
+
+    monkeypatch.setattr(commentary, "answer", answer)
+    # Return even forbidden hits to exercise the independent result check.
+    lookup = Mock(return_value=points)
+    monkeypatch.setattr(retrieval, "_retrieve", lookup)
+    users = ("reader", "admin")
+    ids = {}
+    sessions = {}
+    with browser() as client:
+        for user in users:
+            sign_in(client, user)
+            identifier = upload(client, user + ".txt", (user + " private words").encode()).json()["id"]
+            ids[user] = identifier
+            completed(client, identifier)
+            assert client.get("/api/workspace").json()["documents"] == {}
+            directory = library.root() / identifier
+            assert client.post("/api/search", json={"question": "Faith?", "document_ids": [identifier]},
+                               headers=WRITE).status_code == 404
+            source = json.loads((directory / "prepared.json").read_text())["documents"][0]
+            point, = _corpus_passages(directory / "prepared.json", source["source_revision"])
+            points.extend([{"id": point[0], "payload": point[1]},
+                           {"id": "stale", "payload": point[1] | {"source_revision": "old", "text": "stale"}}])
+            (directory / "embeddings.done").touch()
+            client.post(f"{BASE}/{identifier}/title", headers=WRITE, json={"title": user + " diary"}).raise_for_status()
+        assert not lookup.called
+        for user, other in (users, users[::-1]):
+            sign_in(client, user)
+            mine = ids[user]
+            theirs = ids[other]
+            catalog = client.get("/api/workspace").json()
+            assert catalog["documents"] == {mine: user + " diary"}
+            assert ("imported" in catalog["collections"]) == (user == "admin")
+            body = {"question": "Faith?", "collections": [book], "document_ids": [mine], "expand": False}
+            for path in ("/api/search", "/api/search/stream"):
+                bad = client.post(path, json=body | {"document_ids": [mine, theirs]}, headers=WRITE)
+                assert bad.status_code == 404 and theirs not in bad.text
+                if user == "reader":
+                    assert client.post(path, json=body | {"collections": ["imported"]}, headers=WRITE).status_code == 403
+            assert client.get("/api/research").json()["sessions"] == []
+            response = client.post("/api/search/stream", json=body, headers=WRITE)
+            events = [json.loads(line) for line in response.iter_lines()]
+            assert events[-1]["type"] == "commentary"
+            sessions[user] = events[0]["session_id"]
+            passages = events[0]["result"]["passages"]
+            assert [row["title"] for row in passages] == ["Alma", user + " diary"]
+            assert [e["text"] for e in prompts[-1]["excerpts"]] == ["Central evidence", user + " private words"]
+            assert lookup.call_args.args[-1] == [mine]
+            assert theirs not in response.text and other + " diary" not in response.text
+            assert client.get(passages[1]["url"]).content == (user + " private words").encode()
+            assert client.get(f"{BASE}/{theirs}/source").status_code == 404
+            assert client.post("/api/search", json=body | {"document_ids": []},
+                               headers=WRITE).json()["passages"] == passages[:1]
+            private = client.post("/api/search", json=body | {"collections": [], "expand": True,
+                                  "follow_other_sources": True}, headers=WRITE).json()
+            assert private["passages"] == passages[1:] and not private["graph"]["nodes"]
+
+    with browser() as client:
+        for user, other in (users, users[::-1]):
+            sign_in(client, user)
+            client.post(f"{BASE}/{ids[user]}/title", headers=WRITE, json={"title": "New title"}).raise_for_status()
+            saved = client.get("/api/research/" + sessions[user] + "/evidence").json()
+            assert saved["acquired_at"] and saved["settings"]["documents"][ids[user]]["title"] == user + " diary"
+            private = saved["result"]["passages"][1]
+            assert private["title"] == user + " diary" and private["quote"] == user + " private words"
+            assert private["id"] in saved["commentary"]["paragraphs"][0]["citations"]
+            search = saved["run_record"]["operations"][0]
+            assert search["settings"]["document_ids"] == [ids[user]]
+            assert search["sources"][1]["source_revision"] == private["source"]["source_revision"]
+            assert ids[other] not in json.dumps(saved)
+            for suffix in ("", "/evidence", "/record"):
+                assert client.get("/api/research/" + sessions[other] + suffix).status_code == 404

@@ -15,6 +15,8 @@ WORKERS = (
     ("Callisto", "192.168.68.74"),
 )
 SHUTDOWN_WORKERS = tuple(worker for worker in WORKERS if worker != COORDINATOR)
+VISION_HOSTS = (COORDINATOR[0], "Saturn", "Venus")
+SPEECH_HOSTS = (COORDINATOR[0], "Venus", "Saturn")
 SSH_DIR = Path.home() / ".ssh"
 IDENTITY = SSH_DIR / "lds_cluster"
 HOST_KEYS = SSH_DIR / "lds_cluster_known_hosts"

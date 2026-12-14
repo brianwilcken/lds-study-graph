@@ -14,6 +14,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
+from scraper.corpus_queue import requeue_stage, stage_status
 from scraper.import_store import FORMATS, clean_title, import_root
 from scraper.library_store import processing_state, root
 from scraper.pipeline_control import PAUSED_FILE
@@ -61,8 +62,17 @@ def _status(row) -> dict:
     record = processing_state(directory)
     state = record["state"]
     notice = record.get("progress") or ""
+    searchable = False
     if state == "prepared":
         state = "ready"
+        stage = stage_status(directory, "embeddings")
+        searchable = stage == "done"
+        if stage == "failed":
+            state = "failed"
+            notice = "Search indexing failed. Retry to resume from the saved passages."
+        elif not searchable:
+            notice = ("Search indexing is paused." if (imports_api.DEFAULT_QUEUE / PAUSED_FILE).exists()
+                      else "Indexing passages for Ask.")
     elif state == "failed" and not (directory / "retry").exists():
         # Detailed parser errors may contain host paths or worker addresses.
         notice = "Preparation failed. The original is available. You can retry this import."
@@ -83,7 +93,31 @@ def _status(row) -> dict:
         notice = "Waiting for the import controller to restart."
     title = row["title"] if row["title"] is not None else record.get("page_title")
     return dict(row) | {"title": title or None, "state": state, "passages": record.get("passages", 0),
-                        "notice": notice, "html_review": record.get("html_review")}
+                        "notice": notice, "searchable": searchable, "html_review": record.get("html_review")}
+
+
+def searchable(owner: str, identifiers: list[str] | None = None) -> dict[str, dict]:
+    """Resolve access from the live registry. Never cache personal source choices."""
+    wanted = set(identifiers) if identifiers is not None else None
+    documents = {}
+    if root().is_dir():
+        with auth.connection() as db:
+            rows = db.execute("""SELECT id, name, title, sha256 FROM library_documents
+                                 WHERE owner=? ORDER BY created_at DESC, id""", (owner,)).fetchall()
+        for row in rows:
+            identifier = row["id"]
+            if wanted is not None and identifier not in wanted:
+                continue
+            directory = root() / identifier
+            if stage_status(directory, "embeddings") != "done":
+                continue
+            record = processing_state(directory)
+            if record["state"] == "prepared":
+                documents[identifier] = {"title": row["title"] or record.get("page_title") or row["name"],
+                                         "revision": row["sha256"]}
+    if wanted is not None and wanted != documents.keys():
+        raise HTTPException(404, "A selected library document is unavailable. Refresh the source list.")
+    return documents
 
 
 def _owned(identifier: str, request: Request) -> dict:
@@ -169,7 +203,10 @@ def status(identifier: str, request: Request) -> dict:
 def retry(identifier: str, request: Request) -> dict:
     row = _owned(identifier, request)
     directory = root() / row["id"]
-    if processing_state(directory)["state"] != "failed":
+    state = processing_state(directory)["state"]
+    if state == "prepared" and requeue_stage(directory, "embeddings"):
+        return _status(row)
+    if state != "failed":
         raise HTTPException(409, "Only failed imports can be retried.")
     (directory / "retry").touch()
     return _status(row)

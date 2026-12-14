@@ -51,7 +51,14 @@ dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
 if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
 digest as the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. The workspace displays those matches
-before looking up their entities in Neo4j.
+before looking up central sources in Neo4j.
+
+Under **Search sources**, select individual searchable documents from
+**My library** to include them alongside central sources. Personal documents
+start unchecked. To search only your own documents, select **Clear** beside
+**Central sources**. A single ranking covers all selected sources. A selected
+document can fall outside the top eight matches. Graph exploration currently
+uses central sources only.
 
 With **Follow graph connections** enabled, choose **Effort** independently
 of **Model**. Low follows one relationship using the fast path. Medium scores
@@ -298,15 +305,16 @@ to display the filename again.
 | --- | --- |
 | Queued | Waiting for the import controller or an available worker. Pausing the pipeline also pauses dispatch for personal files. |
 | Preparing | The controller is extracting text, reviewing HTML, transcribing audio, or running OCR. The list refreshes automatically. |
-| Prepared | The private copy has passages. HTML entries also show how many passages passed review. |
+| Indexing | The private copy has passages and is waiting for or undergoing search indexing. HTML entries also show how many passages passed review. |
+| Searchable | Ask can search the document when you select it. |
 | Failed | Check the message, open the saved original, or select **Retry** to resume from saved work. |
 
 Personal and central files use [one import pipeline](../operations/pipelines.md#import-files-from-the-drop-folder).
-Cluster workers receive the content needed for HTML review, OCR, or audio
-transcription. Personal originals, checkpoints, and passages stay in owner-only
-storage. **Ask** cannot search personal files yet. They stay out of central
-imports, Qdrant, Neo4j, and shared caches. Use **Imports** only for material
-intended for central publication.
+Cluster workers receive the content needed for HTML review, OCR, audio
+transcription, embeddings and commentary. Originals and checkpoints stay
+in private storage. Qdrant holds the passages and vectors. Ask checks ownership
+before searching, and opening a citation checks access to the saved copy again.
+Personal documents stay out of central **Imports** and Neo4j.
 
 Back up the account database (`LDS_STUDY_AUTH_DB`) and the
 adjacent directory with `.library` appended to its name, by default
@@ -319,7 +327,7 @@ library.
 ### Verify D006
 
 1. Sign in as a normal user. In **My library**, upload a small `.txt` file
-   containing a few sentences. Wait for **Prepared** and a passage count.
+   containing a few sentences. Wait for **Searchable** and a passage count.
 2. Select **Rename**, save a distinctive title, and reload. Open the title,
    check the text, and copy the original's URL. Upload the same file again
    and check that you still have one entry with your saved title.
@@ -332,7 +340,7 @@ library.
    confirm that the first user's title is unchanged after a refresh.
 5. In **My library**, paste
    `https://www.churchofjesuschrist.org/study/scriptures/bofm/alma/32?lang=eng`
-   and select **Import URL**. Check the title, **Prepared** status, and HTML
+   and select **Import URL**. Check the title, **Searchable** status, and HTML
    review counts. Select the title to download the saved HTML. Select **Open original**
    to visit the chapter. Verify the other account cannot access the saved copy.
 6. Upload a short recording of speech and a scanned PDF with legible text.
@@ -345,9 +353,27 @@ library.
 .venv/bin/python -m pytest -q tests/test_library.py tests/test_web_import.py tests/test_import_dropbox.py
 ```
 
+### Verify D007
+
+1. In **My library**, upload a text file called `Journal.txt` with a distinctive
+   sentence, such as “At Cedarbrook I followed Nephi’s example of going and
+   doing by helping a neighbor.” Wait for **Searchable**.
+2. Return to **Ask**. Check that **My library** lists the journal unchecked.
+   Select it, clear the central sources, then select **Book of Mormon**.
+   Ask “How did the Cedarbrook journal writer apply 1 Nephi 3:7? Cite both
+   sources.” Check the supporting passages, including the **My library** label.
+3. Open the journal title to verify the saved original. In **History**, reopen
+   the result and check the excerpt and **Source details**. Rename the document.
+   New searches should use the new title. The saved result keeps the old one.
+4. In another browser profile, use a second account and upload a different
+   journal. Confirm each account sees only its own library in Ask, even when
+   one has elevated access. Searching only that journal should return only
+   its passages. The other account's saved copy and history links should
+   return HTTP 404 from the API.
+
 ## Load sources
 
-The source picker lists collections after their passages are indexed in Qdrant
+The source picker lists central collections after their passages are indexed in Qdrant
 and their extraction is published in Neo4j. Check the **Imports** page for
 queued material. Use the [indexing command](qdrant.md)
 to populate Qdrant and the [graph import](neo4j.md) to load Neo4j.
@@ -357,7 +383,8 @@ original publications. The live graph inspector is read-only.
 Use the workspace’s **Imports** page with an elevated account to drop files and track text
 preparation, graph extraction, Qdrant, and Neo4j. The desktop drop folder
 feeds the same pipeline. See the [import runbook](../operations/pipelines.md#import-files-from-the-drop-folder).
-On Ceres, run `bash scripts/start_import_pipeline.sh` to start the pipeline.
+On Jupiter, use the [worker launcher](../operations/pipelines.md#import-files-from-the-drop-folder)
+with the dedicated Docker engine. The web service runs separately.
 The historical conference reports resume through this queue.
 
 ## Accounts and roles

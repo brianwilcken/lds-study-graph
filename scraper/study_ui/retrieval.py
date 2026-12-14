@@ -109,8 +109,21 @@ def ready_collections() -> frozenset[str]:
         raise RetrievalUnavailable("Source availability could not be verified. Check Neo4j and Qdrant.") from exc
 
 
-def _retrieve(session: requests.Session, question: str, collections: list[str]) -> list[dict]:
+def _source_filter(collections: list[str], document_ids: list[str]) -> dict:
+    if "personal" in collections or not (collections or document_ids):
+        raise ValueError("A scoped selection is required for passage search")
+    central = {"must": [{"key": "collection", "match": {"any": collections}}]}
+    if not document_ids:
+        return central
+    private = {"must": [{"key": "collection", "match": {"value": "personal"}},
+                        {"key": "document_id", "match": {"any": document_ids}}]}
+    return {"should": [central, private]} if collections else private
+
+
+def _retrieve(session: requests.Session, question: str, collections: list[str],
+              document_ids: list[str] | None = None) -> list[dict]:
     index = _index_url()
+    source_filter = _source_filter(collections, document_ids or [])
 
     try:
         response = session.get(index, timeout=_TIMEOUT)
@@ -129,7 +142,6 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
     dense = _query_dense(session, question, digest)
     sparse = _query_sparse(session, question)
 
-    source_filter = {"must": [{"key": "collection", "match": {"any": collections}}]}
     query = {
         "query": dense, "using": "dense", "filter": source_filter,
         "with_payload": True, "limit": _DIRECT_LIMIT,
@@ -172,6 +184,8 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
     url = payload.get("url") or ""
     parsed = urlsplit(url)
     title = original_title
+    if collection == "personal":
+        title = titles[payload["document_id"]]
     if collection == "imported" and titles and parsed.path.startswith("/api/imports/") and parsed.path.endswith("/source"):
         title = titles.get(parsed.path.split("/")[3], original_title)
     details = [payload.get("author"), payload.get("speaker"), payload.get("conference")]
@@ -183,13 +197,18 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
         if title != reference:
             details.append(title)
         title = reference
-    if source_url := payload.get("source_url"):
+    if collection == "personal":
+        # Always open the authenticated archived copy, including for URL imports.
+        url = f'/api/library/{payload["document_id"]}/source'
+        if parsed.fragment:
+            url += "#" + parsed.fragment
+    elif source_url := payload.get("source_url"):
         url, parsed = source_url, urlsplit(source_url)
     return {
         "id": passage_id, "collection": collection, "title": title, "origin": origin,
         "source": _source(payload),
         "detail": " · ".join(filter(None, details)), "quote": payload["text"],
-        "url": url if parsed.scheme in {"http", "https"} and parsed.netloc else "",
+        "url": url if collection == "personal" or (parsed.scheme in {"http", "https"} and parsed.netloc) else "",
         "kind": {"scripture": "scripture", "conference_talk": "talk"}.get(payload["kind"], "book"),
     }
 
@@ -288,22 +307,29 @@ def expand_low(result: dict, hits: list[dict], collections: list[str], skipped=N
     return graph.snapshot()
 
 
-def lookup(question: str, collections: list[str], expand: bool) -> tuple[dict, list[dict]]:
+def lookup(question: str, collections: list[str], expand: bool, *,
+           documents: dict[str, dict] | None = None) -> tuple[dict, list[dict]]:
     result = {
         "question": question, "passages": [], "explanation": [],
         "graph": {"nodes": [], "edges": []}, "graph_notice": "", "graph_expanded": expand,
     }
-    if not collections:
+    if not collections and not documents:
         return result, []
     audit.report("search_settings", settings={"passage_limit": _DIRECT_LIMIT})
     titles = source_titles(import_root()) if "imported" in collections else {}
+    personal_titles = {key: doc["title"] for key, doc in (documents or {}).items()}
     with requests.Session() as session:
         session.trust_env = False
-        points = _retrieve(session, question.strip(), collections)
+        points = _retrieve(session, question.strip(), collections, list(personal_titles))
     hits = []
     for point in points:
         payload = point["payload"]
-        if payload["collection"] in collections:
+        if payload["collection"] == "personal":
+            doc = (documents or {}).get(payload.get("document_id"))
+            if doc and payload.get("source_revision") == doc["revision"]:
+                result["passages"].append(_passage(str(point["id"]), payload, "search", personal_titles))
+            # Personal passages are eligible for commentary, never graph seeds.
+        elif payload["collection"] in collections:
             passage_id = str(point["id"])
             result["passages"].append(_passage(passage_id, payload, "search", titles))
             hits.append({"id": passage_id, **{k: payload.get(k) for k in ("chunk_id", "talk_id", "start", "end")}})

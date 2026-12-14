@@ -10,13 +10,19 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, build_opener
 
-from cluster_hosts import COORDINATOR, WORKERS, on_coordinator, ssh_command
-
-
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    # The Windows desktop shortcut invokes this file directly.
+    sys.path.insert(0, str(ROOT))
+
+from scripts import worker_pools
+from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS, VISION_HOSTS, WORKERS, on_coordinator, ssh_command
+
+
 SESSION_PROBE = Path(__file__).with_name("cluster-status-windows.ps1")
 _LOADER = b64encode("& ([scriptblock]::Create([Console]::In.ReadToEnd()))".encode("utf-16le")).decode()
 
@@ -42,9 +48,10 @@ def worker_probe(address: str, location: str, *, read_json: bool = False) -> tup
             ["curl.exe", "--noproxy", "*", "--silent", "--max-time", "3", "--write-out", r"\n%{http_code}", url],
             capture_output=True, text=True, check=True, timeout=5,
         )
-        body, code = result.stdout.rsplit("\n", 1)
+        _, code = result.stdout.rsplit("\n", 1)
         if code == "200":
-            return "Ready", json.loads(body) if read_json else {}
+            # The indexer and Ask both run inside WSL.
+            return "Windows only", {}
         return f"HTTP {code}", {}
     except (OSError, ValueError, subprocess.SubprocessError):
         return state, data
@@ -104,22 +111,42 @@ def local_job(log: Path, module: str, progress: str | None = None) -> str:
     return state
 
 
+def media_status(name: str, ssh: str, assignment: str | None, vision: str) -> str:
+    if vision == "Ready":
+        return "OCR ready"
+    if vision != "No response":
+        return f"OCR {vision}"
+    roles = [label for label, hosts in (("OCR", VISION_HOSTS), ("speech", SPEECH_HOSTS)) if name in hosts]
+    if not roles:
+        return "—"
+    if ssh != "Online":
+        return "Unavailable"
+    if assignment in ("vision", "speech"):
+        # An assignment includes startup time. A loopback tunnel has no LAN health URL.
+        return "OCR assigned" if assignment == "vision" else "Speech assigned"
+    return "/".join(roles) + " on demand"
+
+
 def snapshot() -> None:
     probe = SESSION_PROBE.read_text(encoding="utf-8")
+    assignments = {row["worker"]: row["task"] for row in worker_pools.snapshot()
+                   if row["title"] == worker_pools.MEDIA_POOL and row["task"]}
     with ThreadPoolExecutor(max_workers=4 * len(WORKERS) + 3) as pool:
         results = [
             (name, address, pool.submit(ssh_sessions, address, probe),
              pool.submit(ollama_status, address), pool.submit(sparse_status, address),
-             pool.submit(worker_probe, address, "8002/health"))
+             pool.submit(worker_probe, address, "8002/health") if name in VISION_HOSTS else None)
             for name, address in WORKERS
         ]
         qdrant = pool.submit(http_probe, "http://127.0.0.1:6333/readyz")
         neo4j = pool.submit(http_probe, "http://127.0.0.1:7474/")
         web = pool.submit(http_probe, "http://127.0.0.1:8080/login")
-        rows = [("Worker", "LAN address", "SSH", "Ollama / loaded models", "SPLADE++", "vLLM", "Windows sessions")]
+        rows = [("Worker", "LAN address", "SSH", "Ollama / loaded models", "SPLADE++", "Media assignment", "Windows sessions")]
         for name, address, ssh, ollama, sparse, vision in results:
             status, sessions = ssh.result()
-            rows.append((name, address, status, ollama.result(), sparse.result(), vision.result()[0], sessions))
+            media = media_status(name, status, assignments.get(f"{name} ({address})"),
+                                 vision.result()[0] if vision else "No response")
+            rows.append((name, address, status, ollama.result(), sparse.result(), media, sessions))
         print(f"\nCluster Status  {datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z}\n")
         widths = [max(len(cell) for cell in column) for column in zip(*rows, strict=True)]
         for row in rows:

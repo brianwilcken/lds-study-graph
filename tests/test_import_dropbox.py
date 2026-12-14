@@ -1,5 +1,5 @@
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 from unittest.mock import Mock
 
@@ -52,7 +52,7 @@ def test_drop_folder_archives_queues_and_imports_after_graph_completion(tmp_path
         job = queue / "jobs" / record["corpus_job"]
         corpus = json.loads((job / "corpus.json").read_text())
         assert corpus["chunks"][0]["text"] == data
-        assert record["state"] == "queued"
+        assert record["state"] == "queued" and record["worker"] == "Jupiter"
         assert (root / record["original"]).read_text() == data
         assert not writes
 
@@ -189,6 +189,18 @@ def test_pending_vision_handoff_keeps_its_worker_when_audio_arrives(tmp_path):
     with worker_pools.worker_pool(worker_pools.MEDIA_POOL, [saturn.slot]) as controls:
         assert controller._select_media_worker(tmp_path, record, controls, {"Saturn": "scan"}) is None
         assert all(row["task"] is None for row in worker_pools.snapshot())
+
+
+def test_vision_uses_venus_when_saturn_and_jupiter_are_busy(tmp_path):
+    workers = workers_for("vision", [])
+    controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", workers, borrow=False)
+    record = {"id": "scan", "conversion": "vision"}
+    with worker_pools.worker_pool(worker_pools.MEDIA_POOL, [w.slot for w in workers]) as controls:
+        for host in ("Saturn", "Jupiter", "Venus"):
+            selected = controller._select_media_worker(tmp_path, record, controls, {})
+            assert selected.host == host
+            controller.active[host] = import_dropbox.Running(Future(), "prepare", selected)
+        assert controller._select_media_worker(tmp_path, record, controls, {}) is None
 
 
 def test_speech_uses_the_first_available_cuda_worker(tmp_path):

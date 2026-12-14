@@ -74,6 +74,51 @@ def test_live_query_applies_source_filter_to_both_fusion_inputs(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("central", [[], ["book-of-mormon"]])
+@pytest.mark.parametrize("sparse", [True, False])
+def test_private_filters_scope_each_query_before_ranking(central, sparse, monkeypatch):
+    session = Mock()
+    session.post.return_value.json.return_value = {"result": {"points": []}}
+    session.get.return_value.json.return_value = {"result": {"config": {
+        "metadata": {"dense_model_digest": "test"},
+    }}}
+    monkeypatch.setattr(retrieval, "_validate_collection_config", Mock())
+    monkeypatch.setattr(retrieval, "_query_dense", Mock(return_value=[0.5]))
+    monkeypatch.setattr(retrieval, "_query_sparse", Mock(return_value={
+        "indices": [1] if sparse else [], "values": [1] if sparse else [],
+    }))
+    retrieval._retrieve(session, "Faith", central, ["mine", "another"])
+    query = session.post.call_args.kwargs["json"]
+    private = {"must": [{"key": "collection", "match": {"value": "personal"}},
+                        {"key": "document_id", "match": {"any": ["mine", "another"]}}]}
+    public = {"must": [{"key": "collection", "match": {"any": central}}]}
+    assert query["filter"] == ({"should": [public, private]} if central else private)
+    if sparse:
+        assert [item["using"] for item in query["prefetch"]] == ["dense", "sparse"]
+        assert all(item["filter"] == query["filter"] for item in query["prefetch"])
+    else:
+        assert query["using"] == "dense" and "prefetch" not in query
+    with pytest.raises(ValueError):
+        retrieval._retrieve(session, "Faith", ["personal"])
+
+
+def test_mixed_search_keeps_private_locators_and_only_seeds_central_graph(monkeypatch):
+    payload = {"document_id": "mine", "chunk_id": "page-3", "kind": "document", "collection": "personal",
+               "title": "Draft", "reference": "Draft, PDF page 3", "text": "Journal excerpt",
+               "source_revision": "snapshot", "url": "/api/library/mine/source#page=3",
+               "source_url": "https://example.org/article.pdf"}
+    central = {"collection": "book-of-mormon", "chunk_id": "alma", "kind": "scripture", "text": "Faith"}
+    monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=[
+        {"id": "page-3", "payload": payload}, {"id": "alma", "payload": central},
+    ]))
+    results, seeds = retrieval.lookup("Faith", ["book-of-mormon"], True,
+                                      documents={"mine": {"title": "My notes", "revision": "snapshot"}})
+    private, scripture = results["passages"]
+    assert private["title"] == "My notes, PDF page 3"
+    assert private["url"] == payload["url"] and private["source"]["source_url"] == payload["source_url"]
+    assert [seed["id"] for seed in seeds] == [scripture["id"]]
+
+
 def test_renamed_import_keeps_its_source_link_and_citation_location():
     url = "http://localhost:8080/api/imports/source-id/source#page=4"
     payload = {"url": url, "kind": "document", "collection": "imported", "text": "A passage about faith.",

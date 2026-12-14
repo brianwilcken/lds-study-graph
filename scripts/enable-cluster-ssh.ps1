@@ -3,9 +3,10 @@
 
 [CmdletBinding()]
 param(
-    [ipaddress]$CeresAddress = '192.168.68.69',
+    [ipaddress]$CoordinatorAddress = '192.168.68.70',
     [ValidatePattern('\Assh-ed25519 [A-Za-z0-9+/]+={0,2}(?: [^\r\n]*)?\z')]
-    [string]$CeresPublicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster',
+    [Parameter(Mandatory)]
+    [string]$CoordinatorPublicKey,
     [switch]$AllowPreviewFallback
 )
 
@@ -56,16 +57,27 @@ if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
 }
 
 $service = Get-Service -Name sshd
-$ruleNames = @('OpenSSH-Server-In-TCP', 'sshd', 'LdsClusterSshFromCeres')
-$sshRules = @(Get-NetFirewallRule -Name $ruleNames -ErrorAction SilentlyContinue |
-    Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' })
-$ceres = $CeresAddress.IPAddressToString
-if ($sshRules.Count -gt 0) {
-    $sshRules | Set-NetFirewallRule -Enabled True -Profile Any -RemoteAddress $ceres
+$coordinator = $CoordinatorAddress.IPAddressToString
+$rule = @{
+    Name = 'LdsClusterSshFromJupiter'
+    Direction = 'Inbound'
+    Action = 'Allow'
+    Enabled = 'True'
+    Profile = 'Any'
+    Protocol = 'TCP'
+    LocalPort = 22
+    RemoteAddress = $coordinator
+}
+if (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue) {
+    Set-NetFirewallRule @rule
 } else {
-    New-NetFirewallRule -Name 'LdsClusterSshFromCeres' -DisplayName 'SSH from Ceres' `
-        -Direction Inbound -Action Allow -Profile Any -Protocol TCP -LocalPort 22 `
-        -RemoteAddress $ceres | Out-Null
+    New-NetFirewallRule @rule -DisplayName 'SSH from Jupiter' | Out-Null
+}
+if ($installing) {
+    # Scope the allow rule created by the installer. Preserve existing administrator rules.
+    Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP','sshd' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' } |
+        Set-NetFirewallRule -RemoteAddress $coordinator
 }
 
 Set-Service -Name sshd -StartupType Automatic
@@ -77,17 +89,17 @@ $existing = ''
 if (Test-Path -LiteralPath $keyFile) {
     $existing = [IO.File]::ReadAllText($keyFile)
 }
-$keyFields = ($CeresPublicKey -split ' ', 3)[0..1] -join ' '
+$keyFields = ($CoordinatorPublicKey -split ' ', 3)[0..1] -join ' '
 $keyPattern = '(?:^|\s)' + [regex]::Escape($keyFields) + '(?:\s|$)'
 if ($existing -cnotmatch $keyPattern) {
     $prefix = if ($existing.Length -gt 0 -and -not $existing.EndsWith("`n")) { "`r`n" } else { '' }
-    Add-Content -LiteralPath $keyFile -Encoding ascii -Value ($prefix + $CeresPublicKey)
+    Add-Content -LiteralPath $keyFile -Encoding ascii -Value ($prefix + $CoordinatorPublicKey)
 }
 icacls.exe $keyFile /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
 if ($LASTEXITCODE -ne 0) { throw 'Could not set the administrator SSH key file permissions.' }
 
 Get-NetTCPConnection -LocalPort 22 -State Listen | Format-Table LocalAddress,LocalPort,OwningProcess
-Write-Host "SSH is listening on $env:COMPUTERNAME. The configured SSH firewall rules allow $ceres."
+Write-Host "SSH is listening on $env:COMPUTERNAME. The configured SSH firewall rules allow $coordinator."
 
 $keygen = Get-Command ssh-keygen.exe -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1 -ExpandProperty Source
@@ -98,6 +110,6 @@ if (-not $keygen) {
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $keygen) { throw 'SSH is configured, but ssh-keygen.exe was unavailable to display the host fingerprint.' }
-Write-Host 'Compare this Ed25519 host fingerprint on the first connection from Ceres.'
+Write-Host 'Compare this Ed25519 host fingerprint on the first connection from Jupiter.'
 & $keygen -lf (Join-Path $sshDirectory 'ssh_host_ed25519_key.pub')
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the Ed25519 host fingerprint.' }

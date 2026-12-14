@@ -1,4 +1,4 @@
-"""Smoke-test a page through vLLM; works with Python's standard library on Ceres."""
+"""Smoke-test an explicitly running vLLM endpoint from the coordinator."""
 import argparse
 import base64
 import json

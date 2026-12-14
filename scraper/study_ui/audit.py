@@ -52,7 +52,10 @@ def operation(kind, at, inputs, settings):
 
 def begin(revision_id, question, settings, started):
     query = version({"question": question, "settings": settings})
-    search = operation("search", started, query, {"collections": settings.get("collections", [])})
+    sources = {"collections": settings.get("collections", [])}
+    if documents := settings.get("documents"):
+        sources["document_ids"] = list(documents)
+    search = operation("search", started, query, sources)
     return {"revision_id": revision_id, "started_at": started, "ended_at": None,
             "operations": [search]}
 

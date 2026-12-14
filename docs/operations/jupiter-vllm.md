@@ -2,7 +2,11 @@
 
 [Documentation](../README.md#operations)
 
-Ceres API base: `http://192.168.68.70:8002/v1`.
+This report predates Jupiter's promotion to coordinator. For current
+connections, use [Jupiter's worker checks](pipelines.md#verify-jupiters-worker-connections).
+The Ceres firewall script below applies only to the former deployment.
+
+Former Ceres API base: `http://192.168.68.70:8002/v1`.
 Model ID: `ibm-granite/granite-docling-v2-2b@1188de9c73d1944d15bbd03ea8691fffe9d1ac09`.
 
 ## Root causes and applied fixes

@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [string]$LanIp = '192.168.68.59',
-    [string[]]$ClientIp = @('192.168.68.69')
+    [string[]]$ClientIp = @('192.168.68.70')
 )
 
 $ErrorActionPreference = 'Stop'

@@ -15,9 +15,7 @@ import time
 
 import requests
 
-from scripts.cluster_hosts import WORKERS, ssh_command
-
-SPEECH_HOSTS = ("Jupiter", "Venus", "Saturn")
+from scripts.cluster_hosts import SPEECH_HOSTS, VISION_HOSTS, WORKERS, ssh_command
 
 
 class WorkerUnavailable(RuntimeError):
@@ -54,8 +52,7 @@ def workers_for(kind: str, endpoints: list[str]) -> list[MediaWorker]:
     if kind == "speech":
         roster = {host: roster[host] for host in SPEECH_HOSTS}
     if not endpoints:
-        # Vision uses the two prepared workers by default.
-        names = ("Jupiter", "Saturn") if kind == "vision" else tuple(roster)
+        names = VISION_HOSTS if kind == "vision" else tuple(roster)
         return [MediaWorker(host, roster[host], kind) for host in names]
     workers = []
     for argument in endpoints:

@@ -26,13 +26,14 @@ from scraper.import_store import (
     PUBLISH_REQUEST, ROOT, archive, fingerprint, import_root, inbox_paths, records, register_prepared_jobs,
     save_json, stage_details, unpublished_partial,
 )
-from scraper.import_workers import SPEECH_HOSTS, MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
+from scraper.import_workers import MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
 from scraper.pipeline_control import PAUSED_FILE, job_paused
 from scripts import worker_pools
+from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS
 
 POLL = 3
 PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError)
-MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": "Saturn", "html": "Jupiter"}
+MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": "Saturn", "html": COORDINATOR[0]}
 WAITING_MEDIA = {f"waiting_{kind}" for kind in MEDIA_PREFERENCES}
 
 
@@ -149,7 +150,7 @@ class Controller:
             corpus, review = running.future.result()
             fields = {"html_review": review} if review is not None else {}
             if record.get("personal"):
-                # D007/D008 must enforce ownership before either index can consume this corpus.
+                # Only the embeddings watcher consumes these private snapshots.
                 validate_corpus(corpus)
                 save_json(directory / "prepared.json", corpus)
                 fields["state"] = "prepared"
@@ -319,7 +320,7 @@ class Controller:
                         borrowers[lease["host"]] = record["id"]
                     if worker is None:
                         continue
-                update(directory, record, state="preparing", worker=worker.host if worker else "Ceres",
+                update(directory, record, state="preparing", worker=worker.host if worker else COORDINATOR[0],
                        progress="", error="")
                 self.active[identifier] = Running(executor.submit(self._prepare, directory, record.copy(), worker),
                                                   "prepare", worker)

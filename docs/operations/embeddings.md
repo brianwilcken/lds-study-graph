@@ -57,7 +57,7 @@ disabled. [Windows Task Scheduler logon types](https://learn.microsoft.com/en-us
 From Administrator PowerShell, run
 [`scripts/publish-neptune-embeddings.ps1`](../../scripts/publish-neptune-embeddings.ps1).
 Both boot tasks listen directly on IPv4, including loopback. The script
-allows Ceres (`192.168.68.69`) to reach NEPTUNE's LAN ports 11434 and 8001
+allows Jupiter (`192.168.68.70`) to reach NEPTUNE's LAN ports 11434 and 8001
 through the Private firewall profile and removes the old forwards. Direct
 listeners also accept traffic once Wi-Fi obtains its address at boot.
 If the cluster addresses change, pass `-LanIp` and `-ClientIp` to update
@@ -87,7 +87,7 @@ NEPTUNE's AMD OpenCL driver package maps its signed `AMD_OpenCL64.dll` to
 Use the installed driver package to restore these files if Windows reports
 them missing after servicing.
 
-From Ceres, verify both URLs and compare the BGE-M3 digest from `/api/tags`
+From Jupiter, verify both URLs and compare the BGE-M3 digest from `/api/tags`
 against `result.config.metadata.dense_model_digest` from the existing Qdrant
 collection before switching it over. The indexer and study UI each enforce
 the digest match.
@@ -106,14 +106,14 @@ For an existing study UI checkout, set
 
 Saturn uses the native Windows DirectML service for SPLADE++. Run this from the
 checkout in Administrator PowerShell under the account that owns the model cache.
-The installer registers the `SATURN FastEmbed Boot` task and allows Ceres to
+The installer registers the `SATURN FastEmbed Boot` task and allows Jupiter to
 reach port `8001`.
 
 ```powershell
 .\scripts\install-windows-sparse-embeddings.ps1 -LanIp 192.168.68.68
 ```
 
-From Ceres, check that the endpoint reports `DmlExecutionProvider`.
+From Jupiter, check that the endpoint reports `DmlExecutionProvider`.
 
 ```bash
 curl -fsS --connect-timeout 5 http://192.168.68.68:8001/health
@@ -132,9 +132,9 @@ the file, run the firewall command in Administrator PowerShell and start
 the service. [Docker Desktop GPU setup](https://docs.docker.com/desktop/features/gpu/)
 
 ```powershell
-New-NetFirewallRule -Name 'FastEmbed-from-Ceres' -DisplayName 'FastEmbed from Ceres' `
+New-NetFirewallRule -Name 'FastEmbed-from-Jupiter' -DisplayName 'FastEmbed from Jupiter' `
   -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8001 `
-  -LocalAddress 192.168.68.68 -RemoteAddress 192.168.68.69
+  -LocalAddress 192.168.68.68 -RemoteAddress 192.168.68.70
 docker compose -f .\compose.fastembed-saturn.yaml up -d --build --wait --wait-timeout 600
 ```
 
@@ -144,15 +144,15 @@ in Administrator PowerShell and recreate the container using the existing image.
 The named volume retains the downloaded model.
 
 ```powershell
-Set-NetFirewallRule -Name 'FastEmbed-from-Ceres' -LocalAddress 192.168.68.68
+Set-NetFirewallRule -Name 'FastEmbed-from-Jupiter' -LocalAddress 192.168.68.68
 docker compose -f .\compose.fastembed-saturn.yaml up -d --force-recreate --wait --wait-timeout 600
 docker compose -f .\compose.fastembed-saturn.yaml ps
 ```
 
-Use the same LAN address for the firewall rule and the requests from Ceres.
+Use the same LAN address for the firewall rule and the requests from Jupiter.
 `docker compose ps` should show `192.168.68.68:8001->8000/tcp` with the default address.
 
-From Ceres, confirm the health response shows `CUDAExecutionProvider` in
+From Jupiter, confirm the health response shows `CUDAExecutionProvider` in
 `sparse_provider` and test an embedding request.
 
 ```bash
@@ -162,7 +162,7 @@ curl -fsS --connect-timeout 5 http://192.168.68.68:8001/v1/sparse-embeddings \
   -d '{"input":["general conference and scripture study"],"input_type":"passage"}'
 ```
 
-After the test passes, stop the existing indexer on Ceres and rerun it with
+After the test passes, stop the existing indexer on Jupiter and rerun it with
 `--fastembed-url http://192.168.68.68:8001`. The indexer reuses the existing
 Qdrant collection and its completed points.
 
@@ -235,15 +235,15 @@ cd ~/lds-conference-scraper
 sudo docker compose -f compose.fastembed-saturn.yaml up -d --no-build --wait --wait-timeout 600
 ```
 
-From Ceres, check `http://192.168.68.68:8001/health`. If Ubuntu reports the
-container healthy and Ceres cannot connect, allow Ceres through the WSL
+From Jupiter, check `http://192.168.68.68:8001/health`. If Ubuntu reports the
+container healthy and Jupiter cannot connect, allow Jupiter through the WSL
 Hyper-V firewall in Administrator PowerShell.
 [Hyper-V firewall rules](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/hyper-v-firewall)
 
 ```powershell
-New-NetFirewallHyperVRule -Name 'Saturn-FastEmbed-from-Ceres' -DisplayName 'Saturn FastEmbed from Ceres' `
+New-NetFirewallHyperVRule -Name 'Saturn-FastEmbed-from-Jupiter' -DisplayName 'Saturn FastEmbed from Jupiter' `
   -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Direction Inbound -Action Allow `
-  -Protocol TCP -LocalPorts 8001 -LocalAddresses 192.168.68.68 -RemoteAddresses 192.168.68.69
+  -Protocol TCP -LocalPorts 8001 -LocalAddresses 192.168.68.68 -RemoteAddresses 192.168.68.70
 ```
 
 Register the boot task from Administrator PowerShell. Use the Ubuntu path
@@ -255,7 +255,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\register-saturn-
 ```
 
 The `Saturn FastEmbed` task keeps WSL running after Compose reports the
-container healthy. Test both ports from Ceres after reboot while Saturn is
+container healthy. Test both ports from Jupiter after reboot while Saturn is
 still at the Windows sign-in screen. FastEmbed's health response should
 report `CUDAExecutionProvider`.
 

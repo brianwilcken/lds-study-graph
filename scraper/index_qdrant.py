@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import subprocess
 import textwrap
 import time
@@ -62,9 +63,22 @@ def _conference_passages(path: Path) -> Iterator[tuple[str, dict]]:
         }
 
 
-def _corpus_passages(path: Path) -> Iterator[tuple[str, dict]]:
+def _corpus_passages(path: Path, library_revision: str | None = None) -> Iterator[tuple[str, dict]]:
     with path.open(encoding="utf-8") as file:
         corpus = json.load(file)
+    if library_revision is not None:
+        from scraper.corpus_queue import validate_corpus
+
+        validate_corpus(corpus)
+        document, = corpus["documents"]
+        identifier = path.parent.name
+        source = f"/api/library/{identifier}/source"
+        if (document["collection"] != "personal" or document["id"] != identifier
+                or document.get("source_revision") != library_revision or document["url"] != source
+                or any(chunk["url"].partition("#")[0] != source for chunk in corpus["chunks"])):
+            raise ValueError("Prepared library passages do not match the registered source")
+    elif any(doc["collection"] == "personal" for doc in corpus["documents"]):
+        raise ValueError("Index personal documents through the library scheduler")
     documents = {doc["id"]: doc for doc in corpus["documents"]}
     for chunk in corpus["chunks"]:
         chunk_id = chunk["id"]
@@ -72,6 +86,8 @@ def _corpus_passages(path: Path) -> Iterator[tuple[str, dict]]:
         payload["chunk_id"] = chunk_id
         document = documents[chunk["document_id"]]
         payload["title"] = document["title"]
+        if library_revision is not None:
+            payload["source_revision"] = library_revision
         for key in ("author", "date"):
             if key in document:
                 payload[key] = document[key]
@@ -403,8 +419,9 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--talks", type=Path, help="Raw conference talks JSON")
     parser.add_argument("--corpus", type=Path, help="Prepared scripture and book corpus JSON")
-    parser.add_argument("--qdrant-url", default="http://127.0.0.1:6333")
-    parser.add_argument("--collection", default="lds_passages")
+    parser.add_argument("--qdrant-url", default=os.getenv("LDS_STUDY_QDRANT_URL", "http://127.0.0.1:6333"))
+    parser.add_argument("--collection", default=os.getenv("LDS_STUDY_QDRANT_COLLECTION", "lds_passages"))
+    parser.add_argument("--library-revision", help=argparse.SUPPRESS)
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--ollama-via-windows", action="store_true", help="Use Windows curl.exe from WSL to reach Ollama")
     parser.add_argument("--fastembed-url", default="http://127.0.0.1:8001")
@@ -423,7 +440,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.talks is not None:
         sources.append(_conference_passages(args.talks))
     if args.corpus is not None:
-        sources.append(_corpus_passages(args.corpus))
+        sources.append(_corpus_passages(args.corpus, args.library_revision))
     if not sources:
         parser.error("provide --talks, --corpus, or both")
     if args.batch_size < 1 or (args.limit_per_source is not None and args.limit_per_source < 1):

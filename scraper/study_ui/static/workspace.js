@@ -197,7 +197,7 @@ function passageCard(passage, number, saved = false) {
   const heading = element("h3");
   heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
   const origin = passage.origin === "graph" ? element("span", "Graph connection", "origin graph-origin")
-    : element("span", "Search match", "origin");
+    : element("span", passage.collection === "personal" ? "My library" : "Search match", "origin");
   top.append(heading, origin);
   card.append(top);
   if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
@@ -219,6 +219,7 @@ function passageCard(passage, number, saved = false) {
       ["Collection", passage.collection],
       ["Reference", source.reference], ["Edition", source.edition], ["Date", source.date],
       ["Document", source.document_id || source.talk_id], ["Chunk", source.chunk_id],
+      ["Source revision", source.source_revision],
       ["Passage", passage.id], ["Text SHA-256", source.text_sha256],
     ]) {
       if (value) details.append(element("p", label + " · " + value));
@@ -336,7 +337,8 @@ function historyRow(session) {
   const graph = !settings.expand ? "Off" : settings.follow_other_sources
     ? "Follow connections into other sources" : "Selected sources only";
   for (const [label, value] of [
-    ["Sources", names(settings.collections) || "None available"],
+    ["Sources", [names(settings.collections), ...Object.values(settings.documents || {}).map(
+      (doc) => "My library · " + doc.title)].filter(Boolean).join(", ") || "None available"],
     ["Graph", graph],
     ["Effort", settings.effort],
     ["Model used", session.model || "—"],
@@ -550,6 +552,7 @@ function showView() {
     showGraphEmpty("editor", editorResult);
     renderInspector();
   } else if (isLibrary) {
+    needsSources = true;
     byId("library-list").replaceChildren();
     byId("library-empty").hidden = true;
     showError("library-error");
@@ -886,7 +889,8 @@ let libraryRequest = 0;
 let libraryTimer;
 
 function documentRow(item) {
-  const labels = { queued: "Queued", preparing: "Preparing", ready: "Prepared", failed: "Failed" };
+  const labels = { queued: "Queued", preparing: "Preparing", ready: item.searchable ? "Searchable" : "Indexing",
+    failed: "Failed" };
   const row = element("article", "", "library-row");
   const description = element("div");
   const link = element("a", item.title || item.name);
@@ -909,7 +913,7 @@ function documentRow(item) {
   }
   if (item.notice) description.append(element("p", item.notice, item.state === "failed" ? "import-problem" : "import-detail"));
   const badge = element("span", labels[item.state], "import-badge");
-  badge.dataset.state = item.state;
+  badge.dataset.state = item.state === "ready" && !item.searchable ? "preparing" : item.state;
   const rename = element("button", "Rename", "button quiet compact");
   rename.type = "button";
   rename.setAttribute("aria-label", "Rename " + link.textContent);
@@ -945,7 +949,7 @@ async function refreshLibrary() {
     if (current !== libraryRequest || location.hash !== "#library") return;
     byId("library-list").replaceChildren(...documents.map(documentRow));
     byId("library-empty").hidden = Boolean(documents.length);
-    if (documents.some((item) => ["queued", "preparing"].includes(item.state))) {
+    if (documents.some((item) => !item.searchable && item.state !== "failed")) {
       libraryTimer = setTimeout(refreshLibrary, 1500);
     }
   } catch (error) {
@@ -1041,8 +1045,10 @@ async function stopExploration() {
 async function submitSearch(event) {
   event.preventDefault();
   showError("search-error");
-  const collections = [...document.querySelectorAll("#source-filters input:checked")].map((input) => input.value);
-  if (!collections.length) {
+  const selected = [...document.querySelectorAll("#source-filters input:checked")];
+  const collections = selected.filter((input) => input.name === "collection").map((input) => input.value);
+  const document_ids = selected.filter((input) => input.name === "document").map((input) => input.value);
+  if (!selected.length) {
     showError("search-error", "Select at least one source to search.");
     return;
   }
@@ -1064,6 +1070,7 @@ async function submitSearch(event) {
     for await (const update of searchUpdates({
       question: byId("question").value,
       collections,
+      document_ids,
       expand: byId("expand-graph").checked,
       effort: byId("ask-effort").value,
       follow_other_sources: byId("expand-graph").checked && byId("follow-other-sources").checked,
@@ -1189,22 +1196,53 @@ async function signOut() {
 function renderSources(workspace) {
   collectionNames = workspace.collections;
   const sources = Object.entries(workspace.collections);
-  byId("ask-button").disabled = !sources.length;
-  if (!sources.length) {
-    const notice = byId("source-notice");
-    notice.textContent = workspace.collections_notice || "No sources are ready to search yet.";
-    notice.hidden = false;
-    byId("source-filters").hidden = true;
+  const documents = Object.entries(workspace.documents || {});
+  const filters = byId("source-filters");
+  const previous = new Map([...filters.querySelectorAll("input")].map((input) => [input.value, input.checked]));
+  filters.replaceChildren();
+  filters.hidden = !sources.length && !documents.length;
+  byId("ask-button").disabled = filters.hidden || byId("ask-label").textContent === "Searching…";
+  const notice = byId("source-notice");
+  notice.textContent = workspace.collections_notice || (filters.hidden ? "No sources are ready to search yet." : "");
+  notice.hidden = !notice.textContent;
+
+  function group(title, kind, entries) {
+    if (!entries.length) return;
+    const inputs = [];
+    const labels = entries.map(([id, name]) => {
+      const label = element("label", "", "source-option");
+      const input = element("input");
+      input.type = "checkbox";
+      input.name = kind;
+      input.value = id;
+      input.checked = previous.get(id) ?? (kind === "collection");
+      inputs.push(input);
+      label.append(input, document.createTextNode(name));
+      return label;
+    });
+    if (documents.length) {
+      const heading = element("div", title, "source-heading");
+      const toggle = element("button");
+      toggle.type = "button";
+      function update() {
+        const action = inputs.some((input) => input.checked) ? "Clear" : "Select all";
+        toggle.textContent = action;
+        toggle.setAttribute("aria-label", action + " " + title);
+      }
+      toggle.onclick = () => {
+        const checked = !inputs.some((input) => input.checked);
+        for (const input of inputs) input.checked = checked;
+        update();
+      };
+      for (const input of inputs) input.onchange = update;
+      update();
+      heading.append(toggle);
+      filters.append(heading);
+    }
+    filters.append(...labels);
   }
-  for (const [id, name] of sources) {
-    const label = element("label", "", "source-option");
-    const input = element("input");
-    input.type = "checkbox";
-    input.value = id;
-    input.checked = true;
-    label.append(input, document.createTextNode(name));
-    byId("source-filters").append(label);
-  }
+  group("My library", "document", documents);
+  group("Central sources", "collection", sources);
 }
 
 async function loadLiveSources() {

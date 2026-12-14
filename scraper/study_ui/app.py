@@ -55,6 +55,7 @@ app.include_router(research.router)
 class SearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1200)
     collections: list[str] = Field(default_factory=lambda: list(retrieval.COLLECTIONS))
+    document_ids: list[str] = Field(default_factory=list)
     expand: bool = True
     effort: Effort = "low"
     follow_other_sources: bool = False
@@ -141,7 +142,9 @@ def workspace_data(request: Request, catalog: bool = True) -> dict:
         notice = str(exc)
     collections = {key: name for key, name in retrieval.COLLECTIONS.items()
                    if key in ready and (elevated or key != "imported")}
+    documents = library.searchable(user["username"]) if catalog else {}
     return {"mode": "live", "collections": collections, "collections_notice": notice,
+            "documents": {key: doc["title"] for key, doc in documents.items()},
             "models": commentary.MODEL_OPTIONS, "default_model": commentary.default_model(), "example": None,
             "imports": elevated, "user": user}
 
@@ -151,7 +154,7 @@ def _requested_sources(request: SearchRequest, user: dict) -> list[str]:
         raise HTTPException(422, "Enter a question to search.")
     requested = request.collections
     explicit = "collections" in request.model_fields_set
-    if not requested or set(requested) - retrieval.COLLECTIONS.keys():
+    if (not requested and not request.document_ids) or set(requested) - retrieval.COLLECTIONS.keys():
         raise HTTPException(422, "Select a supported source collection.")
     elevated = user["role"] == "elevated"
     if not elevated and "imported" in requested:
@@ -165,6 +168,8 @@ def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
     requested = _requested_sources(request, user)
     if _MODE == "sample":
         return requested, list(SAMPLE_COLLECTIONS) if request.follow_other_sources else requested
+    if not requested:
+        return [], []
     ready = retrieval.ready_collections()
     allowed = [key for key in retrieval.COLLECTIONS
                if key in ready and (user["role"] == "elevated" or key != "imported")]
@@ -204,9 +209,14 @@ def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str
 def _submit(request: SearchRequest, user: dict, *, stream: bool):
     owner = user["username"]
     run = None
+    if request.document_ids and _MODE == "sample":
+        raise HTTPException(422, "Personal documents require live search.")
+    documents = library.searchable(owner, request.document_ids) if request.document_ids else {}
 
     def begin(selected, allowed):
-        settings = request.model_dump(exclude={"question"})
+        settings = request.model_dump(exclude={"question", "document_ids"})
+        if documents:
+            settings["documents"] = documents
         settings.update(collections=selected, graph_collections=allowed if request.expand else [])
         return research.begin(owner, request.question, settings, role=user["role"])
 
@@ -219,7 +229,8 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
         else:
             run = begin(selected, allowed)
             with audit.capture(lambda event: audit.observe(run.record, event)):
-                result, hits = retrieval.lookup(request.question, selected, request.expand)
+                options = {"documents": documents} if documents else {}
+                result, hits = retrieval.lookup(request.question, selected, request.expand, **options)
             if not stream:
                 result = _explore(request, result, hits, allowed, run)
                 run.checkpoint(result=result, status=_status(result))

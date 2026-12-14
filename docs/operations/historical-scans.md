@@ -63,10 +63,12 @@ workers read local copies of the scans and use Granite Docling V2 2B through
 either local CUDA or a vLLM endpoint. Use a persistent host for the coordinator.
 Workers can join while a queue is running.
 
-### Monitoring the Ceres vision queue
+### Monitoring the Jupiter vision queue
 
-Ceres runs the coordinator at `http://127.0.0.1:8078` and all three worker
-processes locally. Each worker sends page images to its assigned GPU host.
+For a standalone backfill, Jupiter can run the coordinator at
+`http://127.0.0.1:8078` and the worker processes locally. The following
+addresses assume manually started LAN services. The import controller uses
+[on-demand workers](pipelines.md#verify-jupiters-worker-connections) instead. Each worker sends page images to its assigned GPU host.
 
 | Worker | vLLM endpoint |
 | --- | --- |
@@ -112,15 +114,15 @@ export CONFERENCE_VISION_TOKEN_FILE="$PWD/data/retrieval/vision-token"
 .venv/bin/python -m scraper.conference_vision_queue serve --host 0.0.0.0
 ```
 
-When worker processes run on Ceres alongside the coordinator, serve on
+When worker processes run on Jupiter alongside the coordinator, serve on
 `127.0.0.1` and use `--url http://127.0.0.1:8078`. When worker processes run on
-other LAN machines, publish the coordinator port from Ceres's Windows host
-to its WSL 2 address. Use Administrator PowerShell on Ceres and refresh the
+other LAN machines, publish the coordinator port from Jupiter's Windows host
+to its WSL 2 address. Use Administrator PowerShell on Jupiter and refresh the
 forward if the WSL address changes after a reboot.
 [Microsoft WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan)
 
 ```powershell
-$lanIp = '192.168.68.69'
+$lanIp = '192.168.68.70'
 $wslIp = (wsl.exe -d Ubuntu -- hostname -I).Trim().Split(' ')[0]
 netsh interface portproxy add v4tov4 listenaddress=$lanIp listenport=8078 connectaddress=$wslIp connectport=8078
 New-NetFirewallRule -DisplayName 'Conference Vision Queue' -Direction Inbound -Action Allow `
@@ -140,7 +142,7 @@ data/retrieval/docling-venv/bin/python -m pip install 'docling==2.158.0' 'transf
 export HF_HOME="$PWD/data/retrieval/docling-cache"
 export CONFERENCE_VISION_TOKEN_FILE="$PWD/data/retrieval/vision-token"
 data/retrieval/docling-venv/bin/python -u -m scraper.conference_vision_queue \
-  worker --url http://192.168.68.69:8078
+  worker --url http://192.168.68.70:8078
 ```
 
 Each worker renews its lease while it transcribes. If it drops offline, an
@@ -195,7 +197,7 @@ data/retrieval/docling-venv/bin/python -u -m scraper.conference_vision_queue \
   worker --name jupiter --url http://127.0.0.1:8078 --vllm-url http://192.168.68.70:8002
 ```
 
-This example runs on Ceres. Select the name and endpoint for the GPU host
+This example assumes a LAN-bound vLLM instance. Select the name and endpoint for the GPU host
 you want to join.
 
 Run the coordinator against the pilot database first. Use a separate

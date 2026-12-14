@@ -9,14 +9,16 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from uuid import UUID
 
+from scraper import library_store
 from scraper.passage_progress import read_count, save_count
-from scraper.pipeline_control import PAUSED_EXIT, job_paused
+from scraper.pipeline_control import PAUSED_EXIT, PAUSED_FILE, job_paused
 from scripts.cluster_hosts import WORKERS
 from scripts.worker_pools import _process_id
 
@@ -146,10 +148,15 @@ def stage_progress(job: Path, stage: str, total: int, state: str) -> int | None:
     return completed if completed is not None and 0 <= completed <= total else None
 
 
-def stage_command(job: Path, stage: str) -> list[str]:
+def stage_command(job: Path, stage: str, *, revision: str | None = None, queue: Path = DEFAULT_QUEUE) -> list[str]:
     options = ["--corpus", str(job / "corpus.json"), "--progress-file", str(marker(job, stage, "progress")),
                "--intake-job", str(job)]
     command = [sys.executable, "-u", "-m"]
+    if revision is not None:
+        if stage != "embeddings":
+            raise ValueError("Library passages only support search indexing")
+        options = ["--corpus", str(job / "prepared.json"), "--library-revision", revision,
+                   "--progress-file", str(marker(job, stage, "progress")), "--pause-file", str(queue / PAUSED_FILE)]
     if stage == "graph":
         endpoints = [f"http://{address}:11434" for _, address in WORKERS[:4]]
         return command + ["scraper.knowledge_graph", *options, "--model", "gemma4:26b",
@@ -158,8 +165,30 @@ def stage_command(job: Path, stage: str) -> list[str]:
     return command + ["scraper.index_qdrant", *options, "--cluster-workers"]
 
 
-def run_next(queue: Path, stage: str) -> bool:
-    if not any(stage_status(job, stage) == "pending" for job in jobs_in_order(queue)):
+def _next_job(queue: Path, stage: str, library_db: Path | None):
+    # Private jobs use the same scheduler, lock and indexer. Keep their files,
+    # diagnostics and checkpoints outside the central catalog and graph queue.
+    central = next((job for job in jobs_in_order(queue) if stage_status(job, stage) == "pending"), None)
+    if stage != "embeddings" or library_db is None or (queue / PAUSED_FILE).exists():
+        return central, None
+    try:
+        candidates = [(directory / "prepared.json", record["sha256"])
+                      for directory, record in library_store.records(library_db)
+                      if not record["detached"] and record["state"] == "prepared"
+                      and stage_status(directory, stage) == "pending"]
+    except (sqlite3.OperationalError, OSError, ValueError):
+        print("Library registry unavailable. Retrying on the next scan.", flush=True)
+        return central, None
+    if central:
+        candidates.append((central / "corpus.json", None))
+    if not candidates:
+        return None, None
+    path, revision = min(candidates, key=lambda item: item[0].stat().st_mtime_ns if item[0].exists() else 0)
+    return path.parent, revision
+
+
+def run_next(queue: Path, stage: str, *, library_db: Path | None = None) -> bool:
+    if _next_job(queue, stage, library_db)[0] is None:
         return False
     lock_path = PIPELINE_LOCKS[stage]
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -168,19 +197,21 @@ def run_next(queue: Path, stage: str) -> bool:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False
-        job = next((job for job in jobs_in_order(queue) if stage_status(job, stage) == "pending"), None)
+        job, revision = _next_job(queue, stage, library_db)
         if job is None:
             return False
-        print(f"{stage}: starting {job.name[:12]}", flush=True)
+        label = "private document" if revision is not None else job.name[:12]
+        print(f"{stage}: starting {label}", flush=True)
         with (job / f"{stage}.log").open("a") as log:
-            with subprocess.Popen(stage_command(job, stage), stdout=log, stderr=subprocess.STDOUT,
+            command = stage_command(job, stage, revision=revision, queue=queue)
+            with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                                   cwd=ROOT, stdin=subprocess.DEVNULL, pass_fds=(lock.fileno(),)) as process:
                 running = marker(job, stage, "running")
                 running.write_text(f"{process.pid} {_process_id(process.pid)}\n")
                 exit_code = process.wait()
                 if exit_code == PAUSED_EXIT:
                     running.unlink(missing_ok=True)
-                    print(f"{stage}: {job.name[:12]} paused", flush=True)
+                    print(f"{stage}: {label} paused", flush=True)
                     return True
                 state = "done" if exit_code == 0 else "failed"
             if stage == "graph" and state == "done":
@@ -194,7 +225,7 @@ def run_next(queue: Path, stage: str) -> bool:
                     state = "failed"
             marker(job, stage, state).touch()
             running.unlink(missing_ok=True)
-        print(f"{stage}: {job.name[:12]} {state}", flush=True)
+        print(f"{stage}: {label} {state}", flush=True)
         return True
 
 
@@ -207,6 +238,7 @@ def main() -> None:
     commands.add_parser("status", help="Show each corpus batch and both stage states")
     run = commands.add_parser("run", help="Use the existing workers when their pipeline is free")
     run.add_argument("stage", choices=STAGES)
+    run.add_argument("--library-db", type=Path, help="Include prepared personal documents in embedding runs")
     run.add_argument("--watch", action="store_true", help="Wait for the shared pipeline lock and future batches")
     retry = commands.add_parser("retry", help="Requeue a failed or partial stage and retain its checkpoints")
     retry.add_argument("stage", choices=STAGES)
@@ -238,7 +270,10 @@ def main() -> None:
         else:
             print(f"Watching {args.stage} queue at {args.queue}" if args.watch else f"Checking {args.stage} queue",
                   flush=True)
-            while run_next(args.queue, args.stage) or args.watch:
+            library_db = args.library_db
+            if library_db is None and args.queue == DEFAULT_QUEUE:
+                library_db = library_store.database_path()
+            while run_next(args.queue, args.stage, library_db=library_db) or args.watch:
                 if args.watch:
                     time.sleep(5)
     except (OSError, KeyError, TypeError, ValueError) as exc:

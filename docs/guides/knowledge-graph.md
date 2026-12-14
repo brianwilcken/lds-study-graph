@@ -36,7 +36,7 @@ many were in the selected conference or corpus.
 
 ## Backfill from the newest conference
 
-Run this from the repository root on Ceres to resume or retry the backfill.
+Run this from the repository root on Jupiter to resume or retry the backfill.
 The command lists the four configured Gemma 4 26B hosts and reuses the chunks
 previously extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 

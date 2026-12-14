@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)]
     [ipaddress]$LanIp,
-    [ipaddress]$ClientIp = '192.168.68.69',
+    [ipaddress]$ClientIp = '192.168.68.70',
     [ValidateRange(1, 65535)]
     [int]$Port = 8001,
     [ValidateSet('DmlExecutionProvider', 'CPUExecutionProvider')]
@@ -18,11 +18,31 @@ $null = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $LanIp.IPAddressToString
 $taskName = "$env:COMPUTERNAME FastEmbed Boot"
 $healthUrl = "http://$($LanIp.IPAddressToString):${Port}/health"
 $modelName = 'prithivida/Splade_PP_en_v1'
+function Set-ClusterFastEmbedAccess {
+    $rule = @{
+        Name = if ($Port -eq 8001) { 'LdsCluster-FastEmbed' } else { "LdsCluster-FastEmbed-$Port" }
+        Direction = 'Inbound'
+        Action = 'Allow'
+        Enabled = 'True'
+        Protocol = 'TCP'
+        LocalAddress = $LanIp.IPAddressToString
+        LocalPort = $Port
+        RemoteAddress = $ClientIp.IPAddressToString
+        Profile = 'Any'
+    }
+    if (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue) {
+        Set-NetFirewallRule @rule
+    } else {
+        New-NetFirewallRule @rule -DisplayName 'Cluster FastEmbed from Jupiter' | Out-Null
+    }
+}
+
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
     $health = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 5
     if ($health.models.sparse -ne $modelName -or $health.sparse_provider -ne $Provider) {
         throw "Port $Port is already in use by a different service or execution provider."
     }
+    Set-ClusterFastEmbedAccess
     Write-Host 'FastEmbed is already running with the requested provider.'
     return
 }
@@ -75,23 +95,7 @@ Invoke-InstallCommand $hf @('download', 'Qdrant/Splade_PP_en_v1', 'model.onnx', 
     '--revision', '600ce23fd7611e71694fcf724f46778f1ad24c1c', '--local-dir', $model)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'serve-neptune-fastembed.py') -Destination $root
 
-$rule = @{
-    Name = if ($Port -eq 8001) { 'LdsCluster-FastEmbed' } else { "LdsCluster-FastEmbed-$Port" }
-    Direction = 'Inbound'
-    Action = 'Allow'
-    Enabled = 'True'
-    Protocol = 'TCP'
-    LocalAddress = $LanIp.IPAddressToString
-    LocalPort = $Port
-    RemoteAddress = $ClientIp.IPAddressToString
-    Profile = 'Any'
-}
-if (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue) {
-    Set-NetFirewallRule @rule
-} else {
-    New-NetFirewallRule @rule -DisplayName 'Cluster FastEmbed from Ceres' | Out-Null
-}
-
+Set-ClusterFastEmbedAccess
 & (Join-Path $PSScriptRoot 'register-neptune-boot.ps1') -Services FastEmbed -FastEmbedPort $Port -SparseProvider $Provider
 Start-ScheduledTask -TaskName $taskName
 

@@ -10,7 +10,7 @@ backfill update from December 12. For current procedures, see the
   of 21,449 pages. Jupiter, Saturn, and Venus are running Granite Docling V2
   2B through vLLM. Ceres runs the coordinator, renders PDF pages, and saves the
   results. Exported transcriptions are staged for review before corpus ingestion.
-  See [the Ceres queue](historical-scans.md#monitoring-the-ceres-vision-queue).
+  See [the current queue guide](historical-scans.md#monitoring-the-jupiter-vision-queue).
 - **Conference knowledge graph.** The newest-first backfill reached April
   1971. The December 12 retry recovered the two deferred chunks, bringing the
   published graph to 12,237 of 12,237 chunks. The latest snapshot is

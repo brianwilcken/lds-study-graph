@@ -1,9 +1,8 @@
-Set up SSH access to Pluto from Ceres
-====================================
+Set up SSH access to Pluto from Jupiter
+======================================
 
-Pluto is 192.168.68.58. Ceres connects from 192.168.68.69.
-Use Administrator PowerShell on Pluto for steps 1 and 2 and for the
-administrator-account option in step 3. On a Windows machine with WSL,
+Pluto is 192.168.68.58. Jupiter connects from 192.168.68.70.
+Use Administrator PowerShell on Pluto for steps 1 and 2. On a Windows machine with WSL,
 set up the SSH server in Windows. For native Ubuntu, see the end of this file.
 Paste each PowerShell block in order and wait for the prompt to return.
 
@@ -33,59 +32,32 @@ fallback. This is the official Win32-OpenSSH Preview installer used on Jupiter.
         }
     }
 
-2. Allow Ceres through the firewall and start sshd
+2. Configure the coordinator rule and key
 
-    & {
-        Get-Service sshd -ErrorAction Stop | Out-Null
-        $rules = @(Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP','sshd' -ErrorAction SilentlyContinue)
-        if ($rules.Count -gt 0) {
-            $rules | Set-NetFirewallRule -Enabled True -Profile Any -RemoteAddress 192.168.68.69 -ErrorAction Stop
-        } else {
-            New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'SSH from Ceres' -Direction Inbound -Action Allow -Profile Any -Protocol TCP -LocalPort 22 -RemoteAddress 192.168.68.69 -ErrorAction Stop
-        }
-        Set-Service -Name sshd -StartupType Automatic -ErrorAction Stop
-        Start-Service sshd -ErrorAction Stop
-        Get-NetTCPConnection -LocalPort 22 -State Listen
-    }
+On Jupiter in WSL, run 'cat ~/.ssh/lds_cluster.pub'. Copy only that public
+key line. In the Windows checkout on Pluto, use Administrator PowerShell.
 
-3. Install the existing Ceres public key on Pluto
+    $key = Read-Host 'Paste the public key from Jupiter'
+    .\scripts\enable-cluster-ssh.ps1 -CoordinatorPublicKey $key
 
-For an administrator account such as bmwin, run this in Administrator
-PowerShell. It preserves existing keys and appends the Ceres key only once.
+For a non-administrator account, install the public key in that user's
+.ssh\authorized_keys instead.
 
-    & {
-        $keyFile = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
-        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster'
-        if (!(Test-Path -LiteralPath $keyFile) -or $key -notin (Get-Content -LiteralPath $keyFile)) {
-            Add-Content -LiteralPath $keyFile -Encoding ascii -Value $key -ErrorAction Stop
-        }
-        icacls.exe $keyFile /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
-    }
-
-For a standard Windows account, sign in as that user. Open PowerShell and
-put the same public key on its own line in that user's authorized_keys file.
-
-    New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
-    Add-Content -LiteralPath "$env:USERPROFILE\.ssh\authorized_keys" -Encoding ascii -Value 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster'
-
-4. Verify Pluto's identity and test from Ceres
+3. Verify Pluto's identity and test from Jupiter
 
 On Pluto, display the server's Ed25519 fingerprint.
 
     ssh-keygen.exe -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 
-On Ceres in WSL, run the command below with Pluto's Windows username.
+On Jupiter in WSL, run the command below with Pluto's Windows username.
 At the first connection prompt, compare the SHA256 fingerprint with the
 one printed on Pluto before accepting. A successful login prints Pluto.
 
-    ssh -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 hostname
+    ssh -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 hostname
 
 If Pluto runs Ubuntu under WSL, verify access to its distro as well.
 
-    ssh -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 wsl.exe --list --verbose
-
-Share the fingerprint from Pluto and the result of the login test so I can
-verify access from this workspace.
+    ssh -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.58 wsl.exe --list --verbose
 
 Native Ubuntu alternative
 -------------------------
@@ -96,15 +68,16 @@ the intended SSH user so the key goes into that user's authorized_keys file.
     sudo apt update && sudo apt install openssh-server
     sudo systemctl enable --now ssh
     install -d -m 700 ~/.ssh
-    printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7rvQO5faNn78gdnlcm6KxSNlpgpb3LMT6LsHibpJtA ceres-cluster' >> ~/.ssh/authorized_keys
+    read -r -p 'Paste the public key from Jupiter: ' key
+    grep -qxF "$key" ~/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$key" >> ~/.ssh/authorized_keys
     chmod 600 ~/.ssh/authorized_keys
     ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
-If UFW is already active, allow Ceres through it.
+If UFW is already active, allow Jupiter through it.
 
-    sudo ufw allow from 192.168.68.69 to any port 22 proto tcp
+    sudo ufw allow from 192.168.68.70 to any port 22 proto tcp
 
-Then test from Ceres as in step 4 using Pluto's Linux username.
+Then test from Jupiter as in step 3 using Pluto's Linux username.
 
 References
 ----------

@@ -7,7 +7,7 @@ For initial setup, see [Pluto SSH access](pluto-ssh.txt),
 [historical scan transcription](historical-scans.md), and
 [embedding services](embeddings.md).
 
-Run these commands in Bash from the repository root on Ceres. Paste these two
+Run these commands in Bash from the repository root on Jupiter. Paste these two
 functions once per shell. Start commands run in the background and reuse the
 existing checkpoints. Stop commands preserve saved work.
 
@@ -99,25 +99,25 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not read the cluster shortcut installer.
 
 ## Enable SSH on a Windows worker
 
-On Venus, Jupiter, or Neptune, open **Administrator PowerShell** in the
-Windows checkout and run the script below. It installs or reuses OpenSSH,
-sets it to start at boot, and adds Ceres's public key to Windows OpenSSH's
-shared administrator key file. The standard OpenSSH firewall rules permit
-`192.168.68.69` on all network profiles. Run the script with `-CeresAddress`
-if the laptop address changes.
+On Jupiter in Ubuntu, read `~/.ssh/lds_cluster.pub`. Copy only the public
+key line. On the worker, use Administrator PowerShell in the Windows checkout.
+The setup script installs or reuses OpenSSH, enables automatic startup, and
+adds the coordinator key to the shared administrator key file. The default
+coordinator address is `192.168.68.70`. Use `-CoordinatorAddress` to override it.
 [Windows OpenSSH key management](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement)
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\enable-cluster-ssh.ps1
+$key = Read-Host 'Paste the public key from Jupiter'
+.\scripts\enable-cluster-ssh.ps1 -CoordinatorPublicKey $key
 ```
 
 If Windows cannot find the optional feature package, append
 `-AllowPreviewFallback` to allow the checksum-pinned x64 Win32-OpenSSH Preview
 installer. The script prints the host fingerprint. Compare it at the first
-connection from Ceres. [Win32-OpenSSH release](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview)
+connection from Jupiter. [Win32-OpenSSH release](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview)
 
 ```bash
-ssh -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey \
+ssh -o UserKnownHostsFile=~/.ssh/lds_cluster_known_hosts -o HostKeyAlgorithms=ssh-ed25519 -o PreferredAuthentications=publickey \
   -o IdentitiesOnly=yes -i ~/.ssh/lds_cluster bmwin@192.168.68.57 hostname
 ```
 
@@ -140,11 +140,72 @@ five workers. Their `LdsCluster-EmbeddingsFromJupiter` rules allow these
 ports from `192.168.68.70` on each worker's LAN address. Pluto's separate
 Ollama block rule excludes the Ceres and Jupiter addresses.
 
-The import controller uses SSH tunnels for loopback-bound Docling and
-Whisper containers. The CUDA Whisper containers publish loopback port 8003.
+## Verify Jupiter's worker connections
 
-Use `192.168.68.57` for Venus, `192.168.68.70` for Jupiter, or `192.168.68.59`
-for Neptune.
+Run `python3 scripts/cluster_status.py --once` in Jupiter's Ubuntu checkout
+or open **Cluster Status** on the desktop. Each online machine should show
+SSH access, an Ollama response, and a SPLADE++ provider. **Windows only**
+means a Windows check succeeded but the workspace and indexer in WSL could
+not reach that service. The coordinator's local web, Qdrant, and Neo4j
+checks should all say **Ready**.
+
+| Service | Expected route from Jupiter |
+| --- | --- |
+| SSH | TCP 22 to each peer using the pinned host keys |
+| Ollama and FastEmbed | TCP 11434 and 8001 to the six hosts in [the roster](../../scripts/cluster_hosts.py) |
+| Saturn OCR | TCP 8002 on Saturn's mirrored WSL interface, scoped to Jupiter |
+| OCR on Jupiter and Venus, speech on Jupiter, Venus, and Saturn | SSH tunnels to the loopback ports published by Docker |
+
+**On demand** describes a configured worker. The controller starts and stops
+containers as needed. **Assigned** includes startup. **OCR ready** means the
+LAN health request succeeded. A dash indicates no media assignment for that
+host. Test end to end with a one-page scan or a short speech recording in
+[My library](../guides/workspace.md#verify-d006).
+
+If the local FastEmbed service is reachable only in Windows, run
+[enable-jupiter-fastembed.ps1](../../scripts/enable-jupiter-fastembed.ps1)
+in Administrator PowerShell on Jupiter. Windows sees the request from its
+own LAN address after WSL NAT. The rule permits only this source and
+destination on TCP 8001.
+
+If Saturn serves OCR inside Ubuntu but Jupiter cannot reach it, run
+[enable-saturn-vision.ps1](../../scripts/enable-saturn-vision.ps1) in
+Administrator PowerShell on Saturn. It adds a Private-profile WSL rule for
+Jupiter alone. Keep the container's binding at `192.168.68.68:8002`.
+When recreating it on Saturn, use the [current Compose file](../../compose.vllm.yaml)
+with its curl health check and the existing cache volume.
+
+```bash
+VLLM_BIND_ADDRESS=192.168.68.68 VLLM_PORT=8002 docker compose -f compose.vllm.yaml create --no-build --pull never vllm
+```
+
+Run this only while Saturn is idle. Leave the service stopped for the
+controller to start. During an OCR job, test from Jupiter with
+`curl -fsS http://192.168.68.68:8002/v1/models`.
+
+### Restore OCR on Venus
+
+When Venus is idle, copy [compose.vllm.yaml](../../compose.vllm.yaml) and
+[compose.venus.env](../../compose.venus.env) into `~/vllm-vision` in Ubuntu
+on Venus. The settings reserve GPU memory for the desktop and limit the
+RTX 3060 to one simultaneous page. Jupiter reaches `127.0.0.1:8002` through
+SSH. No inbound firewall rule for port 8002 is needed.
+
+```bash
+cd ~/vllm-vision
+vision=(docker compose --env-file compose.venus.env -f compose.vllm.yaml)
+"${vision[@]}" pull vllm
+"${vision[@]}" run --rm --no-deps -T --entrypoint hf vllm \
+  download ibm-granite/granite-docling-v2-2b --revision 1188de9c73d1944d15bbd03ea8691fffe9d1ac09
+"${vision[@]}" create --no-build --pull never vllm
+```
+
+Leave `vllm-vllm-1` stopped and retain the `vllm_vllm-cache` volume.
+To test with all three workers idle, upload three different image-only
+PDFs together in **My library**. In Cluster Status on Jupiter, look for
+**OCR assigned** on Venus, then **OCR/speech on demand** once the task
+finishes. Each library entry should show **Searchable** with at least one
+passage.
 
 ## Docling
 
@@ -156,7 +217,9 @@ stop_job 'scraper\.conference_vision_queue worker( |$)'
 stop_job 'scraper\.conference_vision_queue serve( |$)'
 ```
 
-**Start the coordinator and the three workers.** If a GPU host's existing
+**Start a standalone backfill with three LAN-bound workers.** These commands
+assume all three endpoints are configured and reachable. The default import
+controller uses a different arrangement described in [worker connections](#verify-jupiters-worker-connections). If a GPU host's existing
 vLLM container is stopped, run `docker compose -f compose.vllm.yaml start vllm`
 from that host's checkout first. See [Jupiter's runbook](jupiter-vllm.md) if its
 container needs to be recreated.
@@ -198,8 +261,9 @@ On hosts running Docker Engine inside Ubuntu WSL, keep the WSL session that
 started it open for the duration of the run. WSL can shut down after the
 last shell exits.
 
-To reach Jupiter from Ceres using the default loopback binding, open an SSH
-tunnel in a separate terminal.
+For a manual transcription from Jupiter WSL, open a separate SSH tunnel to
+the speech service on Jupiter Windows. Confirm its published port with
+`docker port vllm-speech-cuda-1 8000/tcp` and substitute it below if necessary.
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -i ~/.ssh/lds_cluster \
@@ -207,7 +271,7 @@ ssh -N -o ExitOnForwardFailure=yes -i ~/.ssh/lds_cluster \
   -L 18003:127.0.0.1:8003 bmwin@192.168.68.70
 ```
 
-From Ceres, transcribe a pilot recording. Omit `--recording` to process all 16
+From Jupiter, transcribe a pilot recording. Omit `--recording` to process all 16
 audio files. Repeat `--endpoint` with the address of each ready speech
 worker. Each endpoint works on one recording at a time.
 
@@ -226,7 +290,7 @@ worker has finished.
 
 ## Queue new material for graph extraction and embeddings
 
-Run the McConkie intake from Ceres. It queues the 1966 edition of *Mormon
+Run the McConkie intake from Jupiter. It queues the 1966 edition of *Mormon
 Doctrine*, the BYU text transcripts, and completed Docling speech transcripts.
 You can rerun it after new recordings are transcribed.
 
@@ -262,7 +326,7 @@ segments and preserves the original time range.
 
 ## Import files from the drop folder
 
-On Ceres, use the **Study Graph Drop Box** desktop shortcut or copy files
+On Jupiter, copy central files
 to `data/retrieval/imports/inbox/`. In the local
 [study workspace](http://localhost:8080/#imports), open **Imports** to
 drop files, choose files, or check progress for each stage.
@@ -280,11 +344,11 @@ you save a title. The title appears in Imports and search results, and
 clearing it restores the filename. Renames preserve passage IDs and saved work.
 
 ```bash
-bash scripts/start_import_pipeline.sh
+DOCKER_HOST="unix://${XDG_RUNTIME_DIR%/}/lds-study-graph-docker.sock" bash scripts/start_import_pipeline.sh --workers-only
 ```
 
 The launcher starts Neo4j and Qdrant, both queue runners, the drop-box
-controller, and the local UI. It can be rerun after Ceres restarts. If the
+controller, and leaves Jupiter's existing web service running. If the
 Docling environment is missing the audio dependency, install it with
 `.venv/bin/python -m pip --python data/retrieval/docling-venv/bin/python install imageio-ffmpeg==0.6.0`.
 
@@ -300,8 +364,16 @@ When upgrading from the initial D006 release, restart the web service first
 to migrate the registry, then restart the idle import controller. Existing
 private originals enter the common preparation stages automatically. The
 controller saves their validated corpus as `prepared.json` in the document
-directory. Only central corpora continue to the graph and embedding watchers
-until those stages enforce document permissions.
+directory.
+
+For D007, restart the idle embeddings watcher as well. The standard
+`scraper.corpus_queue run embeddings --watch` command picks up existing and
+new private snapshots alongside central batches. For a custom queue, pass
+`--library-db` to the embeddings runner and controller. Use the same workspace
+database and Qdrant settings as the web service. Each private document keeps
+its own `embeddings.log`, progress and completion markers next to
+`prepared.json`. **Retry** in **My library** resumes failed indexing.
+Only central batches go to the graph watcher and Neo4j.
 
 The controller checks file size and modification time before archiving a file.
 Originals go into `data/retrieval/imports/originals/` by type. Duplicate copies
@@ -318,8 +390,8 @@ Only passages classified as substantive source text are queued. Completed
 decisions are saved with the import and reused on retry. The source link
 downloads the archived HTML.
 
-Text and searchable PDF pages use their embedded text. Docling sends scanned
-pages to the prepared vision containers on Jupiter or Saturn. It sends
+Text and searchable PDF pages use their embedded text. For scanned pages,
+the controller checks Saturn, Jupiter, and Venus in that order. It sends
 audio to the speech containers and retains timestamps. The controller looks
 for a free worker first. If needed, it lets one graph worker checkpoint its
 current chunk, uses that worker for the file, and returns it to extraction.

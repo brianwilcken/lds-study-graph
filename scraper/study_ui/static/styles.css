@@ -95,7 +95,13 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 }
 #source-filters:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .source-option { display: flex; align-items: center; gap: 8px; color: #e3ece6; font-size: 13px; margin-bottom: 10px; cursor: pointer; }
-.source-option input { width: 15px; height: 15px; margin: 0; accent-color: #dcead7; }
+.source-option { overflow-wrap: anywhere; }
+.source-option input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: #dcead7; }
+.source-heading {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 4px; width: 100%;
+  margin: 4px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #496d60; font-size: 12px; font-weight: 650;
+}
+.source-heading button { border: 0; background: transparent; padding: 2px; color: #c4dfcb; font-weight: 400; text-decoration: underline; }
 #source-notice { cursor: auto; margin: 5px; }
 
 .workspace { min-width: 0; }
