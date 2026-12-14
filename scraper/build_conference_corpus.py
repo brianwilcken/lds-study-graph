@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 
 from scraper.build_corpus import _document, structured_prose
+from scraper.section_recovery import recover_sections
 from scraper.sections import Structure, layout_headings
 from scraper.conference_vision_queue import DEFAULT_DB, connect, queue_recipe
 from scraper.transcribe_conference_reports import REPORTS
@@ -31,7 +32,7 @@ def build(database: Path, manifest: Path, output: Path) -> tuple[int, int, int, 
     labels = set(DocItemLabel) - {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
     documents = {}
     structures = {}
-    chunks = []
+    by_report = defaultdict(list)
     seen_pages = defaultdict(set)
     text_pages = 0
 
@@ -74,12 +75,13 @@ def build(database: Path, manifest: Path, output: Path) -> tuple[int, int, int, 
                                                 identity=f"pdf-page-{page}", chunk_chars=4800,
                                                 headings=layout_headings(transcription, page)):
                     passage.update(conference=spec["conference"], page_start=page, page_end=page)
-                    chunks.append(passage)
+                    by_report[report].append(passage)
 
     for report, entry in scans.items():
         with PdfDocument(manifest.parent / entry["pdf"]) as pdf:
             if seen_pages[report] != set(range(1, len(pdf) + 1)):
                 raise ValueError(f"The queue does not cover the entire scan for {report}")
+    chunks = [row for rows in by_report.values() for row in recover_sections(rows, output.parent)]
     if not chunks or len({item["id"] for item in chunks}) != len(chunks):
         raise ValueError("The historical corpus is empty or contains duplicate passage IDs")
 

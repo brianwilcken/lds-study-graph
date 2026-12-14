@@ -30,6 +30,7 @@ from scraper.import_store import (
 )
 from scraper.import_workers import MediaWorker, WorkerUnavailable, open_endpoint, release_graph_model, workers_for
 from scraper.pipeline_control import PAUSED_FILE, job_paused
+from scraper.section_recovery import recover_sections
 from scripts import worker_pools
 from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS
 
@@ -141,25 +142,32 @@ class Controller:
         def report(message: str) -> None:
             update(directory, record, progress=message)
 
-        if record["conversion"] == "html":
-            if worker is None:
-                raise ValueError("HTML review requires a reserved worker.")
+        review = None
+        if worker is None or record["conversion"] == "html":
             corpus = prepare(record, self.root, directory, None, report)
-            return review_html(corpus, directory, f"{worker.slot}:11434", report)
-        if worker is None:
-            return prepare(record, self.root, directory, None, report), None
-        if not worker.endpoint:
-            # HTML review can leave Gemma resident even on an idle worker.
-            report("Preparing the worker for Docling")
-            try:
-                release_graph_model(worker)
-            except WorkerUnavailable:
-                # A dedicated media worker can run Docling without Ollama.
-                if record.get("borrowed"):
-                    raise
-        report("Connecting to Docling")
-        with open_endpoint(worker) as endpoint:
-            return prepare(record, self.root, directory, endpoint, report), None
+            if record["conversion"] == "html":
+                if worker is None:
+                    raise ValueError("HTML review requires a reserved worker.")
+                corpus, review = review_html(corpus, directory, f"{worker.slot}:11434", report)
+        else:
+            if not worker.endpoint:
+                # HTML review can leave Gemma resident even on an idle worker.
+                report("Preparing the worker for Docling")
+                try:
+                    release_graph_model(worker)
+                except WorkerUnavailable:
+                    # A dedicated media worker can run Docling without Ollama.
+                    if record.get("borrowed"):
+                        raise
+            report("Connecting to Docling")
+            with open_endpoint(worker) as endpoint:
+                corpus = prepare(record, self.root, directory, endpoint, report)
+
+        # Close the Docling service before loading Gemma on the same reserved host.
+        slots = [w.slot for w in self.workers if w.kind == "html"]
+        reserved = f"{worker.slot}:11434" if worker and not worker.endpoint and worker.slot in slots else None
+        corpus["chunks"] = recover_sections(corpus["chunks"], directory, slots=slots, reserved=reserved, report=report)
+        return corpus, review
 
     def _poll_preparation(self, directory: Path, record: dict, running: Running, controls) -> None:
         worker = running.worker

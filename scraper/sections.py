@@ -12,7 +12,10 @@ SECTION_FIELDS = (
     "source_revision", "original_title", "section_id", "section_type", "section_label",
     "heading_path", "heading_occurrences", "section_occurrence", "boundary_evidence",
 )
-PASSAGE_FIELDS = (*SECTION_FIELDS, "passage_order", "line_start", "line_end")
+PASSAGE_FIELDS = (
+    *SECTION_FIELDS, "passage_order", "line_start", "line_end",
+    "inferred_heading", "section_model", "boundary_page", "boundary_paragraph", "boundary_offset",
+)
 
 
 def revision(path: Path) -> str:

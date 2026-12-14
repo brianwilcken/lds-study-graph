@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 import pypdfium2
 import pytest
 
-from scraper import corpus_queue, html_review, import_dropbox, import_media, import_store
+from scraper import corpus_queue, html_review, import_dropbox, import_media, import_store, section_recovery
 from scraper.import_workers import MediaWorker
 from scraper.pipeline_control import PAUSED_FILE, set_paused
 from scraper.study_ui import app, auth, imports_api, library, retrieval
@@ -37,6 +37,7 @@ def workspace(tmp_path, monkeypatch):
         ])
 
     monkeypatch.setattr(html_review, "_request_review", review)
+    monkeypatch.setattr(section_recovery, "_request", lambda *_: section_recovery._Analysis(boundaries=[]))
     monkeypatch.setattr(import_dropbox, "release_graph_model", Mock())
     monkeypatch.setattr(import_dropbox, "open_endpoint", lambda worker: nullcontext("http://test"))
     auth.initialize()

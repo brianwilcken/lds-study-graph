@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from hashlib import sha256
 import json
 import re
@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 from lxml import html
 
 from scraper.export_neo4j import write_corpus_nodes
+from scraper.section_recovery import recover_sections
 from scraper.sections import Structure, heading_kind, revision, text_blocks
 
 
@@ -100,27 +101,37 @@ def structured_prose(structure: Structure, reference: str, url: str, text: str, 
                         and structure.fields["section_label"] == heading[0])
             if not repeated:
                 structure.start(*heading)
-        offsets, numbers, content = [], [], []
-        offset = 0
-        for number, raw in enumerate(lines, first):
-            line = " ".join(raw.split())
-            if line:
-                offsets.append(offset)
-                numbers.append(number)
-                content.append(line)
-                offset += len(line) + 1
-        if not content:
-            continue
-        body = " ".join(content)
         key = f"{identity or reference}:line-{first}" if heading else identity
-        end = 0
-        for row in _prose_passages(structure.document, reference, url, body, identity=key,
-                                   chunk_chars=chunk_chars, structure=structure):
-            begin = body.index(row["text"], end)
-            end = begin + len(row["text"])
-            row.update(line_start=numbers[bisect_right(offsets, begin) - 1],
-                       line_end=numbers[bisect_right(offsets, end - 1) - 1])
-            yield row
+        yield from _wrapped_lines(structure, reference, url, lines, first, key, chunk_chars)
+
+
+def _wrapped_lines(structure, reference, url, lines, first, identity, chunk_chars=_CHUNK_CHARS):
+    offsets, numbers, content = [], [], []
+    offset = 0
+    for number, raw in enumerate(lines, first):
+        line = " ".join(raw.split())
+        if line:
+            offsets.append(offset)
+            numbers.append(number)
+            content.append(line)
+            offset += len(line) + 1
+    if not content:
+        return
+    body = " ".join(content)
+    end = 0
+    for row in _prose_passages(structure.document, reference, url, body, identity=identity,
+                               chunk_chars=chunk_chars, structure=structure):
+        begin = body.index(row["text"], end)
+        end = begin + len(row["text"])
+        row.update(line_start=numbers[bisect_right(offsets, begin) - 1],
+                   line_end=numbers[bisect_right(offsets, end - 1) - 1])
+        if row["section_type"] == "unknown":
+            # Record only real starts, never a continuation at the wrap limit.
+            row["_paragraphs"] = [
+                (offsets[i] - begin, numbers[i], content[i][:min(320, end - offsets[i])])
+                for i in range(bisect_left(offsets, begin), bisect_left(offsets, end))
+            ]
+        yield row
 
 
 def _verse_groups(verses: list[dict]):
@@ -457,7 +468,8 @@ def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
     if (discourses := sources / "journal-of-discourses").is_dir():
         groups.extend(_discourse_volumes(discourses))
     if (teachings := sources / "teachings-of-the-prophet-joseph-smith").is_dir():
-        groups.append(_teachings_corpus(teachings))
+        document, passages = _teachings_corpus(teachings)
+        groups.append((document, recover_sections(passages, output_dir)))
     for relative, collection, kind, work_path in _PUBLISHER_HTML:
         path = sources / "additional-church" / relative
         if path.is_file():

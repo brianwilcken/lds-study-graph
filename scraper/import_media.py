@@ -14,7 +14,7 @@ import wave
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
-from scraper.build_corpus import _CHUNK_CHARS, _HTML_BLOCKS, _document, _prose_passages, structured_prose
+from scraper.build_corpus import _CHUNK_CHARS, _HTML_BLOCKS, _document, _prose_passages, _wrapped_lines, structured_prose
 from scraper.conference_vision_queue import RECIPE
 from scraper.import_store import MAX_TITLE, save_json
 from scraper.sections import Structure, heading_kind, layout_headings
@@ -42,14 +42,14 @@ def _html_parts(node: Tag):
         return
     block = node.name in _HTML_TEXT_BLOCKS
     if block:
-        yield False, " "
+        yield False, "\n"
     for child in node.children:
         if isinstance(child, Tag):
             yield from _html_parts(child)
         elif type(child) is NavigableString:
-            yield False, str(child)
+            yield False, re.sub(r"\s+", " ", str(child))
     if block:
-        yield False, " "
+        yield False, "\n"
 
 
 def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
@@ -88,7 +88,11 @@ def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
         if body_text:
             title = document["title"]
             reference = f"{title}, section {heading}" if heading else title
-            text = f"{heading} {body_text}" if heading else body_text
+            if not heading:
+                yield from _wrapped_lines(structure, reference, document["url"], body_text.splitlines(),
+                                          1, f"html-section-{number}")
+                return
+            text = f"{heading} {body_text}"
             yield from _prose_passages(document, reference, document["url"], text,
                                        identity=f"html-section-{number}", structure=structure)
 
@@ -211,9 +215,11 @@ def _timed_passages(document: dict, segments):
         minutes, seconds = divmod(int(start), 60)
         reference = f"{document['title']} at {minutes}:{seconds:02}"
         url = f"{document['url']}#t={start:.3f},{end:.3f}"
-        for chunk in _prose_passages(document, reference, url, " ".join(item[0] for item in group),
-                                      identity=f"time-{number}", structure=structure):
-            chunk.update(time_start=start, time_end=end, audio_url=url)
+        for chunk in _wrapped_lines(structure, reference, url, [item[0] for item in group], 1, f"time-{number}"):
+            chunk.pop("line_start")
+            chunk.pop("line_end")
+            chunk.update(time_start=start, time_end=end, audio_url=url,
+                         _times=[item[1:] for item in group])
             yield chunk
 
     number = 1

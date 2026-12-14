@@ -212,6 +212,9 @@ function passageCard(passage, number, saved = false) {
     card.append(element("p", "Access withdrawn. This saved excerpt and its citation remain available.", "passage-meta"));
   }
   if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
+  if (passage.source?.inferred_heading) {
+    card.append(element("p", "Inferred heading · " + passage.source.inferred_heading, "passage-meta"));
+  }
   const excerpt = !saved && mode === "live" && passage.quote.length > 460
     ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
   const quote = element("blockquote", excerpt);
@@ -240,6 +243,8 @@ function passageCard(passage, number, saved = false) {
       ["Original title", source.original_title], ["Heading path", path],
       ["Section type", source.section_type], ["Section ID", source.section_id],
       ["Boundary evidence", source.boundary_evidence], ["Passage order", source.passage_order],
+      ["Recovery model", source.section_model], ["Boundary page", source.boundary_page],
+      ["Boundary paragraph", source.boundary_paragraph], ["Boundary offset", source.boundary_offset?.toString()],
       ["Lines", source.line_start && [source.line_start, source.line_end].join("–")],
       ["Source revision", source.source_revision],
       ["Passage", passage.id], ["Text SHA-256", source.text_sha256],

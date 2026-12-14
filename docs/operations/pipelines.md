@@ -411,7 +411,32 @@ locators with an unknown section type and no section ID. Line numbers
 refer to the input text or the extracted text on an individual page.
 HTML review retains heading occurrences and numbers the kept passages
 in reading order. Pre-chunked JSON submissions keep the metadata supplied
-by their producer. D012 covers model recovery and D013 covers backfill.
+by their producer. D013 covers backfill.
+
+[D012](../guides/workspace.md#verify-d012) runs during preparation of new
+imports and scanned corpus builds. Restart the idle import controller and
+web server when upgrading. For text without a recognized boundary, the
+controller uses Gemma 4 26B on a reserved cluster worker after transcription
+or HTML review. It checks up to 16 paragraph openings at a time. Each
+nonblank extracted line, HTML block or transcript segment supplies a
+candidate start. Wrapping a long paragraph never creates a candidate.
+
+The model must return ordered references with matching page, paragraph,
+offset and opening words. Paragraphs start at 1 within the unresolved
+span. Offsets count characters from 0 in that span with whitespace
+normalized to single spaces. A high-confidence proposal also needs a
+title, speaker introduction or explicit topic transition supported by
+the text. Generated labels stay in `inferred_heading`, separate from
+the source title, heading path, reference and quotation.
+
+The import directory holds `section-analysis/` checkpoints keyed to the
+document, revision, prompt, model and candidate inputs. Standalone scan
+builders keep these checkpoints alongside their output. Invalid references
+leave the batch unknown. An unavailable worker leaves the rest of that
+span unknown. Both outcomes are saved. Embedding and graph extraction
+consume the same finished passages. Opening a document or saved answer
+never contacts the recovery model. Deleting a library copy removes its
+checkpoints with its other files.
 
 The drop box extracts text and headings from saved `.html` and `.htm` files.
 **Import URL** fetches one public HTML page, archives the response, and uses the

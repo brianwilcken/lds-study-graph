@@ -534,6 +534,40 @@ unstructured passages and the central and personal import paths, run
 .venv/bin/python -m pytest -q tests/test_sections.py tests/test_build_corpus.py
 ```
 
+### Verify D012
+
+1. Save this fictional test document as `Minutes.txt`. Keep the line
+   breaks and upload it through **My library** while a model worker is
+   available.
+
+   ```text
+   Minutes of the gathering.
+   REMARKS BY ELDER PAANCHI
+   My dear friends, I wrote to Elmworth about the judgment seat. Faith gives us the courage to serve each other.
+
+   ADDRESS BY SISTER RIVERSEDGE
+   Brothers and sisters, Paanchi wrote to me about faith and hope. Today I wish to speak about the importance of charity.
+   ```
+
+2. When the document is **Searchable**, clear **Central sources** in
+   **Ask** and select only `Minutes.txt`. Ask “What did Paanchi and
+   Riversedge say about faith and hope?”
+3. Look for **Inferred heading** above each speech. The wording of the
+   labels can vary. The quotes should keep the original uppercase lines
+   and each speaker’s words separate. The opening note stays unclassified.
+4. In **History**, open **Source details**. Look for two distinct section
+   IDs, the same source revision, boundary paragraphs 2 and 4, and the
+   recovery model. Reload the entry. The headings and IDs should stay
+   the same. If recovery was unavailable or uncertain, the source will
+   still be searchable and the affected section type will be **unknown**.
+
+For repeatable checks with simulated OCR and model responses, including
+invented offsets, reversed boundaries, outages and reuse after restart, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_section_recovery.py
+```
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant
