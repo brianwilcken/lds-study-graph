@@ -118,10 +118,10 @@ def test_live_catalog_waits_for_graph_publication_and_all_expected_points(tmp_pa
     assert source_catalog._ready.__wrapped__(supported, "index", 0) == supported
 
 
-def test_workspace_and_search_use_the_same_ready_sources(monkeypatch):
+def test_workspace_and_search_use_the_same_ready_sources(monkeypatch, research_db):
     monkeypatch.setattr(study_app, "_MODE", "live")
     monkeypatch.setattr(retrieval, "ready_collections", lambda: frozenset({"book-of-mormon"}))
-    search = Mock()
+    search = Mock(return_value={"passages": []})
     monkeypatch.setattr(retrieval, "search", search)
     browser = Mock()
     browser.state.user = {"username": "admin", "role": "elevated"}

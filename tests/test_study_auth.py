@@ -1,3 +1,4 @@
+import json
 import socket
 from stat import S_IMODE
 import sys
@@ -143,3 +144,112 @@ def test_public_login_sets_secure_cookie_and_limits_failed_attempts(workspace, m
         assert signed_in.headers["Set-Cookie"].startswith(auth.SECURE_COOKIE + "=")
         assert "Secure" in signed_in.headers["Set-Cookie"]
         assert signed_in.headers["Cache-Control"] == "no-store"
+
+
+def test_live_ask_history_is_private_and_survives_sign_out(workspace, monkeypatch):
+    def lookup(question, collections, expand):
+        return {"question": question, "passages": [{"id": "a"}], "graph_expanded": expand,
+                "graph": {"nodes": [], "edges": []}}, [{"id": "a"}]
+
+    monkeypatch.setattr(retrieval, "lookup", lookup)
+    monkeypatch.setattr(retrieval, "search", lambda *args: lookup(*args)[0])
+    monkeypatch.setattr(retrieval, "expand_low", lambda result, *_: result)
+
+    def answer(result, *, model, report, emit, cancelled):
+        paragraph = {"text": "An answer.", "citations": ["a"]}
+        emit(paragraph, model)
+        return {"explanation": [paragraph], "model": model, "notice": ""}
+
+    monkeypatch.setattr(study_app.commentary, "answer", answer)
+    query = {"question": " Faith & hope? ", "collections": ["book-of-mormon"],
+             "expand": True, "effort": "low", "follow_other_sources": False, "model": "gemma4:12b"}
+    history = workspace + "/api/research"
+    with requests.Session() as browser:
+        assert browser.get(history, timeout=3).status_code == 401
+        assert login(browser, workspace, "Reader").ok
+        assert browser.get(history, timeout=3).json()["sessions"] == []
+        url = workspace + "/api/search"
+        first = browser.post(url, headers=WRITE, json=query, timeout=3).json()["session_id"]
+        response = browser.post(url + "/stream", headers=WRITE, json=query, timeout=5)
+        events = [json.loads(line) for line in response.iter_lines()]
+        second = events[0]["session_id"]
+        assert first != second != events[0]["search_id"]
+        assert {event["session_id"] for event in events} == {second}
+        assert events[-1]["type"] == "commentary"
+        assert browser.post(workspace + "/api/auth/logout", headers=WRITE, timeout=3).ok
+        assert login(browser, workspace, "Reader").ok
+        page = browser.get(history + "?limit=1", timeout=3).json()
+        assert page["has_more"]
+        latest, = page["sessions"]
+        assert latest["session_id"] == second
+        assert latest["created_at"] and latest["status"] == "complete"
+        assert latest["question"] == query["question"]
+        assert latest["model"] == query["model"]
+        assert latest["settings"] == {k: v for k, v in query.items() if k != "question"} | {
+            "graph_collections": query["collections"]}
+        older = browser.get(history + "?before=" + second, timeout=3).json()
+        assert not older["has_more"]
+        original, = older["sessions"]
+        assert original["session_id"] == first and original["model"] is None
+        assert original["revision_id"] != latest["revision_id"]
+        assert browser.get(history + "/" + first, timeout=3).json() == original
+        with auth.connection() as db:
+            assert db.execute("SELECT count(*) FROM research_sessions WHERE owner='reader'").fetchone()[0] == 2
+            assert db.execute("SELECT count(*) FROM research_revisions").fetchone()[0] == 2
+        assert login(browser, workspace, "Editor").ok
+        assert browser.get(history, timeout=3).json()["sessions"] == []
+        assert browser.get(history + "/" + second, timeout=3).status_code == 404
+        assert browser.get(history + "?before=" + first, timeout=3).json()["sessions"] == []
+
+
+@pytest.mark.parametrize("endpoint", ["/api/search", "/api/search/stream"])
+def test_history_only_records_accepted_live_requests(workspace, endpoint, monkeypatch):
+    with requests.Session() as browser:
+        assert login(browser, workspace, "reader").ok
+        def ask(**options):
+            return browser.post(workspace + endpoint, headers=WRITE,
+                                json={"question": "Faith?"} | options, timeout=3)
+
+        def history():
+            return browser.get(workspace + "/api/research", timeout=3).json()["sessions"]
+
+        assert ask(question="   ").status_code == 422
+        assert ask(collections=[]).status_code == 422
+        assert ask(collections=["imported"]).status_code == 403
+        assert ask(collections=["general-conference"]).status_code == 409
+        assert ask(effort="unknown").status_code == 422
+        monkeypatch.setattr(study_app, "_MODE", "sample")
+        assert "session_id" not in ask().json()
+        assert history() == []
+        monkeypatch.setattr(study_app, "_MODE", "live")
+        empty = ask().json()
+        saved, = history()
+        assert saved["session_id"] == empty["session_id"]
+        assert saved["model"] is None and saved["status"] == "no_results"
+        assert saved["settings"]["collections"] == ["book-of-mormon"]
+
+        def unavailable(*args):
+            raise retrieval.RetrievalUnavailable("Test outage")
+
+        monkeypatch.setattr(retrieval, "search", unavailable)
+        for method in ("lookup", "ready_collections"):
+            monkeypatch.setattr(retrieval, method, unavailable)
+            failed = ask()
+            assert failed.status_code == 503
+            latest = history()[0]
+            assert latest["session_id"] == failed.json()["session_id"]
+            assert latest["status"] == "failed"
+            assert "imported" not in latest["settings"]["collections"]
+        assert len(history()) == 3
+
+
+def test_user_recreation_cannot_inherit_history(workspace, monkeypatch):
+    with requests.Session() as browser:
+        assert login(browser, workspace, "reader").ok
+        session_id = browser.post(workspace + "/api/search", headers=WRITE,
+                                  json={"question": "A private question"}, timeout=3).json()["session_id"]
+        account(monkeypatch, "remove", "reader")
+        account(monkeypatch, "create", "reader", "elevated")
+        assert login(browser, workspace, "reader").ok
+        assert browser.get(workspace + "/api/research", timeout=3).json()["sessions"] == []
+        assert browser.get(workspace + "/api/research/" + session_id, timeout=3).status_code == 404

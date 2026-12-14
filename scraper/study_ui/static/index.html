@@ -21,6 +21,9 @@
         <a href="#ask" class="nav-link" data-view="ask" aria-current="page">
           <span class="nav-icon icon-message" aria-hidden="true"></span>Ask
         </a>
+        <a href="#history" id="history-nav" class="nav-link" data-view="history" hidden>
+          <span class="nav-icon icon-clock" aria-hidden="true"></span>History
+        </a>
         <a href="#graph" id="graph-nav" class="nav-link" data-view="graph" hidden>
           <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
         </a>
@@ -45,6 +48,22 @@
       </header>
       <main class="content">
         <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
+
+        <section id="history-view" aria-labelledby="history-heading" hidden>
+          <header class="page-heading">
+            <h1 id="history-heading">Ask history</h1>
+            <p>Only you can see these questions. Select a question to review its search settings.</p>
+          </header>
+          <div class="card">
+            <div class="card-heading">
+              <h2>Saved questions</h2>
+              <button class="button quiet compact" id="history-refresh" type="button">Refresh</button>
+            </div>
+            <p id="history-message" role="status" hidden></p>
+            <div id="history-list"></div>
+          </div>
+          <button class="button quiet" id="history-more" type="button" hidden>Show older questions</button>
+        </section>
 
         <section id="ask-view" aria-labelledby="ask-heading">
           <header class="page-heading">

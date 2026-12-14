@@ -6,6 +6,8 @@ let mode;
 let editorResult;
 let selectedId;
 let explorationId;
+let collectionNames = {};
+let historyRequest = 0;
 let elevated = false;
 let importsEnabled = false;
 let importRefresh;
@@ -290,16 +292,72 @@ function showGraphEmpty(which, result) {
     ? "Graph traversal is off for this search." : "No graph connections for this search.");
 }
 
+function historyRow(session) {
+  const statuses = {
+    running: "In progress", complete: "Complete", no_results: "No matches",
+    partial: "Partial results", stopped: "Exploration stopped", failed: "Failed", interrupted: "Interrupted",
+  };
+  const row = element("details", "", "history-row");
+  row.dataset.session = session.session_id;
+  const summary = element("summary");
+  const title = element("span", "", "history-title");
+  const date = new Date(session.created_at);
+  const time = element("time", date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }));
+  time.dateTime = session.created_at;
+  title.append(time, element("span", session.question));
+  const badge = element("span", statuses[session.status], "history-status");
+  badge.dataset.state = session.status;
+  summary.append(title, badge);
+  const fields = element("dl");
+  const settings = session.settings;
+  const names = (ids) => ids.map((id) => collectionNames[id] || id).join(", ");
+  const graph = !settings.expand ? "Off" : settings.follow_other_sources
+    ? "Follow connections into other sources" : "Selected sources only";
+  for (const [label, value] of [
+    ["Sources", names(settings.collections) || "None available"],
+    ["Graph", graph],
+    ["Effort", settings.effort],
+    ["Model used", session.model || "—"],
+    ["Session ID", session.session_id],
+  ]) {
+    fields.append(element("dt", label), element("dd", value));
+  }
+  row.append(summary, fields);
+  return row;
+}
+
+async function loadHistory(older = false) {
+  const current = ++historyRequest;
+  const list = byId("history-list");
+  const more = byId("history-more");
+  const before = older && list.lastElementChild?.dataset.session;
+  more.disabled = true;
+  showError("history-message", "Loading questions…");
+  try {
+    const page = await request("/api/research" + (before ? "?before=" + encodeURIComponent(before) : ""));
+    if (current !== historyRequest) return;
+    if (!before) list.replaceChildren();
+    list.append(...page.sessions.map(historyRow));
+    more.hidden = !page.has_more;
+    showError("history-message", list.childElementCount ? "" : "Your first live Ask question will appear here.");
+  } catch (error) {
+    if (current === historyRequest) showError("history-message", error.message);
+  } finally {
+    if (current === historyRequest) more.disabled = false;
+  }
+}
+
 function showView() {
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
-  byId("ask-view").hidden = isGraph || isImports;
-  byId("graph-view").hidden = !isGraph;
-  byId("imports-view").hidden = !isImports;
-  byId("source-section").hidden = isGraph || isImports;
-  const view = isGraph ? "graph" : isImports ? "imports" : "ask";
-  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent : isImports ? "Imports" : "Ask";
+  const isHistory = mode === "live" && location.hash === "#history";
+  const enteringHistory = isHistory && byId("history-view").hidden;
+  const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : "ask";
+  byId("source-section").hidden = view !== "ask";
+  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent
+    : isImports ? "Imports" : isHistory ? "History" : "Ask";
   for (const link of document.querySelectorAll(".nav-link")) {
+    byId(link.dataset.view + "-view").hidden = link.dataset.view !== view;
     if (link.dataset.view === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
@@ -314,6 +372,8 @@ function showView() {
     renderInspector();
   } else if (isImports) {
     refreshImports();
+  } else if (isHistory) {
+    if (enteringHistory) loadHistory();
   } else {
     fitGraph("ask");
     if (location.hash.startsWith("#passage-")) byId(location.hash.slice(1))?.scrollIntoView();
@@ -780,6 +840,7 @@ async function submitSearch(event) {
     if (mode === "live") byId("explanation-title").textContent = "Commentary";
     byId("ask-label").textContent = "Ask";
     button.disabled = false;
+    if (!byId("history-view").hidden) loadHistory();
   }
 }
 
@@ -823,6 +884,8 @@ async function signOut() {
 
 async function start() {
   byId("ask-form").addEventListener("submit", submitSearch);
+  byId("history-refresh").addEventListener("click", () => loadHistory());
+  byId("history-more").addEventListener("click", () => loadHistory(true));
   byId("expand-graph").addEventListener("change", updateGraphOptions);
   byId("stop-exploration").addEventListener("click", stopExploration);
   updateGraphOptions();
@@ -855,6 +918,8 @@ async function start() {
       bindImports();
     }
     const isSample = mode === "sample";
+    byId("history-nav").hidden = isSample;
+    collectionNames = workspace.collections;
     byId("other-sources-control").hidden = isSample;
     byId("effort-control").hidden = isSample;
     if (workspace.models) {

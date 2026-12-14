@@ -2,8 +2,8 @@
 
 [Documentation](../../README.md#delve) · [Design](../design.md) · [Decision record](../research-ledger.md#delve-design-record) · [Acceptance scenarios](../design.md#acceptance-scenarios)
 
-Start with [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately). Each checkbox represents one
-implementation and review. The numbers give a suggested delivery order. **Needs**
+Each checkbox represents one implementation and review. The numbers give
+a suggested delivery order. **Needs**
 lists direct prerequisites, so work on one area can proceed independently once
 its prerequisites are met. Keep IDs stable when refining the plan.
 
@@ -59,7 +59,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Saved Ask history
 
-- [ ] [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately)
+- [x] [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately) · [Test it](../../guides/workspace.md#verify-d001)
 - [ ] [D002 Reopen the exact evidence and graph](history.md#d002-reopen-the-exact-evidence-and-graph)
 - [ ] [D003 Read my saved answer with working citations](history.md#d003-read-my-saved-answer-with-working-citations)
 - [ ] [D004 Recover interrupted work](history.md#d004-recover-interrupted-work)

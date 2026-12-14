@@ -161,6 +161,7 @@ async def authorize(request: Request, call_next):
                     else JSONResponse({"detail": "Sign in to continue."}, status_code=401))
     elif user and user["role"] != "elevated" and not (
         path in NORMAL_PATHS or path.startswith("/assets/") or login_page or login_api
+        or (read and re.fullmatch(r"/api/research(?:/[0-9a-f]{32})?", path))
     ):
         response = JSONResponse({"detail": "This feature requires elevated access."}, status_code=403)
     elif not read and (request.headers.get("x-study-request") != "1"

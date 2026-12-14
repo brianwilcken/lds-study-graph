@@ -8,6 +8,7 @@ from the repository root unless a guide specifies another location.
 | Task | Guide |
 | --- | --- |
 | Ask questions, inspect citations, or manage accounts | [Local research workspace](guides/workspace.md) |
+| Check saved questions and run status | [Private Ask history](guides/workspace.md#private-ask-history) |
 | Download general conference talks as JSON | [Collect talks](guides/conference-talks.md) |
 | Compare themes across conferences | [Topic modeling](guides/topic-modeling.md) |
 | Extract entities and relationships from talks and books | [Build the knowledge graph](guides/knowledge-graph.md) |
@@ -43,10 +44,10 @@ includes results, limitations, and [reproduction commands](retrieval/evaluation.
 
 ## Delve
 
-Delve is a proposed research workspace for saving investigations, branching
-from evidence, and sharing findings. Start with the [design](delve/design.md)
-for the workflow and acceptance scenarios. The [user story checklist](delve/stories/README.md)
-organizes implementation into eight milestones, starting with private Ask history.
+The [Delve design](delve/design.md) describes how researchers can save
+investigations, branch from evidence, and share findings. The
+[user story checklist](delve/stories/README.md) tracks implementation across
+eight milestones, starting with private Ask history.
 
 - The [research ledger](delve/research-ledger.md) records prior work and
   design decisions. Its [running bibliography](delve/research-ledger.md#running-bibliography)

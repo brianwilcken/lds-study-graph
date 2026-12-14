@@ -4,6 +4,25 @@
 
 ## Start live search
 
+### Jupiter
+
+Jupiter runs the workspace as a user service. After updating Python code,
+wait for active searches to finish, then restart the existing web service.
+The browser can load new controls while the server still runs older code.
+
+```bash
+systemctl --user restart lds-study-graph-web.service
+systemctl --user is-active lds-study-graph-web.service
+~/.local/bin/lds-study-compose ps
+```
+
+The last command checks Jupiter’s dedicated Docker engine. Refresh the
+browser after the restart. If History reports **Not Found**, check that
+the web service has restarted since the update. Searches handled before
+the server loaded D001 cannot appear in history retroactively.
+
+### Other local installations
+
 Complete the [Python setup](../../README.md#setup). For a first local
 deployment, [create the Neo4j password file](neo4j.md) before starting
 Docker Compose. Check the [service addresses](#service-configuration) and
@@ -52,6 +71,47 @@ claims. If commentary fails, the passages and graph remain available.
 
 See the [design and evaluation questions](../retrieval/agentic-retrieval.md) and the
 [pilot results and reproduction commands](../retrieval/evaluation.md).
+
+## Private Ask history
+
+Every accepted live Ask submission saves a new private research session.
+Open **History** to see your questions, newest first. Expand a row to check
+the time, selected sources, graph settings, effort, model used, and session ID.
+Use **Refresh** to check an ongoing search or **Show older questions** to page
+back. A dash in the model field means no model use was recorded.
+
+History saves the question and run details. Reopening evidence, graphs, and
+answers is planned in [D002 and D003](../delve/stories/history.md#d002-reopen-the-exact-evidence-and-graph).
+Sample searches and rejected submissions stay out of history. An accepted
+search can show **No matches** or **Failed**. **Partial results** indicates
+that passages were found but graph exploration or commentary reported a
+limitation.
+
+The server stores sessions and root revisions in the SQLite database selected
+by `LDS_STUDY_AUTH_DB`. Keep that file and its backups private. Signing out
+does not remove history. Removing an account detaches its history, so creating
+another account with the same username cannot recover it.
+
+### Verify D001
+
+1. Start or restart the live workspace using the [startup instructions](#start-live-search).
+   Sign in and select a published collection. Submit the same question twice,
+   first with graph connections off, then with them on.
+2. Open **History** and expand both rows. Check that the question appears twice
+   with different session IDs, the correct settings, and a status for each run.
+3. Sign out and back in. Check that both rows remain. Try a whitespace-only
+   question and verify the rejected submission adds no row.
+4. Sign in as a different user, including an elevated user if available.
+   The first account’s entries should be absent. In the same browser, visit
+   `/api/research/<session_id>` using the first account’s ID. Expect HTTP 404.
+
+For a repeatable check without a running cluster, the following tests use
+temporary accounts and controlled service responses. They cover both search
+routes, including zero matches and outages.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_study_auth.py tests/test_agentic_retrieval.py -k 'history or user_recreation'
+```
 
 ## Load sources
 

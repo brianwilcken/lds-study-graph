@@ -45,7 +45,7 @@ def graph(monkeypatch):
     return db
 
 
-def test_cross_source_stays_published_and_role_scoped(monkeypatch):
+def test_cross_source_stays_published_and_role_scoped(monkeypatch, research_db):
     monkeypatch.setattr(app, "_MODE", "live")
     monkeypatch.setattr(retrieval, "ready_collections", lambda: {BOOK, TALKS, "imported"})
     lookup = Mock(return_value=(initial(), [{"id": "p"}]))
@@ -282,3 +282,56 @@ def test_direct_passage_and_repeated_spans_keep_stable_citation_ids(monkeypatch)
     assert [p["id"] for p in result["passages"]] == ["p", "evidence-3"]
     assert result["passages"][0]["quote"] == "A seed"
     assert [e["evidence"] for e in result["graph"]["edges"]] == [["p", "evidence-3"], ["evidence-3"]]
+
+
+def test_search_history_records_model_only_after_ranking_starts(monkeypatch, research_db):
+    from scraper.study_ui import research
+
+    monkeypatch.setattr(app, "_MODE", "live")
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: {BOOK})
+    monkeypatch.setattr(retrieval, "lookup", lambda *_: (initial(), [{"id": "p"}]))
+    db = graph(monkeypatch)
+    db.candidates.return_value = [relation(1, 0, 1)]
+    monkeypatch.setattr(ranking, "rank", AsyncMock(return_value=[]))
+    browser = Mock()
+    browser.state.user = {"username": "reader", "role": "normal"}
+    request = app.SearchRequest(question="Faith?", collections=[BOOK], effort="medium", model=MODEL)
+    item = research.session(app.search(request, browser)["session_id"], browser)
+    assert item["model"] == MODEL
+    assert item["status"] == "complete"
+
+    db.candidates.return_value = []
+    item = research.session(app.search(request, browser)["session_id"], browser)
+    assert item["model"] is None
+    assert item["settings"]["model"] == MODEL
+
+
+def test_history_stream_disconnect_partial_answer_and_restart(monkeypatch, research_db):
+    from scraper.study_ui import research
+
+    monkeypatch.setattr(app, "_MODE", "live")
+    browser = Mock()
+    browser.state.user = {"username": "reader", "role": "normal"}
+
+    async def check():
+        run = research.begin("reader", "Faith?", {})
+        updates = app._search_events(initial(), saved=run)
+        assert json.loads(await anext(updates))["session_id"] == run.session_id
+        assert research.session(run.session_id, browser)["status"] == "running"
+        await updates.aclose()
+        assert research.session(run.session_id, browser)["status"] == "interrupted"
+
+        run = research.begin("reader", "Hope?", {})
+        monkeypatch.setattr(commentary, "answer", Mock(side_effect=ask_workers.AskWorkerUnavailable("Busy")))
+        updates = app._search_events(initial(), saved=run)
+        events = [json.loads(line) async for line in updates]
+        assert events[-1]["type"] == "commentary"
+        item = research.session(run.session_id, browser)
+        assert item["status"] == "partial" and item["model"] is None
+        return run.session_id
+
+    finished = asyncio.run(check())
+    stale = research.begin("reader", "Another question", {})
+    research.initialize()
+    assert research.session(finished, browser)["status"] == "partial"
+    assert research.session(stale.session_id, browser)["status"] == "interrupted"
