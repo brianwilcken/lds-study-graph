@@ -68,33 +68,43 @@ class Run:
         if event.get("model"):
             self.model = event["model"]
 
-    def save_evidence(self, result: dict) -> None:
-        """Freeze retrieval independently of subsequent commentary and live source availability."""
-        snapshot = {key: result[key] for key in (
-            "passages", "graph", "graph_expanded", "graph_notice", "exploration_reason"
-        ) if key in result}
-        with auth.connection() as db:
-            db.execute("""
-                INSERT INTO research_evidence (revision_id, acquired_at, access_role, result)
-                VALUES (?, ?, ?, ?)
-            """, (self.revision_id, datetime.now(timezone.utc).isoformat(), self.access_role,
-                  json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
-
-    def finish(self, status: str, *, answer: dict | None = None) -> None:
-        """Commit the terminal status and its answer together, once per revision."""
+    def checkpoint(self, *, result: dict | None = None, answer: dict | None = None,
+                   status: str = "running") -> None:
+        """Replace the current snapshot atomically. Late writes cannot reopen a closed revision."""
+        now = datetime.now(timezone.utc).isoformat()
         with auth.connection() as db:
             updated = db.execute("""
-                UPDATE research_revisions SET status = ?, model = ?
+                UPDATE research_revisions SET status = ?, model = COALESCE(?, model)
                 WHERE revision_id = ? AND status = 'running'
             """, (status, self.model, self.revision_id))
-            if updated.rowcount and answer is not None:
+            if not updated.rowcount:
+                return
+            if result is not None:
+                snapshot = {key: result[key] for key in (
+                    "passages", "graph", "graph_expanded", "graph_notice", "exploration_reason", "progress"
+                ) if key in result}
+                db.execute("""
+                    INSERT INTO research_evidence (revision_id, acquired_at, access_role, result)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(revision_id) DO UPDATE SET
+                        acquired_at = excluded.acquired_at, result = excluded.result
+                """, (self.revision_id, now, self.access_role,
+                      json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
+            if answer is not None:
+                # Each update contains the full validated prefix, including the final event.
                 db.execute("""
                     INSERT INTO research_commentary
                         (revision_id, created_at, model, evidence_ids, paragraphs, notice)
                     VALUES (?, ?, ?, ?, ?, ?)
-                """, (self.revision_id, datetime.now(timezone.utc).isoformat(), answer.get("model") or None,
-                      json.dumps(answer["evidence_ids"]), json.dumps(answer["explanation"], ensure_ascii=False),
-                      answer.get("notice", "")))
+                    ON CONFLICT(revision_id) DO UPDATE SET
+                        created_at = excluded.created_at, model = excluded.model,
+                        evidence_ids = excluded.evidence_ids, paragraphs = excluded.paragraphs,
+                        notice = excluded.notice
+                """, (self.revision_id, now, answer.get("model") or None, json.dumps(answer["evidence_ids"]),
+                      json.dumps(answer["explanation"], ensure_ascii=False), answer.get("notice", "")))
+
+    def finish(self, status: str, *, answer: dict | None = None) -> None:
+        self.checkpoint(status=status, answer=answer)
 
 
 def begin(owner: str, question: str, settings: dict, *, role: str = "normal") -> Run:

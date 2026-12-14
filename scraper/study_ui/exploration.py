@@ -1,6 +1,7 @@
 """Per-search LangGraph traversal. Only the Ask host leases are shared."""
 
 import asyncio
+from copy import copy
 from dataclasses import dataclass
 import logging
 from time import monotonic
@@ -53,7 +54,7 @@ class _State(TypedDict):
 
 
 class Exploration:
-    def __init__(self, result, hits, collections, effort: Effort, model, stop, report):
+    def __init__(self, result, hits, collections, effort: Effort, model, stop, report, *, checkpoint=None):
         self.depth, seconds = BUDGETS[effort]
         self.deadline = monotonic() + seconds if seconds else None
         self.question = result["question"]
@@ -62,12 +63,14 @@ class Exploration:
         self.model = model
         self.stop = stop
         self.report = report
+        self.checkpoint = checkpoint
         self.graph = retrieval.EvidenceGraph(result, collections)
         self.visited = set()
         self.expanded = set()
         self.spans = {}
         self.hosts = []
         self.reason = ""
+        self.partial_hop = False
         self.terms = sorted(set(commentary._WORDS.findall(self.question.casefold()))
                             - commentary._STOP_WORDS - _COMMON)[:32]
 
@@ -175,8 +178,23 @@ class Exploration:
             models = await self.read(ask_workers.commentary_models, commentary.preferred_worker(), self.model, None)
             self.hosts = list(models or {})[:4]
         batches = self.batches(candidates)
+        completed = 0
 
         def progress(done, workers, scores):
+            nonlocal completed
+            if self.checkpoint and done > completed:
+                # Project the same winners Stop would retain. Later batches can
+                # displace them, so leave the live graph and frontier untouched.
+                graph = copy(self.graph)
+                graph.passages = graph.passages.copy()
+                graph.nodes = graph.nodes.copy()
+                graph.edges = graph.edges.copy()
+                graph.paths = graph.paths.copy()
+                self.apply_scores(graph, candidates, scores)
+                self.checkpoint(graph.snapshot() | {"progress": {
+                    "hop": state["hop"], "completed_batches": done, "total_batches": len(batches),
+                }})
+            completed = done
             found = {key for _, _, evidence in self.strongest(candidates, scores) for key in evidence}
             self.progress(state["hop"], len(batches), done, workers, len(found - self.graph.passages.keys()))
 
@@ -190,8 +208,12 @@ class Exploration:
         scores = await ranking.score(batches, self.hosts, self.model, limit, self.stop, progress)
         if not self.hosts:
             self.reason = "unavailable"
-        elif not scores and monotonic() >= limit:
-            self.reason = "deadline"
+        elif completed < len(batches) and monotonic() >= limit:
+            # A hop can run out of its share while later hops still have
+            # time to follow the evidence that did arrive.
+            self.partial_hop = True
+            if not scores:
+                self.reason = "deadline"
         return {"scores": scores}
 
     def strongest(self, candidates, scores):
@@ -220,18 +242,22 @@ class Exploration:
                 evidence[passage["id"]] = passage
             yield item, score, evidence
 
-    async def merge(self, state: _State):
+    def apply_scores(self, graph, candidates, scores):
         frontier = {}
-        for item, score, evidence in self.strongest(state["candidates"], state["scores"]):
-            new = evidence.keys() - self.graph.passages.keys()
+        for item, score, evidence in self.strongest(candidates, scores):
+            new = evidence.keys() - graph.passages.keys()
             for passage_id, passage in evidence.items():
-                self.graph.passages.setdefault(passage_id, passage)
+                graph.passages.setdefault(passage_id, passage)
             source = item.row["source"]["id"]
             via = item.row["target"]["id"] if item.neighbor == source else source
-            paths = self.graph.connect(item.row, evidence, via)
+            paths = graph.connect(item.row, evidence, via)
             if (new or score >= 4) and item.neighbor not in self.expanded:
                 frontier.setdefault(item.neighbor, [*item.path, _relationship(item.row)])
-                self.graph.paths.setdefault(item.neighbor, paths)
+                graph.paths.setdefault(item.neighbor, paths)
+        return frontier
+
+    async def merge(self, state: _State):
+        frontier = self.apply_scores(self.graph, state["candidates"], state["scores"])
         self.report({"type": "hop", "hop": state["hop"], "result": self.graph.snapshot()})
         return {"frontier": frontier}
 
@@ -262,7 +288,7 @@ class Exploration:
             _LOG.warning("Graph exploration failed", exc_info=True)
             self.reason = "error"
             result = self.graph.snapshot()
-        reason = self.finished() or "complete"
+        reason = self.finished() or ("deadline" if self.partial_hop else "complete")
         notice = {
             "unavailable": f"No available worker could rank connections with {self.model}.",
             "error": "Graph exploration was interrupted. Showing the passages found so far.",

@@ -1,5 +1,6 @@
 """Generate cited study commentary from the passages returned by retrieval."""
 
+import asyncio
 from collections.abc import Iterator
 import json
 import os
@@ -8,7 +9,7 @@ import textwrap
 from time import monotonic
 from typing import Literal
 
-import requests
+import httpx
 from pydantic import BaseModel, Field, StrictInt
 
 from scraper.study_ui import ask_workers
@@ -155,11 +156,11 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
         if emit:
             emit(paragraph, model)
 
-    try:
-        with requests.Session() as session:
-            session.trust_env = False
-            with session.post(
-                f"{url}/api/chat", allow_redirects=False, stream=True, timeout=(3, 180),
+    async def read():
+        nonlocal complete
+        async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(180, connect=3)) as client:
+            async with client.stream(
+                "POST", f"{url}/api/chat",
                 json={
                     "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
                     "format": _Commentary.model_json_schema(),
@@ -171,7 +172,7 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                 },
             ) as response:
                 response.raise_for_status()
-                for line in response.iter_lines(chunk_size=None):
+                async for line in response.aiter_lines():
                     if cancelled is not None and cancelled.is_set():
                         raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
                     if not line:
@@ -188,6 +189,24 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                     if reply.get("done"):
                         complete = reply.get("done_reason") != "length"
                         break
+
+    async def receive():
+        # An Ollama request can stall before headers or between tokens. Cancel
+        # the HTTP operation before returning this worker to the shared pool.
+        task = asyncio.create_task(read())
+        try:
+            while not task.done():
+                if cancelled is not None and cancelled.is_set():
+                    raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
+                await asyncio.wait([task], timeout=0.1)
+            task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    try:
+        asyncio.run(receive())
         if not complete:
             raise ValueError("Ollama did not return complete commentary.")
         parsed = _Commentary.model_validate_json(stream.text)
@@ -197,7 +216,12 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             raise ValueError("Ollama changed previously streamed commentary.")
         for paragraph in resolved[len(paragraphs):]:
             publish(paragraph)
-    except (OSError, ValueError, KeyError, TypeError):
+    except httpx.TimeoutException as exc:
+        if not paragraphs:
+            raise ask_workers.AskWorkerUnavailable("Commentary timed out.") from exc
+        return {"explanation": paragraphs, "model": model,
+                "notice": "Commentary timed out. The cited paragraphs received so far are shown."}
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
         if not paragraphs:
             raise
         return {"explanation": paragraphs, "model": model,
@@ -235,7 +259,7 @@ def answer(result: dict, *, model: AskModel | None = None, report, cancelled, em
                 keep_alive = 0 if assigned and selected != _EXTRACTION_MODEL else "10m"
                 return generate(result, url=url, model=selected, keep_alive=keep_alive,
                                 emit=emit, report=report, cancelled=cancelled)
-            except (OSError, ValueError, KeyError, TypeError) as exc:
+            except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
                 last_error = exc
         if monotonic() >= deadline:
             break

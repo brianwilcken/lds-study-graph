@@ -181,15 +181,19 @@ def _status(result: dict) -> str:
 
 
 def _search_live(request: SearchRequest, selected: list[str], allowed: list[str], run: research.Run) -> dict:
-    if not request.expand or request.effort == "low":
-        options = {"graph_collections": allowed} if request.follow_other_sources else {}
-        return retrieval.search(request.question, selected, request.expand, **options)
-    result, hits = retrieval.lookup(request.question, selected, True)
-    if not hits:
+    result, hits = retrieval.lookup(request.question, selected, request.expand)
+    if not hits or not request.expand:
         return result
+    run.checkpoint(result=result)
     model = request.model or commentary.default_model()
-    exploration = Exploration(result, hits, allowed, request.effort, model, asyncio.Event(),
-                              lambda event: run.observe(event, model))
+
+    def report(event):
+        run.observe(event, model)
+        if event["type"] == "hop":
+            run.checkpoint(result=event["result"])
+
+    exploration = Exploration(result, hits, allowed, request.effort, model, asyncio.Event(), report,
+                              checkpoint=lambda snapshot: run.checkpoint(result=snapshot))
     return asyncio.run(exploration.run())
 
 
@@ -212,15 +216,11 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
             run = begin(selected, allowed)
             if not stream:
                 result = _search_live(request, selected, allowed, run)
-                run.save_evidence(result)
-                run.finish(_status(result))
+                run.checkpoint(result=result, status=_status(result))
                 return result | {"session_id": run.session_id}
             result, hits = retrieval.lookup(request.question, selected, request.expand)
-        return StreamingResponse(
-            _search_events(result, request.model, hits=hits, collections=allowed, effort=request.effort,
-                           owner=owner, saved=run),
-            media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-        )
+        return _SearchStream(result, saved=run, model=request.model, hits=hits, collections=allowed,
+                             effort=request.effort, owner=owner)
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Live passage search failed", exc_info=True)
         if run is None:
@@ -289,7 +289,30 @@ def _write_answer(result, model, cancelled, send):
         # The browser has already shown these paragraphs, even if the worker then failed.
         explanation["explanation"] = emitted + explanation["explanation"][len(emitted):]
         explanation["model"] = explanation.get("model") or model
-    send({"type": "commentary", **explanation})
+    if not cancelled.is_set():
+        send({"type": "commentary", **explanation})
+
+
+class _SearchStream(StreamingResponse):
+    """Close the run even if the client leaves during a send, including the headers."""
+
+    def __init__(self, result, *, saved, **options):
+        self.saved = saved
+        self.result = result
+        super().__init__(_search_events(result, saved=saved, **options), media_type="application/x-ndjson",
+                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    async def stream_response(self, send):
+        try:
+            await super().stream_response(send)
+        except BaseException:
+            with CancelScope(shield=True):
+                await self.body_iterator.aclose()
+                if self.saved:
+                    # If the generator never started, there was no finally block.
+                    # Its own terminal write takes precedence if it did run.
+                    await run_in_threadpool(self.saved.checkpoint, result=self.result, status="interrupted")
+            raise
 
 
 async def _search_events(result: dict, model=None, *, hits=None, collections=None, effort="low",
@@ -301,77 +324,108 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
 
     explore = bool(hits and result["graph_expanded"])
     initial = {"type": "retrieval", "result": result}
-    if _MODE == "sample" or not result["passages"]:
-        if saved:
-            await run_in_threadpool(saved.save_evidence, result)
-            await run_in_threadpool(saved.finish, "no_results")
-        yield line(initial)
-        return
     loop = asyncio.get_running_loop()
+    pending = asyncio.Queue()
     events = asyncio.Queue()
     cancelled = Event()
     stop = asyncio.Event()
     search_id = uuid4().hex
-    if explore:
-        initial["search_id"] = search_id
-        _active[search_id] = (owner, stop)
     model = model or commentary.default_model()
-
     frozen = result
+    ready = asyncio.Event()
 
     async def produce():
         nonlocal frozen
         if explore:
-            run = Exploration(result, hits, collections, effort, model, stop, events.put_nowait)
+            run = Exploration(result, hits, collections, effort, model, stop, pending.put_nowait,
+                              checkpoint=lambda data: pending.put_nowait({"type": "batch", "result": data}))
             frozen = await run.run()
             _active.pop(search_id, None)
-        if saved:
-            await run_in_threadpool(saved.save_evidence, frozen)
-        events.put_nowait({"type": "writing", "message": "Writing the cited answer",
-                           "reason": frozen.get("exploration_reason"), "notice": frozen.get("graph_notice", "")})
+        pending.put_nowait({"type": "writing", "message": "Writing the cited answer",
+                            "reason": frozen.get("exploration_reason"), "notice": frozen.get("graph_notice", "")})
+        await ready.wait()
+        if cancelled.is_set():
+            return
         await asyncio.to_thread(_write_answer, frozen, model, cancelled,
-                                lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
+                                lambda event: loop.call_soon_threadsafe(pending.put_nowait, event))
 
-    task = None
+    async def record():
+        # Serialize checkpoints independently of browser backpressure. Only publish
+        # progress once the corresponding evidence or validated text is durable.
+        paragraphs = []
+        while (event := await pending.get()) is not None:
+            kind = event["type"]
+            if saved:
+                saved.observe(event, model)
+                if kind in ("batch", "hop"):
+                    await run_in_threadpool(saved.checkpoint, result=event["result"])
+                elif kind == "writing" and explore:
+                    await run_in_threadpool(saved.checkpoint, result=frozen)
+                elif kind in ("commentary_paragraph", "commentary"):
+                    ids = [p["id"] for p in frozen["passages"]] if event.get("model") else []
+                    if kind == "commentary_paragraph":
+                        paragraphs.append(event["paragraph"])
+                        await run_in_threadpool(saved.checkpoint, answer={
+                            "model": event["model"], "explanation": paragraphs, "evidence_ids": ids,
+                        })
+                    else:
+                        status = _status(frozen)
+                        if status == "complete" and event.get("notice"):
+                            status = "partial"
+                        await run_in_threadpool(saved.finish, status, answer=event | {"evidence_ids": ids})
+            if kind != "batch":
+                events.put_nowait(event)
+            if kind == "writing":
+                ready.set()
+
+    producer = recorder = None
     finished = False
     try:
+        empty = not result["passages"]
+        if saved:
+            with CancelScope(shield=True):
+                await run_in_threadpool(saved.checkpoint, result=result, status="no_results" if empty else "running")
+        if _MODE == "sample" or empty:
+            finished = True
+            yield line(initial)
+            return
+        if explore:
+            initial["search_id"] = search_id
+            _active[search_id] = (owner, stop)
         yield line(initial)
-        task = asyncio.create_task(produce())
+        producer = asyncio.create_task(produce())
+        producer.add_done_callback(lambda _: pending.put_nowait(None))
+        recorder = asyncio.create_task(record())
+        recorder.add_done_callback(lambda _: events.put_nowait(None))
         started = monotonic()
         while True:
             try:
                 event = await asyncio.wait_for(events.get(), timeout=5)
             except TimeoutError:
-                if task.done():
-                    task.result()
                 event = {"type": "heartbeat" if search_id in _active else "commentary_heartbeat",
                          "elapsed_seconds": int(monotonic() - started)}
+            if event is None:
+                recorder.result()
+                producer.result()
+                break
             if event["type"] == "writing":
                 started = monotonic()
-            if saved:
-                saved.observe(event, model)
-                if event["type"] == "commentary":
-                    status = _status(frozen)
-                    if status == "complete" and event.get("notice"):
-                        status = "partial"
-                    # The commentary prompt numbers all frozen passages in this order.
-                    # A worker availability notice alone does not establish model exposure.
-                    ids = [p["id"] for p in frozen["passages"]] if event.get("model") else []
-                    await run_in_threadpool(saved.finish, status, answer=event | {"evidence_ids": ids})
-                    finished = True
+            finished = event["type"] == "commentary"
             yield line(event)
-            if event["type"] == "commentary":
+            if finished:
                 break
     finally:
         _active.pop(search_id, None)
         stop.set()
         cancelled.set()
         with CancelScope(shield=True):
-            if task is not None:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            failed = False
+            if producer is not None:
+                if not ready.is_set():
+                    producer.cancel()
+                outcomes = await asyncio.gather(producer, recorder, return_exceptions=True)
+                failed = any(isinstance(outcome, Exception) for outcome in outcomes)
             if saved and not finished:
-                failed = task and not task.cancelled() and task.exception()
                 await run_in_threadpool(saved.finish, "failed" if failed else "interrupted")
 
 

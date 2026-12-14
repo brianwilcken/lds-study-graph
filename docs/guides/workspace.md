@@ -96,8 +96,20 @@ saved reference, identifiers, and a fingerprint of the quoted text. The
 publication link may open a newer edition. Select a saved connection to see
 its supporting text and follow **Go to passage** to the matching excerpt.
 
-The workspace saves the evidence when retrieval finishes, before writing
-commentary. It saves the answer when the commentary stream finishes.
+Ask saves the initial passages, the strongest evidence from completed batches
+in each hop, and each paragraph whose citations have been validated. While a
+hop is in progress, later batches can change which connections rank highest.
+Open the entry in another tab and choose **Refresh progress** to see the
+latest saved results. The original Ask tab continues working.
+
+**Stop exploration** ends graph traversal and lets Ask write commentary
+from the evidence collected. Wait for the answer to finish before closing
+the tab. The entry shows **Exploration stopped**. If the connection closes
+early or the server restarts during the search, the entry shows
+**Interrupted** and keeps the last saved results. Incomplete paragraphs
+are discarded. A search interrupted before any passages arrive may have
+only its question and settings.
+
 Reopening a saved revision requires no new search or model call.
 You can bookmark its private link and reopen it after signing in. Searches
 from before D002 and runs that failed before producing a snapshot show
@@ -107,7 +119,7 @@ snapshot.
 Sample searches and rejected submissions stay out of history. An accepted
 search can show **No matches** or **Failed**. **Partial results** indicates
 that passages were found but graph exploration or commentary reported a
-limitation.
+limitation, such as a time limit. Check the saved notice for details.
 
 The server stores sessions, revisions, evidence, and commentary in the SQLite database selected
 by `LDS_STUDY_AUTH_DB`. Keep that file and its backups private. Signing out
@@ -175,6 +187,34 @@ routes, including zero matches and outages.
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_research_evidence.py
+```
+
+### Verify D004
+
+1. Open two workspace tabs with the same account. In the first tab, select
+   **Book of Mormon**, enable **Follow graph connections**, and choose
+   **High** effort. Ask “Compare Nephi going to get the brass plates with
+   the brother of Jared building barges. Give a separate cited paragraph
+   for each example, then discuss similarities and differences.”
+2. After the first batch completes, select **Stop exploration**. Leave the
+   tab open while Ask writes. In the other tab, open **History** and the
+   new entry. Use **Refresh progress** if the search is still running.
+   Expect **Exploration stopped** when writing finishes. Check the passages,
+   answer and citations.
+3. In the first tab, turn off graph connections and submit the question
+   again. Close that tab after the first cited paragraph appears, while
+   Ask is still writing. In the second tab, refresh **History** and open
+   the newer entry. Expect **Interrupted** with the completed paragraph
+   and its working citations. If the answer finished first, expect
+   **Complete**.
+4. Reload the saved answer. Check that no paragraph is duplicated, no
+   additional search appears, and the answer does not resume automatically.
+5. Run these isolated checks for timeouts, a simulated server restart,
+   disconnects, cross-account stop attempts, and worker release. They use
+   temporary databases and leave the live service running.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_agentic_retrieval.py tests/test_study_auth.py -k 'recover or first_send'
 ```
 
 ## Load sources

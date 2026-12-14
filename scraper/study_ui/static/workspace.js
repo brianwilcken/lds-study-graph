@@ -312,11 +312,12 @@ function showGraphEmpty(which, result) {
     ? "Graph traversal is off for this search." : "No graph connections for this search.");
 }
 
+const researchStatuses = {
+  running: "In progress", complete: "Complete", no_results: "No matches",
+  partial: "Partial results", stopped: "Exploration stopped", failed: "Failed", interrupted: "Interrupted",
+};
+
 function historyRow(session) {
-  const statuses = {
-    running: "In progress", complete: "Complete", no_results: "No matches",
-    partial: "Partial results", stopped: "Exploration stopped", failed: "Failed", interrupted: "Interrupted",
-  };
   const row = element("details", "", "history-row");
   const entry = element("div", "", "history-entry");
   entry.dataset.session = session.session_id;
@@ -326,7 +327,7 @@ function historyRow(session) {
   const time = element("time", date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }));
   time.dateTime = session.created_at;
   title.append(time, element("span", session.question));
-  const badge = element("span", statuses[session.status], "history-status");
+  const badge = element("span", researchStatuses[session.status], "history-status");
   badge.dataset.state = session.status;
   summary.append(title, badge);
   const fields = element("dl");
@@ -405,11 +406,8 @@ function renderSavedCommentary(session, numbers) {
   const paragraphs = byId("saved-paragraphs");
   paragraphs.replaceChildren();
   byId("saved-model").textContent = answer?.model || "";
-  byId("saved-answer").hidden = !answer && session.status !== "running";
-  if (!answer) {
-    showError("saved-notice", session.status === "running" ? "Commentary is in progress. Refresh to check again." : "");
-    return;
-  }
+  byId("saved-answer").hidden = !answer;
+  if (!answer) return;
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
     for (const id of item.citations) paragraph.append(savedCitation(id, numbers.get(id)));
@@ -482,7 +480,13 @@ async function openEvidence(id) {
     const { result } = session;
     byId("saved-heading").textContent = session.question;
     const date = new Date(session.acquired_at).toLocaleString();
-    byId("saved-meta").textContent = `Evidence saved ${date} · ${session.settings.effort} effort`;
+    const meta = [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
+    if (result.progress) {
+      const { hop, completed_batches, total_batches } = result.progress;
+      meta.push(`Hop ${hop} · ${completed_batches}/${total_batches} batches complete`);
+    }
+    byId("saved-meta").textContent = meta.join(" · ");
+    byId("saved-refresh").hidden = session.status !== "running";
     byId("saved-count").textContent = String(result.passages.length);
     byId("saved-empty").hidden = result.passages.length > 0;
     // Preserve the original numbering even if a cited passage is missing.
@@ -492,7 +496,12 @@ async function openEvidence(id) {
     byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true)));
     renderSavedCommentary(session, numbers);
     content.hidden = false;
-    showError("saved-message", result.graph_notice);
+    const messages = [result.graph_notice];
+    if (session.status === "running") messages.push("Ask is still working. Refresh progress to see the latest saved results.");
+    if (session.status === "interrupted" || session.status === "failed") {
+      messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
+    }
+    showError("saved-message", messages.filter(Boolean).join(" "));
     renderSavedConnections(result, numbers);
     byId("saved-heading").focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -985,9 +994,8 @@ async function submitSearch(event) {
     if (waitingForCommentary || !numbers) throw new Error("The search connection was interrupted.");
   } catch (error) {
     if (waitingForCommentary) {
-      const notice = streamedParagraphs
-        ? "The commentary connection was interrupted. The cited paragraphs received so far are shown."
-        : "The commentary connection was interrupted. The retrieved passages are ready to read.";
+      const notice = "The connection was interrupted. Open History to review the saved results.";
+      if (explorationId) showGraphEmpty("ask", editorResult);
       showCommentaryNotice(notice);
       byId("search-status").textContent = notice;
     } else {
@@ -1078,6 +1086,7 @@ async function start() {
   byId("ask-form").addEventListener("submit", submitSearch);
   byId("history-refresh").addEventListener("click", () => loadHistory());
   byId("history-more").addEventListener("click", () => loadHistory(true));
+  byId("saved-refresh").addEventListener("click", () => openEvidence(byId("saved-view").dataset.session));
   byId("saved-jump").addEventListener("click", () => byId("saved-graph-heading").focus());
   byId("expand-graph").addEventListener("change", updateGraphOptions);
   byId("stop-exploration").addEventListener("click", stopExploration);

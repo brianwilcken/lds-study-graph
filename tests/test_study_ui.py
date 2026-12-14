@@ -121,8 +121,8 @@ def test_live_catalog_waits_for_graph_publication_and_all_expected_points(tmp_pa
 def test_workspace_and_search_use_the_same_ready_sources(monkeypatch, research_db):
     monkeypatch.setattr(study_app, "_MODE", "live")
     monkeypatch.setattr(retrieval, "ready_collections", lambda: frozenset({"book-of-mormon"}))
-    search = Mock(return_value={"passages": []})
-    monkeypatch.setattr(retrieval, "search", search)
+    search = Mock(return_value=({"passages": []}, []))
+    monkeypatch.setattr(retrieval, "lookup", search)
     browser = Mock()
     browser.state.user = {"username": "admin", "role": "elevated"}
     result = study_app.workspace_data(browser)
@@ -227,7 +227,7 @@ def test_commentary_citations_resolve_only_to_provided_passages(monkeypatch):
     ]
     emitted = []
 
-    def chunks(**kwargs):
+    async def chunks(**kwargs):
         first = json.dumps(entries[0])
         yield json.dumps({"message": {"content": '{"paragraphs":[' + first[:-1]}, "done": False})
         assert not emitted
@@ -240,10 +240,10 @@ def test_commentary_citations_resolve_only_to_provided_passages(monkeypatch):
         yield json.dumps({"message": {"content": ""}, "done": True})
 
     response = MagicMock()
-    response.__enter__.return_value = response
-    response.iter_lines.side_effect = chunks
+    response.__aenter__.return_value = response
+    response.aiter_lines.side_effect = chunks
     post = Mock(return_value=response)
-    monkeypatch.setattr(commentary.requests.Session, "post", post)
+    monkeypatch.setattr(commentary.httpx.AsyncClient, "stream", post)
 
     generated = commentary.generate(result, emit=lambda paragraph, _: emitted.append(paragraph))
 
@@ -251,7 +251,7 @@ def test_commentary_citations_resolve_only_to_provided_passages(monkeypatch):
     assert generated["explanation"] == emitted
     assert generated["explanation"][0]["text"] == "Alma distinguishes faith from perfect knowledge."
     payload = post.call_args.kwargs["json"]
-    assert post.call_args.kwargs["stream"] is True and payload["stream"] is True
+    assert post.call_args.args[0] == "POST" and payload["stream"] is True
     assert payload["options"]["num_ctx"] == 16384
     prompt = json.loads(payload["messages"][1]["content"])
     assert [row["number"] for row in prompt["excerpts"]] == [1, 2]
@@ -290,13 +290,13 @@ def test_commentary_stream_returns_retrieval_before_any_model_call(monkeypatch):
 
 def test_commentary_stream_preserves_complete_paragraphs_on_truncation(monkeypatch):
     response = MagicMock()
-    response.__enter__.return_value = response
-    response.iter_lines.return_value = iter([
+    response.__aenter__.return_value = response
+    response.aiter_lines.return_value.__aiter__.return_value = [
         json.dumps({"message": {"content": '{"paragraphs":[{"text":"A cited point.","citations":[1]}'}, "done": False}),
         json.dumps({"message": {"content": ',{"text":"An unfinished paragraph'}, "done": False}),
         json.dumps({"done": True, "done_reason": "length"}),
-    ])
-    monkeypatch.setattr(commentary.requests.Session, "post", Mock(return_value=response))
+    ]
+    monkeypatch.setattr(commentary.httpx.AsyncClient, "stream", Mock(return_value=response))
     result = {
         "question": "Faith", "passages": [{"id": "p1", "title": "Title", "detail": "", "quote": "Faith."}],
         "graph": {"nodes": [], "edges": []},

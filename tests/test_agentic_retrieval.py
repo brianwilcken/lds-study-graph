@@ -342,3 +342,112 @@ def test_history_stream_disconnect_partial_answer_and_restart(monkeypatch, resea
     research.initialize()
     assert research.session(finished, browser)["status"] == "partial"
     assert research.session(stale.session_id, browser)["status"] == "interrupted"
+
+
+@pytest.mark.parametrize(("ending", "status"), [
+    ("disconnect", "interrupted"), ("stop", "stopped"), ("deadline", "partial"),
+])
+def test_recover_completed_batch_mid_hop(monkeypatch, research_db, ending, status):
+    from scraper.study_ui import research
+
+    monkeypatch.setattr(app, "_MODE", "live")
+    db = graph(monkeypatch)
+    db.candidates.return_value = [relation(n, 0, n) for n in range(1, 8)]
+    if ending == "deadline":
+        monkeypatch.setitem(exploration.BUDGETS, "medium", (3, 0.9))
+    run = research.begin("reader", "Faith?", {})
+    reader = Mock()
+    reader.state.user = {"username": "reader"}
+    admin = Mock()
+    admin.state.user = {"username": "admin"}
+    second = asyncio.Event()
+    requests = []
+
+    async def rank(client, url, model, batch):
+        requests.append(batch)
+        if len(requests) == 1:
+            return [(5, 1, [1])]
+        second.set()
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(ranking, "rank", rank)
+    paragraph = {"text": "A supported point.", "citations": ["evidence-1"]}
+
+    def answer(result, *, model, cancelled, report, emit):
+        assert not worker_pools.snapshot()
+        assert [p["id"] for p in result["passages"]] == ["p", "evidence-1"]
+        emit(paragraph, model)
+        return {"explanation": [paragraph], "model": model, "notice": ""}
+
+    writer = Mock(side_effect=answer)
+    monkeypatch.setattr(commentary, "answer", writer)
+
+    async def check():
+        updates = app._search_events(initial(), MODEL, hits=[{"id": "p"}], owner="reader",
+                                     collections=[BOOK], effort="medium", saved=run)
+        first = json.loads(await anext(updates))
+        assert research.evidence(run.session_id, reader)["result"]["passages"] == initial()["passages"]
+        stop = app.StopRequest(search_id=first["search_id"])
+        async for line in updates:
+            if json.loads(line).get("completed_batches") != 1:
+                continue
+            await second.wait()
+            during = research.evidence(run.session_id, reader)
+            assert during["revision_id"] == run.revision_id and during["status"] == "running"
+            assert during["result"]["progress"] == {"hop": 1, "completed_batches": 1, "total_batches": 2}
+            assert during["result"]["graph"]["edges"][-1]["paths"] == [
+                ["mention-passage-p-entity-0", "relationship-1"]]
+            assert research.session(run.session_id, reader)["model"] == MODEL
+            with pytest.raises(HTTPException) as error:
+                await app.stop_exploration(stop, admin)
+            assert error.value.status_code == 404
+            if ending == "disconnect":
+                await updates.aclose()
+            else:
+                if ending == "stop":
+                    assert await app.stop_exploration(stop, reader) == {"stopped": True}
+                rest = [json.loads(event) async for event in updates]
+                assert rest[-1]["explanation"] == [paragraph]
+            assert stop.search_id not in app._active
+            return during["result"]
+        pytest.fail("No batch checkpoint was reported")
+
+    snapshot = asyncio.run(asyncio.wait_for(check(), 4))
+    assert not worker_pools.snapshot()
+    assert len(requests) == 2
+    after = research.evidence(run.session_id, reader)
+    assert after["status"] == status
+    assert after["result"]["graph"] == snapshot["graph"]
+    assert after["result"]["passages"] == snapshot["passages"]
+    if ending == "disconnect":
+        writer.assert_not_called()
+        assert after["commentary"] is None
+    else:
+        writer.assert_called_once()
+        assert after["commentary"]["paragraphs"] == [paragraph]
+        assert after["result"]["exploration_reason"] == ("stopped" if ending == "stop" else "deadline")
+    research.initialize()
+    assert research.evidence(run.session_id, reader) == after
+    assert len(research.history(reader, limit=25)["sessions"]) == 1
+
+
+@pytest.mark.parametrize("broken_send", ["http.response.start", "http.response.body"])
+def test_disconnect_at_first_send_preserves_retrieval(monkeypatch, research_db, broken_send):
+    from scraper.study_ui import research
+
+    monkeypatch.setattr(app, "_MODE", "live")
+    reader = Mock()
+    reader.state.user = {"username": "reader"}
+    run = research.begin("reader", "Faith?", {})
+    stream = app._SearchStream(initial(), owner="reader", saved=run, hits=[{"id": "p"}])
+
+    async def send(message):
+        if message["type"] == broken_send:
+            raise OSError("client went away")
+
+    with pytest.raises(OSError):
+        asyncio.run(stream.stream_response(send))
+    record = research.evidence(run.session_id, reader)
+    assert record["status"] == "interrupted"
+    assert record["result"]["passages"] == initial()["passages"]
+    assert not app._active and not worker_pools.snapshot()

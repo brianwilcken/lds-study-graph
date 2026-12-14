@@ -52,7 +52,8 @@ async def trial(question, sources, effort, model):
     result = await run.run()
     frozen = elapsed()
     try:
-        answer = commentary.answer(result, model=model, cancelled=Event(), report=lambda msg: report({"status": msg}))
+        answer = await asyncio.to_thread(commentary.answer, result, model=model, cancelled=Event(),
+                                         report=lambda msg: report({"status": msg}))
     except ask_workers.AskWorkerUnavailable as exc:
         answer = {"notice": str(exc), "explanation": []}
     total = elapsed()

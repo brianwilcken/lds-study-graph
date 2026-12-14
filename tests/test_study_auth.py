@@ -253,3 +253,85 @@ def test_user_recreation_cannot_inherit_history(workspace, monkeypatch):
         assert login(browser, workspace, "reader").ok
         assert browser.get(workspace + "/api/research", timeout=3).json()["sessions"] == []
         assert browser.get(workspace + "/api/research/" + session_id, timeout=3).status_code == 404
+
+
+@pytest.mark.parametrize("ending", ["disconnect", "timeout", "restart"])
+def test_recover_validated_paragraph_from_stalled_worker(workspace, monkeypatch, ending):
+    import asyncio
+    from threading import Event
+    from unittest.mock import MagicMock, Mock
+
+    import httpx
+    from scraper.study_ui import ask_workers, research
+    from scripts import worker_pools
+
+    passages = [{"id": pid, "title": "Title", "detail": "", "quote": pid} for pid in ["b", "a"]]
+    result = {"question": "Faith?", "passages": passages, "graph_expanded": False,
+              "graph": {"nodes": [], "edges": []}}
+    lookup = Mock(return_value=(result, []))
+    monkeypatch.setattr(retrieval, "lookup", lookup)
+    model = "gemma4:12b"
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: dict.fromkeys(ask_workers.BIG_FOUR, model))
+    release = Event()
+    closed = Event()
+
+    async def chunks():
+        try:
+            yield json.dumps({"message": {"content": '{"paragraphs":[{"text":"Invalid","citations":[99]},'}})
+            yield json.dumps({"message": {"content": '{"text":"Valid","citations":[2]},{"text":"Unfinished'}})
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            if ending == "timeout":
+                raise httpx.ReadTimeout("stalled")
+            yield json.dumps({"message": {"content": '","citations":[1]}]}'}, "done": True})
+        finally:
+            closed.set()
+
+    response = MagicMock()
+    response.__aenter__.return_value = response
+    response.aiter_lines.side_effect = chunks
+    call = Mock(return_value=response)
+    monkeypatch.setattr(httpx.AsyncClient, "stream", call)
+    with requests.Session() as browser:
+        assert login(browser, workspace, "reader").ok
+        history = workspace + "/api/research"
+        try:
+            with browser.post(workspace + "/api/search/stream", headers=WRITE, stream=True, timeout=5,
+                              json={"question": "Faith?", "expand": False, "model": model}) as stream:
+                events = (json.loads(line) for line in stream.iter_lines(chunk_size=1))
+                event = next(e for e in events if e["type"] == "commentary_paragraph")
+                url = history + "/" + event["session_id"] + "/evidence"
+                saved = browser.get(url, timeout=3).json()
+                assert saved["status"] == "running" and worker_pools.snapshot()
+                assert saved["commentary"]["evidence_ids"] == ["b", "a"]
+                assert saved["commentary"]["paragraphs"] == [{"text": "Valid", "citations": ["a"]}]
+                assert saved["commentary"]["model"] == model
+                if ending == "restart":
+                    # Simulate startup while an old worker still has a late write queued.
+                    research.initialize()
+                if ending != "disconnect":
+                    release.set()
+                    list(events)
+            assert closed.wait(2)
+            deadline = monotonic() + 3
+            while True:
+                final = browser.get(url, timeout=3).json()
+                if final["status"] != "running" and not worker_pools.snapshot():
+                    break
+                assert monotonic() < deadline, final
+                sleep(0.02)
+        finally:
+            release.set()
+        if ending == "timeout":
+            assert final["status"] == "partial"
+            assert "timed out" in final["commentary"]["notice"]
+        else:
+            assert final["status"] == "interrupted"
+        assert final["commentary"]["paragraphs"] == saved["commentary"]["paragraphs"]
+        assert final["revision_id"] == saved["revision_id"]
+        research.initialize()
+        assert browser.get(url, timeout=3).json() == final
+        row, = browser.get(history, timeout=3).json()["sessions"]
+        assert row["status"] == final["status"] and row["has_answer"]
+        lookup.assert_called_once()
+        call.assert_called_once()
