@@ -7,23 +7,37 @@ from urllib.parse import quote
 import requests
 
 
+# Both entry and expansion require a visible source, before any ordering,
+# aggregation or limits. A shared entity ID alone never authorizes a path.
+_VISIBLE_CHUNK = """
+    chunk.document_id = document.id AND chunk.collection = document.collection AND
+    ((chunk.collection <> 'personal' AND chunk.collection IN $collections) OR
+     (chunk.collection = 'personal' AND document.source_revision = $revisions[document.id]))
+"""
+
 _SEEDS = """
 UNWIND $hits AS hit
 CALL (hit) {
     MATCH (:ConferenceTalk {id: hit.talk_id})<-[mention:CONFERENCE_MENTIONED_IN]-
           (entity:ConferenceEntity)
-    WHERE mention.start < hit.end AND mention.end > hit.start
-    RETURN entity, mention
+    WHERE 'general-conference' IN $collections AND hit.document_id IS NULL
+          AND mention.start < hit.end AND mention.end > hit.start
+    RETURN entity{.id, .name, .type} AS label, mention
     UNION ALL
-    MATCH (:CorpusChunk {id: hit.chunk_id})<-[mention:CORPUS_MENTIONED_IN]-
+    MATCH (document:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk {id: hit.chunk_id})
+          <-[mention:CORPUS_MENTIONED_IN]-
           (entity:ConferenceEntity)
-    WHERE hit.talk_id IS NULL
-    RETURN entity, mention
+    WHERE hit.talk_id IS NULL AND """ + _VISIBLE_CHUNK + """
+          AND ((chunk.collection = 'personal' AND document.id = hit.document_id) OR
+               (chunk.collection <> 'personal' AND hit.document_id IS NULL))
+    RETURN CASE WHEN chunk.collection = 'personal'
+        THEN {id: entity.id, name: mention.entity_name, type: mention.entity_type}
+        ELSE entity{.id, .name, .type} END AS label, mention
 }
-WITH hit, entity, mention ORDER BY mention.start, mention.id
-WITH hit, entity, head(collect(mention{.id, .start, .end, .text})) AS first_mention
-ORDER BY first_mention.start, entity.id
-RETURN hit.id AS passage_id, collect(entity{.id, .name, .type, mention: first_mention})[..3] AS entities
+WITH hit, label, mention ORDER BY mention.start, mention.id
+WITH hit, label, head(collect(mention{.id, .start, .end, .text})) AS first_mention
+ORDER BY first_mention.start, label.id
+RETURN hit.id AS passage_id, collect(label{.*, mention: first_mention})[..3] AS entities
 """
 
 _EVIDENCE = """
@@ -41,8 +55,9 @@ CALL (seed) {
         UNION ALL
         MATCH (evidence:CorpusEvidence)-[:FROM_CORPUS_CHUNK]->(chunk:CorpusChunk)
               <-[:HAS_CHUNK]-(document:CorpusDocument)
-        WHERE chunk.collection IN $collections
+        WHERE """ + _VISIBLE_CHUNK + """
         RETURN evidence{.id, .text, .chunk_id, .start, .end, .relationship_id,
+            source_revision: document.source_revision,
             kind: chunk.kind, collection: chunk.collection, title: document.title, author: document.author,
             document_id: document.id, edition: document.edition, date: document.date,
             reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker,
@@ -52,28 +67,43 @@ CALL (seed) {
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)
           -[:EVIDENCE_OBJECT]->(target:ConferenceEntity)
-    MATCH (source)-[relation:CONFERENCE_RELATES_TO {id: passage.relationship_id}]->(target)
-    WITH source, target, relation, passage, head([hit IN $hits WHERE
+    WITH CASE WHEN passage.collection = 'personal'
+           THEN {id: source.id, name: evidence.subject_name, type: evidence.subject_type}
+           ELSE source{.id, .name, .type} END AS source,
+         CASE WHEN passage.collection = 'personal'
+           THEN {id: target.id, name: evidence.object_name, type: evidence.object_type}
+           ELSE target{.id, .name, .type} END AS target,
+         {id: passage.relationship_id, predicate: evidence.predicate} AS relation,
+         passage, head([hit IN $hits WHERE
         (passage.talk_id IS NULL AND passage.chunk_id = hit.chunk_id) OR
         (passage.talk_id = hit.talk_id AND passage.start >= hit.start AND passage.end <= hit.end)
         | hit.id]) AS match_id
 """
 
 _NEIGHBORS = _EVIDENCE + """
-    ORDER BY passage.id
+    WITH source, target, relation, passage, match_id,
+         (CASE WHEN passage.collection = 'personal' THEN passage.document_id
+               ELSE passage.collection END) IN $other_sources AS other
+    ORDER BY other DESC, passage.id
     WITH source, target, relation, head(collect(CASE WHEN match_id IS NOT NULL THEN
          {id: match_id, excerpt: passage} END)) AS direct,
-         head(collect(CASE WHEN match_id IS NULL THEN passage END)) AS extra
+         head(collect(CASE WHEN match_id IS NULL THEN {excerpt: passage, other: other} END)) AS extra
     ORDER BY direct IS NOT NULL DESC,
         (source.id IN $seed_ids AND target.id IN $seed_ids) DESC, relation.id
+    WITH coalesce(extra.other, false) AS other, collect({source: source, target: target,
+         relation: relation, direct: direct, extra: extra.excerpt})[..3] AS choices
+    UNWIND range(0, size(choices)-1) AS i
+    WITH choices[i] AS choice, other AND i = 0 AS bridge, i
+    ORDER BY bridge DESC, choice.direct IS NOT NULL DESC, i, choice.relation.id
     LIMIT 3
-    RETURN source{.id, .name, .type} AS source, target{.id, .name, .type} AS target,
-        relation.id AS relationship_id, relation.predicate AS predicate,
-        direct.id AS direct_id, direct.excerpt AS direct_span, extra
+    RETURN choice.source AS source, choice.target AS target, bridge,
+        choice.relation.id AS relationship_id, choice.relation.predicate AS predicate,
+        choice.direct.id AS direct_id, choice.direct.excerpt AS direct_span, choice.extra AS extra
 }
-RETURN DISTINCT source, target, relationship_id, predicate, direct_id, direct_span, extra
-ORDER BY direct_id IS NOT NULL DESC, relationship_id
+WITH source, target, relationship_id, predicate, direct_id, direct_span, extra, max(bridge) AS preferred
+ORDER BY preferred DESC, direct_id IS NOT NULL DESC, relationship_id
 LIMIT 16
+RETURN source, target, relationship_id, predicate, direct_id, direct_span, extra
 """
 
 
@@ -86,13 +116,14 @@ _CANDIDATES = _EVIDENCE + """
     WITH source, target, relation, passage, match_id,
          size([term IN $terms WHERE words CONTAINS term]) AS relevance
     ORDER BY relevance DESC, match_id IS NOT NULL DESC, passage.id
-    WITH source, target, relation, passage.collection AS collection,
+    WITH source, target, relation,
+         CASE WHEN passage.collection = 'personal' THEN passage.document_id ELSE passage.collection END AS collection,
          head(collect({direct_id: match_id, excerpt: passage})) AS support, max(relevance) AS score
     ORDER BY score DESC, collection
     WITH source, target, relation, collect(support)[..3] AS excerpts, max(score) AS relevance
     ORDER BY relevance DESC, relation.id
     LIMIT 12
-    RETURN source{.id, .name, .type} AS source, target{.id, .name, .type} AS target,
+    RETURN source, target,
            relation.id AS relationship_id, relation.predicate AS predicate, excerpts, relevance
 }
 RETURN DISTINCT source, target, relationship_id, predicate, excerpts, relevance
@@ -101,8 +132,9 @@ ORDER BY relevance DESC, relationship_id
 
 
 class PassageGraph:
-    def __init__(self, session: requests.Session):
+    def __init__(self, session: requests.Session, *, documents: dict | None = None):
         self.session = session
+        self.revisions = {key: doc["revision"] for key, doc in (documents or {}).items()}
         base = os.getenv("LDS_STUDY_NEO4J_URL", "http://127.0.0.1:7474").rstrip("/")
         database = quote(os.getenv("LDS_STUDY_NEO4J_DATABASE", "neo4j"), safe="")
         self.url = f"{base}/db/{database}/query/v2"
@@ -127,20 +159,28 @@ class PassageGraph:
         data = result["data"]
         return [dict(zip(data["fields"], values)) for values in data["values"]]
 
-    def seeds(self, hits: list[dict]) -> list[dict]:
-        return self._read(_SEEDS, hits=hits)
+    def seeds(self, hits: list[dict], collections: list[str]) -> list[dict]:
+        return self._read(_SEEDS, hits=hits, collections=collections, revisions=self.revisions)
 
     def neighbors(self, hits: list[dict], seed_ids: list[str], collections: list[str]) -> list[dict]:
-        return self._read(_NEIGHBORS, hits=hits, seed_ids=seed_ids, collections=collections)
+        # Reserve one of the three places per seed for support from an
+        # authorized library document absent from the hits, or a central
+        # collection when every hit came from the library.
+        represented = {hit.get("document_id") for hit in hits}
+        other = sorted(self.revisions.keys() - represented)
+        if hits and None not in represented:
+            other.extend(collections)
+        return self._read(_NEIGHBORS, hits=hits, seed_ids=seed_ids, collections=collections,
+                          revisions=self.revisions, other_sources=other)
 
     def candidates(self, hits, seed_ids, collections, terms, visited) -> list[dict]:
         return self._read(_CANDIDATES, hits=hits, seed_ids=seed_ids, collections=collections,
-                          terms=terms, visited=visited)
+                          terms=terms, visited=visited, revisions=self.revisions)
 
     def published_chunks(self, collections: list[str]) -> dict[str, set[str]]:
         rows = self._read(
             """MATCH (:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk)
-            WHERE chunk.collection IN $collections
+            WHERE chunk.collection <> 'personal' AND chunk.collection IN $collections
             RETURN chunk.collection AS collection, collect(DISTINCT chunk.id) AS ids""",
             collections=collections,
         )

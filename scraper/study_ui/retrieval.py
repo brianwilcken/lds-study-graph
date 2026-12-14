@@ -216,9 +216,11 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
 class EvidenceGraph:
     """Build append-only snapshots so passage numbers stay stable across hops."""
 
-    def __init__(self, result: dict, collections: list[str]):
+    def __init__(self, result: dict, collections: list[str], documents: dict | None = None):
         self.result = result
         self.collections = collections
+        self.documents = documents or {}
+        self.private_titles = {key: doc["title"] for key, doc in self.documents.items()}
         self.titles = {}
         self.passages = {row["id"]: row for row in result["passages"]}
         self.nodes = {}
@@ -228,6 +230,16 @@ class EvidenceGraph:
     def load_titles(self):
         if "imported" in self.collections:
             self.titles = source_titles(import_root())
+
+    def permits(self, excerpt: dict) -> bool:
+        if excerpt["collection"] != "personal":
+            return excerpt["collection"] in self.collections
+        document = self.documents.get(excerpt.get("document_id"))
+        return bool(document and document["revision"] == excerpt.get("source_revision"))
+
+    def passage(self, key: str, excerpt: dict) -> dict:
+        titles = self.private_titles if excerpt["collection"] == "personal" else self.titles
+        return _passage(key, excerpt, "graph", titles)
 
     def entity(self, entity: dict) -> str:
         node_id = f'entity-{entity["id"]}'
@@ -277,25 +289,27 @@ class EvidenceGraph:
         }
 
 
-def expand_low(result: dict, hits: list[dict], collections: list[str], skipped=None) -> dict:
-    graph = EvidenceGraph(result, collections)
+def expand_low(result: dict, hits: list[dict], collections: list[str], skipped=None, documents=None) -> dict:
+    graph = EvidenceGraph(result, collections, documents)
     graph.load_titles()
     with requests.Session() as session:
         session.trust_env = False
-        db = PassageGraph(session)
-        seed_ids = graph.start(db.seeds(hits))
+        db = PassageGraph(session, documents=graph.documents)
+        seed_ids = graph.start(db.seeds(hits, collections))
         if seed_ids:
             for row in db.neighbors(hits, sorted(seed_ids), collections):
                 evidence = {}
                 direct = row["direct_id"]
                 if direct in graph.passages:
                     span = row.get("direct_span")
-                    evidence[direct] = _passage(direct, span, "graph", graph.titles) if span else graph.passages[direct]
+                    if span and not graph.permits(span):
+                        continue
+                    evidence[direct] = graph.passage(direct, span) if span else graph.passages[direct]
                 extra = row["extra"]
-                if extra and extra["collection"] in collections:
+                if extra and graph.permits(extra):
                     passage_id = f'evidence-{extra["id"]}'
                     if len(graph.passages) - len(result["passages"]) < _EXPANSION_LIMIT:
-                        graph.passages[passage_id] = _passage(passage_id, extra, "graph", graph.titles)
+                        graph.passages[passage_id] = graph.passage(passage_id, extra)
                     if passage_id in graph.passages:
                         evidence[passage_id] = graph.passages[passage_id]
                     elif skipped is not None:
@@ -328,7 +342,9 @@ def lookup(question: str, collections: list[str], expand: bool, *,
             doc = (documents or {}).get(payload.get("document_id"))
             if doc and payload.get("source_revision") == doc["revision"]:
                 result["passages"].append(_passage(str(point["id"]), payload, "search", personal_titles))
-            # Personal passages are eligible for commentary, never graph seeds.
+                if doc.get("graph_ready"):
+                    hits.append({"id": str(point["id"]), "chunk_id": payload["chunk_id"],
+                                 "document_id": payload["document_id"]})
         elif payload["collection"] in collections:
             passage_id = str(point["id"])
             result["passages"].append(_passage(passage_id, payload, "search", titles))

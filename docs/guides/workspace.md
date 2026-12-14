@@ -51,22 +51,26 @@ dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
 if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
 digest as the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. The workspace displays those matches
-before looking up central sources in Neo4j.
+before looking up connections in Neo4j.
 
 Under **Search sources**, select individual searchable documents from
 **My library** to include them alongside central sources. Personal documents
 start unchecked. To search only your own documents, select **Clear** beside
 **Central sources**. A single ranking covers all selected sources. A selected
-document can fall outside the top eight matches. Graph exploration currently
-uses central sources only.
+document can fall outside the top eight matches. Private documents can
+contribute graph connections once **My library** shows **Graph ready**.
 
 With **Follow graph connections** enabled, choose **Effort** independently
 of **Model**. Low follows one relationship using the fast path. Medium scores
 up to three hops in 45 seconds and High scores up to five in 120 seconds.
 These limits cover graph exploration after Qdrant. The search may finish
-early. **Follow connections into other sources** lets the graph bring in
-passages from other published collections available to your account.
-The initial search always uses just the checked sources.
+early. With **Follow connections into other sources** off, graph paths
+stay within the checked collections and documents. Turning it on lets the
+graph bring in evidence from other published collections available to your
+account and other graph-ready documents in your library, even when unchecked.
+The initial search always uses just the checked sources. An elevated account
+can also explore central **Imported files**. It cannot explore another
+account's library.
 
 Ask shows the current hop, completed batches, active workers and new evidence.
 Select a connection to inspect its supporting passages with an elevated account.
@@ -309,12 +313,18 @@ to display the filename again.
 | Searchable | Ask can search the document when you select it. |
 | Failed | Check the message, open the saved original, or select **Retry** to resume from saved work. |
 
+Graph extraction starts after indexing. You can search while **My library**
+shows extraction progress. **Graph ready** means the complete graph is
+available in Ask. If extraction is incomplete or publication fails, select
+**Retry graph** to continue from saved work. Passage search stays available.
+
 Personal and central files use [one import pipeline](../operations/pipelines.md#import-files-from-the-drop-folder).
 Cluster workers receive the content needed for HTML review, OCR, audio
-transcription, embeddings and commentary. Originals and checkpoints stay
+transcription, embeddings, graph extraction and commentary. Originals and checkpoints stay
 in private storage. Qdrant holds the passages and vectors. Ask checks ownership
 before searching, and opening a citation checks access to the saved copy again.
-Personal documents stay out of central **Imports** and Neo4j.
+Personal and central documents use one Neo4j database. Personal documents
+stay out of central **Imports**.
 
 Back up the account database (`LDS_STUDY_AUTH_DB`) and the
 adjacent directory with `.library` appended to its name, by default
@@ -370,6 +380,29 @@ library.
    one has elevated access. Searching only that journal should return only
    its passages. The other account's saved copy and history links should
    return HTTP 404 from the API.
+
+### Verify D008
+
+1. In separate browser profiles, sign in with one normal and one elevated
+   account. Upload a short, clearly fictional test manuscript to **My library**
+   in each. Use “Paanchi taught Elmworth the art of negotiation.” in one
+   and substitute “Riversedge” for “Elmworth” in the other. Wait for
+   **Graph ready** on both.
+2. In **Ask**, select just **Book of Mormon**. Enable **Follow graph connections**,
+   set **Low** effort, and leave **Follow connections into other sources** off.
+   Ask “What did Paanchi want in Helaman 1:7–12 and whom did he teach?”
+   Check that the graph and supporting passages use only the Book of Mormon.
+3. Turn on exploration into other sources and repeat. Look for the graph
+   connection to your own manuscript. The other account's name, manuscript
+   and quotations must stay absent. Extraction and the bounded result list
+   can affect which connections appear.
+4. Select just your manuscript. Repeat with exploration into other sources
+   off, then on. Only the second search can bring in scripture. In the
+   elevated account's **Graph** inspector, check the labels, counts and
+   evidence links. Reopen the saved graph in **History**.
+5. Alternate between the two accounts and repeat to check isolation when
+   the central catalog is cached. An earlier graph keeps the evidence
+   saved at the time of that search.
 
 ## Load sources
 

@@ -67,16 +67,9 @@ def _corpus_passages(path: Path, library_revision: str | None = None) -> Iterato
     with path.open(encoding="utf-8") as file:
         corpus = json.load(file)
     if library_revision is not None:
-        from scraper.corpus_queue import validate_corpus
+        from scraper.corpus_queue import validate_library_corpus
 
-        validate_corpus(corpus)
-        document, = corpus["documents"]
-        identifier = path.parent.name
-        source = f"/api/library/{identifier}/source"
-        if (document["collection"] != "personal" or document["id"] != identifier
-                or document.get("source_revision") != library_revision or document["url"] != source
-                or any(chunk["url"].partition("#")[0] != source for chunk in corpus["chunks"])):
-            raise ValueError("Prepared library passages do not match the registered source")
+        validate_library_corpus(corpus, path.parent.name, library_revision)
     elif any(doc["collection"] == "personal" for doc in corpus["documents"]):
         raise ValueError("Index personal documents through the library scheduler")
     documents = {doc["id"]: doc for doc in corpus["documents"]}

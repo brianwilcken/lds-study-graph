@@ -17,7 +17,8 @@ import time
 
 from scraper import library_store
 from scraper.corpus_queue import (
-    DEFAULT_QUEUE, STAGES, enqueue, graph_export, graph_export_version, requeue_stage, validate_corpus,
+    DEFAULT_QUEUE, STAGES, enqueue, graph_export, graph_export_version, library_graph, requeue_stage,
+    stage_status, validate_corpus,
 )
 from scraper.export_neo4j import export_neo4j
 from scraper.html_review import review_html
@@ -32,7 +33,7 @@ from scripts import worker_pools
 from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS
 
 POLL = 3
-PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError)
+PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, sqlite3.Error, subprocess.SubprocessError)
 MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": "Saturn", "html": COORDINATOR[0]}
 WAITING_MEDIA = {f"waiting_{kind}" for kind in MEDIA_PREFERENCES}
 
@@ -42,8 +43,9 @@ def update(directory: Path, record: dict, **fields) -> None:
     save_json(directory / "state.json", record)
 
 
-def upload_graph(job: str, directory: Path, *, graph_version: str | None = None) -> None:
-    source = graph_export(job)
+def upload_graph(job: str, directory: Path, *, graph_version: str | None = None,
+                 library_db: Path | None = None, library_revision: str | None = None) -> None:
+    source = library_graph(directory) if library_revision is not None else graph_export(job)
     cypher = directory / "neo4j-import.cypher"
     command = ["docker", "compose", "exec", "-T", "neo4j", "sh", "-c",
                'export NEO4J_PASSWORD="$(cut -d/ -f2- "$NEO4J_AUTH_FILE")"; '
@@ -52,7 +54,12 @@ def upload_graph(job: str, directory: Path, *, graph_version: str | None = None)
         try:
             if graph_version and graph_export_version(source) != graph_version:
                 raise ValueError("The saved graph changed. Publish the current graph from Imports.")
-            export_neo4j(source, cypher)
+            if library_revision is not None:
+                export_neo4j(source, cypher, library_revision=library_revision)
+                if library_db is None or not library_store.attached(library_db, directory, library_revision):
+                    raise ValueError("The private source is no longer attached")
+            else:
+                export_neo4j(source, cypher)
             if graph_version and graph_export_version(source) != graph_version:
                 raise ValueError("The saved graph changed. Publish the current graph from Imports.")
             with cypher.open("rb") as script:
@@ -150,7 +157,7 @@ class Controller:
             corpus, review = running.future.result()
             fields = {"html_review": review} if review is not None else {}
             if record.get("personal"):
-                # Only the embeddings watcher consumes these private snapshots.
+                # Both watchers consume this snapshot inside the document's own directory.
                 validate_corpus(corpus)
                 save_json(directory / "prepared.json", corpus)
                 fields["state"] = "prepared"
@@ -209,7 +216,11 @@ class Controller:
 
     def _start_neo4j(self, executor, directory: Path, record: dict, graph_version: str | None = None) -> None:
         update(directory, record, neo4j="running", error="")
-        future = executor.submit(upload_graph, record["corpus_job"], directory, graph_version=graph_version)
+        if record.get("personal"):
+            future = executor.submit(upload_graph, record["id"], directory, library_db=self.library_db,
+                                     library_revision=record["sha256"])
+        else:
+            future = executor.submit(upload_graph, record["corpus_job"], directory, graph_version=graph_version)
         self.active[record["id"]] = Running(future, "neo4j", graph_version=graph_version)
 
     def _manual_publication(self, executor, directory: Path, record: dict) -> bool:
@@ -324,6 +335,11 @@ class Controller:
                        progress="", error="")
                 self.active[identifier] = Running(executor.submit(self._prepare, directory, record.copy(), worker),
                                                   "prepare", worker)
+            elif record["state"] == "prepared" and record.get("personal"):
+                if (record.get("neo4j") in (None, "pending", "running")
+                        and all(stage_status(directory, stage) == "done" for stage in STAGES)
+                        and not any(job.kind == "neo4j" for job in self.active.values())):
+                    self._start_neo4j(executor, directory, record)
             elif record["state"] == "queued" and not record.get("personal"):
                 stages = stage_details(self.root, record, self.queue)
                 if record.get("neo4j") in (None, "pending", "running", "partial") and stages["graph"] == "done" \

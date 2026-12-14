@@ -54,6 +54,21 @@ def validate_corpus(corpus: dict) -> None:
         raise ValueError("The corpus has no passages")
 
 
+def validate_library_corpus(corpus: dict, identifier: str, revision: str) -> None:
+    """Bind each private stage to the registry entry and the original snapshot."""
+    validate_corpus(corpus)
+    document, = corpus["documents"]
+    source = f"/api/library/{identifier}/source"
+    if (document["collection"] != "personal" or document["id"] != identifier
+            or document.get("source_revision") != revision or document["url"] != source
+            or any(chunk["url"].partition("#")[0] != source for chunk in corpus["chunks"])):
+        raise ValueError("Prepared library passages do not match the registered source")
+
+
+def library_graph(directory: Path) -> Path:
+    return directory / "graph" / "knowledge-graph-corpus.json"
+
+
 def enqueue(queue: Path, corpus: dict) -> tuple[Path, bool]:
     """Publish a complete, immutable corpus snapshot under its content hash."""
     validate_corpus(corpus)
@@ -153,28 +168,28 @@ def stage_command(job: Path, stage: str, *, revision: str | None = None, queue: 
                "--intake-job", str(job)]
     command = [sys.executable, "-u", "-m"]
     if revision is not None:
-        if stage != "embeddings":
-            raise ValueError("Library passages only support search indexing")
         options = ["--corpus", str(job / "prepared.json"), "--library-revision", revision,
                    "--progress-file", str(marker(job, stage, "progress")), "--pause-file", str(queue / PAUSED_FILE)]
     if stage == "graph":
         endpoints = [f"http://{address}:11434" for _, address in WORKERS[:4]]
+        output = library_graph(job).parent if revision is not None else GRAPH_EXPORTS / job.name
         return command + ["scraper.knowledge_graph", *options, "--model", "gemma4:26b",
-                          "--output-dir", str(GRAPH_EXPORTS / job.name),
+                          "--output-dir", str(output),
                           *(value for url in endpoints for value in ("--ollama-url", url))]
     return command + ["scraper.index_qdrant", *options, "--cluster-workers"]
 
 
 def _next_job(queue: Path, stage: str, library_db: Path | None):
     # Private jobs use the same scheduler, lock and indexer. Keep their files,
-    # diagnostics and checkpoints outside the central catalog and graph queue.
+    # diagnostics and checkpoints outside the central catalog.
     central = next((job for job in jobs_in_order(queue) if stage_status(job, stage) == "pending"), None)
-    if stage != "embeddings" or library_db is None or (queue / PAUSED_FILE).exists():
+    if library_db is None or (queue / PAUSED_FILE).exists():
         return central, None
     try:
         candidates = [(directory / "prepared.json", record["sha256"])
                       for directory, record in library_store.records(library_db)
                       if not record["detached"] and record["state"] == "prepared"
+                      and (stage != "graph" or stage_status(directory, "embeddings") == "done")
                       and stage_status(directory, stage) == "pending"]
     except (sqlite3.OperationalError, OSError, ValueError):
         print("Library registry unavailable. Retrying on the next scan.", flush=True)
@@ -216,10 +231,11 @@ def run_next(queue: Path, stage: str, *, library_db: Path | None = None) -> bool
                 state = "done" if exit_code == 0 else "failed"
             if stage == "graph" and state == "done":
                 try:
-                    export = graph_export(job.name)
+                    export = library_graph(job) if revision is not None else graph_export(job.name)
                     state = graph_export_state(export, graph_export_version(export))
                     if state == "partial":
-                        log.write("\nSaved graph is ready to publish from Imports. Retry to fill the gaps.\n")
+                        log.write("\nRetry the incomplete private graph from My library.\n" if revision is not None
+                                  else "\nSaved graph is ready to publish from Imports. Retry to fill the gaps.\n")
                 except (OSError, ValueError, KeyError, TypeError) as exc:
                     log.write(f"\n{exc}. Retry this job to fill the gaps.\n")
                     state = "failed"
@@ -238,7 +254,7 @@ def main() -> None:
     commands.add_parser("status", help="Show each corpus batch and both stage states")
     run = commands.add_parser("run", help="Use the existing workers when their pipeline is free")
     run.add_argument("stage", choices=STAGES)
-    run.add_argument("--library-db", type=Path, help="Include prepared personal documents in embedding runs")
+    run.add_argument("--library-db", type=Path, help="Include prepared personal documents in this stage")
     run.add_argument("--watch", action="store_true", help="Wait for the shared pipeline lock and future batches")
     retry = commands.add_parser("retry", help="Requeue a failed or partial stage and retain its checkpoints")
     retry.add_argument("stage", choices=STAGES)

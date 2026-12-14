@@ -373,7 +373,19 @@ new private snapshots alongside central batches. For a custom queue, pass
 database and Qdrant settings as the web service. Each private document keeps
 its own `embeddings.log`, progress and completion markers next to
 `prepared.json`. **Retry** in **My library** resumes failed indexing.
-Only central batches go to the graph watcher and Neo4j.
+
+For D008, restart the idle graph watcher and import controller as well.
+The graph watcher picks up indexed private documents, including existing
+D007 imports. Set the same `--library-db` on both watchers and the
+controller when using a custom database. Each document keeps its own
+`graph.log`, graph progress markers, `graph/extractions.sqlite3`, graph
+export, Cypher script and publication log in its library directory.
+The controller checks that the complete graph matches the registered
+snapshot and the document still has an owner before writing to the
+existing Neo4j service. Only completed publications become visible in
+Ask. Use **Retry graph** in **My library** for deferred passages or
+publication failures. The central partial publication controls do not
+apply to private documents.
 
 The controller checks file size and modification time before archiving a file.
 Originals go into `data/retrieval/imports/originals/` by type. Duplicate copies

@@ -55,7 +55,8 @@ class _State(TypedDict):
 
 
 class Exploration:
-    def __init__(self, result, hits, collections, effort: Effort, model, stop, report, *, checkpoint=None):
+    def __init__(self, result, hits, collections, effort: Effort, model, stop, report, *, checkpoint=None,
+                 documents=None):
         self.effort = effort
         self.depth, self.seconds = BUDGETS[effort]
         self.deadline = monotonic() + self.seconds if self.seconds else None
@@ -66,7 +67,7 @@ class Exploration:
         self.stop = stop
         self.report = report
         self.checkpoint = checkpoint
-        self.graph = retrieval.EvidenceGraph(result, collections)
+        self.graph = retrieval.EvidenceGraph(result, collections, documents)
         self.visited = set()
         self.expanded = set()
         self.spans = {}
@@ -105,8 +106,8 @@ class Exploration:
             self.graph.load_titles()
         with requests.Session() as session:
             session.trust_env = False
-            db = retrieval.PassageGraph(session)
-            seeds = [] if frontier else db.seeds(self.hits)
+            db = retrieval.PassageGraph(session, documents=self.graph.documents)
+            seeds = [] if frontier else db.seeds(self.hits, self.collections)
             seed_ids = sorted(frontier or {e["id"] for row in seeds for e in row["entities"]})
             rows = db.candidates(self.hits, seed_ids, self.collections, self.terms,
                                  sorted(self.visited)) if seed_ids else []
@@ -125,7 +126,7 @@ class Exploration:
             duplicate = row["relationship_id"] in self.visited
             if duplicate or len(candidates) >= _MAX_BATCHES * _BATCH_SIZE:
                 refs = [e["excerpt"]["id"] for e in row["excerpts"]
-                        if e["excerpt"]["collection"] in self.collections]
+                        if self.graph.permits(e["excerpt"])]
                 if refs:
                     skipped.append({"edge_id": f'relationship-{row["relationship_id"]}', "source_ids": refs,
                                     "decision": "duplicate" if duplicate else "candidate_limit"})
@@ -133,7 +134,7 @@ class Exploration:
             evidence = {}
             for support in row["excerpts"]:
                 extra = support["excerpt"]
-                if extra["collection"] not in self.collections or not extra["text"].strip():
+                if not self.graph.permits(extra) or not extra["text"].strip():
                     continue
                 if direct := support["direct_id"]:
                     if direct not in self.graph.passages:
@@ -144,7 +145,7 @@ class Exploration:
                     span = (extra["collection"], extra.get("talk_id") or extra.get("chunk_id"),
                             extra.get("start"), extra.get("end"), extra["text"])
                     key = self.spans.setdefault(span, f'evidence-{extra["id"]}')
-                    item = retrieval._passage(key, extra, "graph", self.graph.titles)
+                    item = self.graph.passage(key, extra)
                 number += 1
                 evidence[number] = item
             if evidence:
@@ -157,11 +158,13 @@ class Exploration:
     def progress(self, hop, total=0, done=0, workers=(), found=0):
         self.report({"type": "exploration_progress", "hop": hop, "max_hops": self.depth,
                      "completed_batches": done, "total_batches": total, "active_workers": list(workers),
-                     "evidence_found": len(self.graph.passages) - len(self.hits) + found})
+                     "evidence_found": len(self.graph.passages) - len(self.graph.result["passages"]) + found})
 
     def start_hop(self, hop, frontier):
         settings = {"effort": self.effort, "collections": self.collections, "hop_limit": self.depth,
                     "time_limit_seconds": self.seconds}
+        if self.graph.documents:
+            settings["document_ids"] = list(self.graph.documents)
         if self.depth == 1:
             settings.update(passage_limit=retrieval._EXPANSION_LIMIT, ranking=False)
         else:
@@ -312,7 +315,8 @@ class Exploration:
             if self.depth == 1:
                 self.start_hop(1, {})
                 skipped = []
-                expanded = await self.read(retrieval.expand_low, result, self.hits, self.collections, skipped)
+                expanded = await self.read(retrieval.expand_low, result, self.hits, self.collections, skipped,
+                                           self.graph.documents)
                 if expanded:
                     if skipped:
                         audit.report("skipped", items=skipped)

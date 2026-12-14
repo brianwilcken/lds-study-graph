@@ -168,7 +168,7 @@ def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
     requested = _requested_sources(request, user)
     if _MODE == "sample":
         return requested, list(SAMPLE_COLLECTIONS) if request.follow_other_sources else requested
-    if not requested:
+    if not requested and not (request.expand and request.follow_other_sources):
         return [], []
     ready = retrieval.ready_collections()
     allowed = [key for key in retrieval.COLLECTIONS
@@ -187,7 +187,8 @@ def _status(result: dict) -> str:
     return "partial" if result.get("graph_notice") else "complete"
 
 
-def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str], run: research.Run) -> dict:
+def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str], run: research.Run,
+             graph_documents: dict) -> dict:
     if not hits or not request.expand:
         return result
     run.checkpoint(result=result)
@@ -201,6 +202,7 @@ def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str
             run.checkpoint(result=event["result"])
 
     exploration = Exploration(result, hits, allowed, request.effort, model, asyncio.Event(), report,
+                              documents=graph_documents,
                               checkpoint=lambda snapshot: run.checkpoint(result=snapshot))
     with audit.capture(report):
         return asyncio.run(exploration.run())
@@ -212,11 +214,17 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
     if request.document_ids and _MODE == "sample":
         raise HTTPException(422, "Personal documents require live search.")
     documents = library.searchable(owner, request.document_ids) if request.document_ids else {}
+    graph_documents = {}
+    if request.expand and _MODE == "live":
+        eligible = library.searchable(owner) if request.follow_other_sources else documents
+        graph_documents = {key: doc for key, doc in eligible.items() if doc["graph_ready"]}
 
     def begin(selected, allowed):
         settings = request.model_dump(exclude={"question", "document_ids"})
         if documents:
             settings["documents"] = documents
+        if graph_documents:
+            settings["graph_documents"] = graph_documents
         settings.update(collections=selected, graph_collections=allowed if request.expand else [])
         return research.begin(owner, request.question, settings, role=user["role"])
 
@@ -232,11 +240,11 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
                 options = {"documents": documents} if documents else {}
                 result, hits = retrieval.lookup(request.question, selected, request.expand, **options)
             if not stream:
-                result = _explore(request, result, hits, allowed, run)
+                result = _explore(request, result, hits, allowed, run, graph_documents)
                 run.checkpoint(result=result, status=_status(result))
                 return result | {"session_id": run.session_id}
         return _SearchStream(result, saved=run, model=request.model, hits=hits, collections=allowed,
-                             effort=request.effort, owner=owner)
+                             effort=request.effort, owner=owner, graph_documents=graph_documents)
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Live passage search failed", exc_info=True)
         if run is None:
@@ -333,7 +341,7 @@ class _SearchStream(StreamingResponse):
 
 
 async def _search_events(result: dict, model=None, *, hits=None, collections=None, effort="low",
-                         owner=None, saved: research.Run | None = None):
+                         owner=None, saved: research.Run | None = None, graph_documents=None):
     def line(event):
         if saved:
             event["session_id"] = saved.session_id
@@ -355,6 +363,7 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
         nonlocal frozen
         if explore:
             run = Exploration(result, hits, collections, effort, model, stop, pending.put_nowait,
+                              documents=graph_documents,
                               checkpoint=lambda data: pending.put_nowait({"type": "batch", "result": data}))
             with audit.capture(pending.put_nowait):
                 frozen = await run.run()

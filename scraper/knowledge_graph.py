@@ -136,9 +136,15 @@ class CorpusChunk:
 SourceChunk = Chunk | CorpusChunk
 
 
-def _load_corpus_chunks(path: Path) -> list[CorpusChunk]:
+def _load_corpus_chunks(path: Path, library_revision: str | None = None) -> list[CorpusChunk]:
     with path.open(encoding="utf-8") as file:
         corpus = json.load(file)
+    if library_revision is not None:
+        from scraper.corpus_queue import validate_library_corpus
+
+        validate_library_corpus(corpus, path.parent.name, library_revision)
+    elif any(doc["collection"] == "personal" for doc in corpus["documents"]):
+        raise ValueError("Extract personal documents through the library scheduler")
     documents = {document["id"]: document for document in corpus["documents"]}
     seen = set()
     chunks = []
@@ -523,6 +529,7 @@ def build_knowledge_graph(
     newest_first: bool = False,
     reuse_checkpoint: tuple[str, str] | None = None,
     corpus: Path | None = None,
+    library_revision: str | None = None,
     progress_file: Path | None = None,
     pause_files: tuple[Path, ...] | PauseFiles = (),
 ) -> Path:
@@ -599,7 +606,7 @@ def build_knowledge_graph(
             if digest != model_digest:
                 raise ValueError(f"{model} at {url} has a different digest from {first}")
         chunks: list[SourceChunk] = (
-            _load_corpus_chunks(corpus) if corpus is not None
+            _load_corpus_chunks(corpus, library_revision) if corpus is not None
             else _load_chunks(input_paths, chunk_chars, overlap_chars, conference)
         )
         if not chunks:
@@ -755,6 +762,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--progress-file", type=Path, help="Write the number of checkpointed passages to this file")
     parser.add_argument("--pause-file", type=Path, action="append", default=[])
     parser.add_argument("--intake-job", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--library-revision", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     output_dir = args.output_dir or Path("data/knowledge-graph")
@@ -766,7 +774,7 @@ def main(argv: list[str] | None = None) -> None:
             chunk_chars=args.chunk_chars, overlap_chars=args.overlap_chars, timeout=args.timeout,
             conference=args.conference, limit_chunks=args.limit_chunks, newest_first=args.newest_first,
             reuse_checkpoint=tuple(args.reuse_checkpoint) if args.reuse_checkpoint else None,
-            corpus=args.corpus, progress_file=args.progress_file,
+            corpus=args.corpus, library_revision=args.library_revision, progress_file=args.progress_file,
             pause_files=PauseFiles(tuple(args.pause_file), args.intake_job),
         )
     except JobPaused:

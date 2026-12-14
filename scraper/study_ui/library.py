@@ -14,7 +14,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from scraper.corpus_queue import requeue_stage, stage_status
+from scraper.corpus_queue import requeue_stage, stage_progress, stage_status
 from scraper.import_store import FORMATS, clean_title, import_root
 from scraper.library_store import processing_state, root
 from scraper.pipeline_control import PAUSED_FILE
@@ -57,6 +57,21 @@ def initialize() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS library_by_owner ON library_documents(owner, created_at DESC)")
 
 
+def _graph_status(directory: Path, record: dict) -> str:
+    stage = stage_status(directory, "graph")
+    if stage == "done":
+        if record.get("neo4j") == "done":
+            return "ready"
+        if record.get("neo4j") == "failed" and not (directory / "retry").exists():
+            return "failed"
+        return "publishing"
+    if stage in ("failed", "partial"):
+        return stage
+    if (imports_api.DEFAULT_QUEUE / PAUSED_FILE).exists():
+        return "paused"
+    return stage
+
+
 def _status(row) -> dict:
     directory = root() / row["id"]
     record = processing_state(directory)
@@ -92,7 +107,10 @@ def _status(row) -> dict:
     elif not imports_api.watcher_running(import_root() / "controller.lock"):
         notice = "Waiting for the import controller to restart."
     title = row["title"] if row["title"] is not None else record.get("page_title")
+    graph = _graph_status(directory, record) if searchable else None
+    completed = stage_progress(directory, "graph", record.get("passages", 0), graph) if graph else None
     return dict(row) | {"title": title or None, "state": state, "passages": record.get("passages", 0),
+                        "graph": graph, "graph_completed": completed,
                         "notice": notice, "searchable": searchable, "html_review": record.get("html_review")}
 
 
@@ -114,7 +132,8 @@ def searchable(owner: str, identifiers: list[str] | None = None) -> dict[str, di
             record = processing_state(directory)
             if record["state"] == "prepared":
                 documents[identifier] = {"title": row["title"] or record.get("page_title") or row["name"],
-                                         "revision": row["sha256"]}
+                                         "revision": row["sha256"],
+                                         "graph_ready": _graph_status(directory, record) == "ready"}
     if wanted is not None and wanted != documents.keys():
         raise HTTPException(404, "A selected library document is unavailable. Refresh the source list.")
     return documents
@@ -203,9 +222,14 @@ def status(identifier: str, request: Request) -> dict:
 def retry(identifier: str, request: Request) -> dict:
     row = _owned(identifier, request)
     directory = root() / row["id"]
-    state = processing_state(directory)["state"]
-    if state == "prepared" and requeue_stage(directory, "embeddings"):
-        return _status(row)
+    record = processing_state(directory)
+    state = record["state"]
+    if state == "prepared":
+        if requeue_stage(directory, "embeddings") or requeue_stage(directory, "graph"):
+            return _status(row)
+        if record.get("neo4j") == "failed":
+            (directory / "retry").touch()
+            return _status(row)
     if state != "failed":
         raise HTTPException(409, "Only failed imports can be retried.")
     (directory / "retry").touch()

@@ -196,7 +196,8 @@ function passageCard(passage, number, saved = false) {
   const top = element("div", "", "passage-top");
   const heading = element("h3");
   heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
-  const origin = passage.origin === "graph" ? element("span", "Graph connection", "origin graph-origin")
+  const origin = passage.origin === "graph" ? element("span",
+    passage.collection === "personal" ? "My library · Graph connection" : "Graph connection", "origin graph-origin")
     : element("span", passage.collection === "personal" ? "My library" : "Search match", "origin");
   top.append(heading, origin);
   card.append(top);
@@ -335,11 +336,13 @@ function historyRow(session) {
   const settings = session.settings;
   const names = (ids) => ids.map((id) => collectionNames[id] || id).join(", ");
   const graph = !settings.expand ? "Off" : settings.follow_other_sources
-    ? "Follow connections into other sources" : "Selected sources only";
+    ? "Other permitted sources included" : "Selected sources only";
   for (const [label, value] of [
     ["Sources", [names(settings.collections), ...Object.values(settings.documents || {}).map(
       (doc) => "My library · " + doc.title)].filter(Boolean).join(", ") || "None available"],
     ["Graph", graph],
+    ...(settings.graph_documents ? [["Library graph scope",
+      Object.values(settings.graph_documents).map((doc) => doc.title).join(", ")]] : []),
     ["Effort", settings.effort],
     ["Model used", session.model || "—"],
     ["Session ID", session.session_id],
@@ -905,6 +908,17 @@ function documentRow(item) {
     const { kept, reviewed } = item.html_review;
     description.append(element("p", `HTML review kept ${kept} of ${reviewed} passages.`, "import-detail"));
   }
+  const retryGraph = ["partial", "failed"].includes(item.graph);
+  if (item.graph) {
+    const progress = item.graph_completed == null ? ""
+      : ` · ${passageCount.format(item.graph_completed)} of ${passageCount.format(item.passages)} passages`;
+    const graphLabel = {
+      pending: "Graph queued", running: "Extracting graph" + progress, paused: "Graph paused",
+      publishing: "Publishing graph", ready: "Graph ready", partial: "Graph incomplete" + progress,
+      failed: "Graph processing failed",
+    };
+    description.append(element("p", graphLabel[item.graph], retryGraph ? "import-problem" : "import-detail"));
+  }
   if (item.source_url) {
     const line = element("p", "", "import-detail");
     const original = sourceLink({ url: item.source_url, title: "Open original on " + new URL(item.source_url).hostname });
@@ -920,8 +934,8 @@ function documentRow(item) {
   rename.onclick = () => openImportRename({ ...item, personal: true });
   const actions = element("div", "", "import-row-actions");
   actions.append(rename);
-  if (item.state === "failed") {
-    const retry = element("button", "Retry", "button quiet compact");
+  if (item.state === "failed" || retryGraph) {
+    const retry = element("button", retryGraph ? "Retry graph" : "Retry", "button quiet compact");
     retry.type = "button";
     retry.onclick = async () => {
       retry.disabled = true;
@@ -949,7 +963,8 @@ async function refreshLibrary() {
     if (current !== libraryRequest || location.hash !== "#library") return;
     byId("library-list").replaceChildren(...documents.map(documentRow));
     byId("library-empty").hidden = Boolean(documents.length);
-    if (documents.some((item) => !item.searchable && item.state !== "failed")) {
+    if (documents.some((item) => item.searchable ? !["partial", "failed", "ready"].includes(item.graph)
+      : item.state !== "failed")) {
       libraryTimer = setTimeout(refreshLibrary, 1500);
     }
   } catch (error) {

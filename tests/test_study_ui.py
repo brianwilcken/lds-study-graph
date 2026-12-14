@@ -102,7 +102,7 @@ def test_private_filters_scope_each_query_before_ranking(central, sparse, monkey
         retrieval._retrieve(session, "Faith", ["personal"])
 
 
-def test_mixed_search_keeps_private_locators_and_only_seeds_central_graph(monkeypatch):
+def test_mixed_search_keeps_private_locators_and_skips_unpublished_graphs(monkeypatch):
     payload = {"document_id": "mine", "chunk_id": "page-3", "kind": "document", "collection": "personal",
                "title": "Draft", "reference": "Draft, PDF page 3", "text": "Journal excerpt",
                "source_revision": "snapshot", "url": "/api/library/mine/source#page=3",
@@ -239,7 +239,7 @@ def test_live_graph_links_direct_passages_and_neighbor_evidence(monkeypatch):
     result = retrieval.search("Faith", collections, expand=True)
 
     hits = [{"id": "p1", "talk_id": "talk", "chunk_id": "chunk", "start": 200, "end": 240}]
-    db.seeds.assert_called_once_with(hits)
+    db.seeds.assert_called_once_with(hits, collections)
     db.neighbors.assert_called_once_with(hits, ["faith"], collections)
     assert [(row["id"], row["origin"]) for row in result["passages"]] == [
         ("p1", "search"), ("evidence-span", "graph"),

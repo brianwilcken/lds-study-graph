@@ -608,3 +608,168 @@ def test_ask_filters_personal_evidence_before_commentary_and_saves_acquisition(w
             assert ids[other] not in json.dumps(saved)
             for suffix in ("", "/evidence", "/record"):
                 assert client.get("/api/research/" + sessions[other] + suffix).status_code == 404
+
+
+def test_private_graph_requires_complete_snapshot_and_active_owner(workspace, monkeypatch, tmp_path):
+    from scraper.export_neo4j import export_neo4j
+    from scraper.knowledge_graph import _load_corpus_chunks
+
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        identifier = upload(client, "Notes.txt", b"Abish taught Clara.").json()["id"]
+        url = f"{BASE}/{identifier}"
+        directory = library.root() / identifier
+        completed(client, identifier)
+        snapshot = directory / "prepared.json"
+        doc, = json.loads(snapshot.read_text())["documents"]
+        revision = doc["source_revision"]
+        passage, = _load_corpus_chunks(snapshot, revision)
+        with pytest.raises(ValueError):
+            _load_corpus_chunks(snapshot, "obsolete")
+        (directory / "embeddings.done").touch()
+        command = corpus_queue.stage_command(directory, "graph", revision=revision, queue=imports_api.DEFAULT_QUEUE)
+        assert command[3] == "scraper.knowledge_graph" and str(snapshot) in command
+        graph = corpus_queue.library_graph(directory)
+        assert command[command.index("--output-dir") + 1] == str(graph.parent)
+        assert command[command.index("--pause-file") + 1] == str(imports_api.DEFAULT_QUEUE / PAUSED_FILE)
+        record = client.get(url).json()
+        assert record["searchable"] and record["graph"] == "pending"
+        assert not library.searchable("reader")[identifier]["graph_ready"]
+
+        marker = directory / "graph.partial"
+        marker.touch()
+        pipeline = controller()
+        pipeline.tick(executor, None)
+        assert not pipeline.active and client.get(url).json()["graph"] == "partial"
+        sign_in(client, "admin")
+        assert client.post(url + "/retry", headers=WRITE).status_code == 404 and marker.exists()
+        sign_in(client, "reader")
+        assert client.post(url + "/retry", headers=WRITE).status_code == 202 and not marker.exists()
+        span = {"chunk_id": passage.id, "start": 0, "end": len(passage.text), "text": passage.text}
+        data = json.loads(snapshot.read_text()) | {
+            "nodes": [{"id": key, "name": key, "type": "person", "mentions": [span]} for key in ("Abish", "Clara")],
+            "edges": [{"source": "Abish", "target": "Clara", "predicate": "taught", "evidence": [span]}],
+        }
+        import_store.save_json(graph, data)
+        cypher = directory / "neo4j-import.cypher"
+        with pytest.raises(ValueError, match="library controller"):
+            export_neo4j(graph, cypher)
+        with pytest.raises(ValueError):
+            export_neo4j(graph, cypher, library_revision="other")
+        (directory / "graph.done").touch()
+        publish = Mock(side_effect=[OSError("offline"), None])
+        monkeypatch.setattr(import_dropbox.subprocess, "run", publish)
+
+        def tick_publication():
+            pipeline.tick(executor, None)
+            task = pipeline.active[identifier]
+            assert task.kind == "neo4j"
+            task.future.exception(timeout=5)
+            pipeline.tick(executor, None)
+            return client.get(url).json()
+
+        failed = tick_publication()
+        assert failed["graph"] == "failed" and failed["searchable"]
+        assert not library.searchable("reader")[identifier]["graph_ready"]
+        client.post(url + "/retry", headers=WRITE).raise_for_status()
+        assert tick_publication()["graph"] == "ready"
+        assert library.searchable("reader")[identifier]["graph_ready"]
+        assert not (imports_api.DEFAULT_QUEUE / "jobs").exists()
+        script = cypher.read_text()
+        assert "SET entity.name" not in script and "CONFERENCE_RELATES_TO" not in script
+        assert "mention.entity_name" in script and "evidence.subject_name" in script and revision in script
+        assert publish.call_count == 2
+        with auth.connection() as db:
+            db.execute("DELETE FROM users WHERE username='reader'")
+        with pytest.raises(ValueError, match="no longer attached"):
+            import_dropbox.upload_graph(identifier, directory, library_revision=revision, library_db=auth.database_path())
+        assert publish.call_count == 2
+
+
+@pytest.mark.parametrize("effort", ["low", "medium"])
+def test_shared_entity_is_scoped_before_expansion_ranking_and_history(workspace, monkeypatch, effort):
+    from scraper.study_ui import ask_workers, commentary, graph, ranking
+
+    book = "book-of-mormon"
+    shared = {"id": "shared", "name": "Abish", "type": "person"}
+    manuscripts = {}
+    reads = []
+    prompts = []
+
+    def read(self, statement, **parameters):
+        reads.append(parameters)
+        if statement == graph._SEEDS:
+            return [{"passage_id": "public", "entities": [shared]}]
+        assert statement in (graph._NEIGHBORS, graph._CANDIDATES)
+        if parameters["seed_ids"] != ["shared"]:
+            return []
+        # Include forbidden rows to exercise filtering before the ranker,
+        # including a stale revision of the correct document.
+        rows = []
+        for owner, payload in manuscripts.items():
+            for stale in (True, False):
+                excerpt = payload if not stale else payload | {"text": "obsolete", "source_revision": "old"}
+                row = {"source": shared, "target": {"id": owner, "name": owner + " label", "type": "person"},
+                       "relationship_id": owner, "predicate": "taught"}
+                if statement == graph._NEIGHBORS:
+                    row.update(extra=excerpt, direct_id=None)
+                else:
+                    row.update(excerpts=[{"direct_id": None, "excerpt": excerpt}])
+                rows.append(row)
+        return rows
+
+    async def rank(client, url, model, batch):
+        prompts.append(batch)
+        candidate, = batch["candidates"]
+        return [(5, candidate["candidate_id"], [candidate["evidence"][0]["id"]])]
+
+    monkeypatch.setattr(graph.PassageGraph, "_read", read)
+    key = library.root().parent / "test-auth"
+    key.write_text("neo4j/test")
+    monkeypatch.setenv("LDS_STUDY_NEO4J_AUTH_FILE", str(key))
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda *args: {"http://test": "gemma4:12b"})
+    monkeypatch.setattr(ranking, "rank", rank)
+    point = {"id": "public", "payload": {"collection": book, "title": "Alma", "kind": "scripture",
+                                        "text": "Abish", "chunk_id": "public"}}
+    lookup = Mock(return_value=[point])
+    monkeypatch.setattr(retrieval, "_retrieve", lookup)
+    with browser() as client:
+        for owner in ("reader", "admin"):
+            sign_in(client, owner)
+            identifier = upload(client, owner + ".txt", (owner + " testimony").encode()).json()["id"]
+            completed(client, identifier)
+            directory = library.root() / identifier
+            record = json.loads((directory / "state.json").read_text())
+            for stage in corpus_queue.STAGES:
+                (directory / f"{stage}.done").touch()
+            import_store.save_json(directory / "state.json", record | {"neo4j": "done"})
+            manuscripts[owner] = {"id": identifier, "collection": "personal", "document_id": identifier,
+                                  "chunk_id": owner, "kind": "document", "text": owner + " testimony",
+                                  "source_revision": record["sha256"], "title": owner + " book"}
+
+        for owner in ("reader", "admin", "reader"):
+            sign_in(client, owner)
+            other = "reader" if owner == "admin" else "admin"
+            mine, theirs = manuscripts[owner], manuscripts[other]
+            for cross in (True, False):
+                reads.clear()
+                prompts.clear()
+                body = {"question": "Who did Abish teach?", "collections": [book], "expand": True,
+                        "effort": effort, "follow_other_sources": cross}
+                result = client.post("/api/search", headers=WRITE, json=body).json()
+                assert not result["graph_notice"]
+                assert lookup.call_args.args[-1] == []
+                expected = {mine["id"]: mine["source_revision"]} if cross else {}
+                assert reads and all(call["revisions"] == expected for call in reads)
+                assert all(("imported" in call["collections"]) == (cross and owner == "admin") for call in reads)
+                assert len(result["graph"]["nodes"]) == 2 + int(cross)
+                assert len(result["graph"]["edges"]) == len(result["passages"]) == 1 + int(cross)
+                assert bool(prompts) == (cross and effort == "medium")
+                saved = client.get("/api/research/" + result["session_id"] + "/evidence").json()
+                combined = json.dumps([result, saved, prompts, commentary._prompt(result | {"question": "Abish"})])
+                assert all(secret not in combined for secret in (
+                    theirs["id"], theirs["text"], other + " label", "obsolete"))
+                assert (mine["text"] in combined) == cross
+                if cross:
+                    assert result["passages"][1]["url"] == f'{BASE}/{mine["id"]}/source'
+                    assert result["graph"]["edges"][1]["paths"]

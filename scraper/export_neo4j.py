@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TextIO
 
+from scraper.corpus_queue import validate_library_corpus
 from scraper.parser import conference_navigation_ends, extract_author_from_body
 from scraper.reconcile_entities import reconcile_entities
 
@@ -97,6 +98,30 @@ SET evidence.relationship_id = row.owner_id, evidence.predicate = relation.predi
 MERGE (evidence)-[:FROM_CORPUS_CHUNK]->(chunk)
 MERGE (evidence)-[:EVIDENCE_SUBJECT]->(subject)
 MERGE (evidence)-[:EVIDENCE_OBJECT]->(object)"""
+# The shared identity is a join key only. Private labels and predicates
+# belong to mentions and evidence, never to global nodes or summary edges.
+_PRIVATE_DOCUMENTS = """\
+MERGE (document:CorpusDocument {id: row.id, collection: 'personal', source_revision: row.source_revision})
+SET document += row"""
+_PRIVATE_CHUNKS = """\
+MATCH (document:CorpusDocument {id: row.document_id, collection: 'personal'})
+MERGE (chunk:CorpusChunk {id: row.id, collection: 'personal', document_id: row.document_id})
+SET chunk += row
+MERGE (document)-[:HAS_CHUNK]->(chunk)"""
+_PRIVATE_ENTITIES = "MERGE (:ConferenceEntity {id: row.id})"
+_PRIVATE_MENTIONS = _CORPUS_MENTIONS + """
+SET mention.entity_name = row.entity_name, mention.entity_type = row.entity_type"""
+_PRIVATE_EVIDENCE = """\
+MATCH (chunk:CorpusChunk {id: row.chunk_id, collection: 'personal'})
+MATCH (subject:ConferenceEntity {id: row.subject_id}), (object:ConferenceEntity {id: row.object_id})
+MERGE (evidence:CorpusEvidence {id: row.id})
+SET evidence.relationship_id = row.owner_id, evidence.predicate = row.predicate,
+    evidence.text = row.text, evidence.chunk_id = row.chunk_id, evidence.start = row.start, evidence.end = row.end,
+    evidence.subject_name = row.subject_name, evidence.subject_type = row.subject_type,
+    evidence.object_name = row.object_name, evidence.object_type = row.object_type
+MERGE (evidence)-[:FROM_CORPUS_CHUNK]->(chunk)
+MERGE (evidence)-[:EVIDENCE_SUBJECT]->(subject)
+MERGE (evidence)-[:EVIDENCE_OBJECT]->(object)"""
 _RECONCILE_EXISTING = """\
 MATCH (original:ConferenceEntity {id: row.original_id}), (canonical:ConferenceEntity {id: row.canonical_id})
 MERGE (original)-[:RECONCILED_INTO]->(canonical)
@@ -168,21 +193,26 @@ def write_batches(file: TextIO, query: str, rows: Iterable[dict], batch_size: in
 
 def write_corpus_nodes(
     file: TextIO, documents: Iterable[dict], chunks: Iterable[dict], *, batch_size: int = 100,
+    private: bool = False,
 ) -> dict[str, int]:
     """Write the shared corpus document and passage schema and upserts."""
     document_fields = ("id", "title", "collection", "kind", "url", "source_url", "language",
-                       "volume", "edition", "compiler", "author", "date")
+                       "volume", "edition", "compiler", "author", "date", "source_revision")
     chunk_fields = (
         "id", "document_id", "collection", "kind", "reference", "url", "text",
         "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
         "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url", "source_url",
     )
+    # A colliding private ID must fail a uniqueness constraint, never
+    # relabel an existing public document or attach to someone else's chunk.
+    doc_query = _PRIVATE_DOCUMENTS if private else _CORPUS_DOCUMENTS
+    chunk_query = _PRIVATE_CHUNKS if private else _CORPUS_CHUNKS
     file.write(_CORPUS_SCHEMA)
     return {
-        "corpus documents": write_batches(file, _CORPUS_DOCUMENTS, (
+        "corpus documents": write_batches(file, doc_query, (
             {key: row[key] for key in document_fields if key in row} for row in documents
         ), batch_size),
-        "corpus chunks": write_batches(file, _CORPUS_CHUNKS, (
+        "corpus chunks": write_batches(file, chunk_query, (
             {key: row[key] for key in chunk_fields if key in row} for row in chunks
         ), batch_size),
     }
@@ -216,6 +246,7 @@ def export_neo4j(
     graph_path: Path, output_path: Path, *, batch_size: int = 200,
     authors_by_url: dict[str, str] | None = None,
     reconcile_existing: bool = False, reconciliation_report: Path | None = None,
+    library_revision: str | None = None,
 ) -> dict[str, int]:
     """Convert an existing graph export into rerunnable Cypher with stable IDs."""
     if batch_size < 1:
@@ -228,6 +259,17 @@ def export_neo4j(
         raise ValueError("The reconciliation report needs a separate output path")
     with graph_path.open(encoding="utf-8") as file:
         graph = json.load(file)
+
+    private = library_revision is not None
+    if private:
+        directory = output_path.parent
+        validate_library_corpus(graph, directory.name, library_revision)
+        snapshot = json.loads((directory / "prepared.json").read_text(encoding="utf-8"))
+        if (reconcile_existing or reconciliation_report or graph.get("failed_chunks")
+                or any(graph[key] != snapshot[key] for key in ("documents", "chunks"))):
+            raise ValueError("Private publication requires the complete original library snapshot")
+    elif any(row.get("collection") == "personal" for key in ("documents", "chunks") for row in graph.get(key, [])):
+        raise ValueError("Publish personal graphs through the library controller")
 
     entities = _rows_by_id(graph["nodes"], "entity")
     corpus = "documents" in graph
@@ -261,6 +303,29 @@ def export_neo4j(
     entities, reconciled, review = reconcile_entities(entities, relationships.values())
     relationships = {_stable_id(edge["source"], edge["predicate"], edge["target"]): edge for edge in reconciled}
 
+    mention_query, evidence_query = _MENTIONS, _EVIDENCE
+    if private:
+        mention_query, evidence_query = _PRIVATE_MENTIONS, _PRIVATE_EVIDENCE
+    elif corpus:
+        mention_query, evidence_query = _CORPUS_MENTIONS, _CORPUS_EVIDENCE
+
+    def mentions():
+        for entity_id, node in entities.items():
+            for row in _spans(entity_id, node["mentions"], sources, corpus=corpus):
+                if private:
+                    row.update(entity_name=node["name"], entity_type=node["type"])
+                yield row
+
+    def evidence_rows():
+        for edge_id, edge in relationships.items():
+            for row in _spans(edge_id, edge["evidence"], sources, corpus=corpus):
+                row.update(subject_id=edge["source"], object_id=edge["target"])
+                if private:
+                    subject, obj = entities[edge["source"]], entities[edge["target"]]
+                    row.update(predicate=edge["predicate"], subject_name=subject["name"], subject_type=subject["type"],
+                               object_name=obj["name"], object_type=obj["type"])
+                yield row
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:
@@ -268,30 +333,24 @@ def export_neo4j(
             temporary_path = Path(file.name)
             file.write(_SCHEMA)
             counts = {
-                "entities": write_batches(file, _ENTITIES, (
+                "entities": write_batches(file, _PRIVATE_ENTITIES if private else _ENTITIES, (
                     {"id": entity_id, "name": node["name"], "type": node["type"]}
                     for entity_id, node in entities.items()
                 ), batch_size),
             }
             if corpus:
-                counts.update(write_corpus_nodes(file, documents.values(), chunks.values(), batch_size=batch_size))
+                counts.update(write_corpus_nodes(file, documents.values(), chunks.values(),
+                                                 batch_size=batch_size, private=private))
                 file.write(_CORPUS_EVIDENCE_SCHEMA)
             else:
                 counts["talks"] = write_batches(file, _TALKS, talk_rows, batch_size)
             counts.update({
-                "relationships": write_batches(file, _RELATIONSHIPS, (
+                "relationships": 0 if private else write_batches(file, _RELATIONSHIPS, (
                     {"id": edge_id, "source": edge["source"], "target": edge["target"], "predicate": edge["predicate"]}
                     for edge_id, edge in relationships.items()
                 ), batch_size),
-                "mentions": write_batches(file, _CORPUS_MENTIONS if corpus else _MENTIONS, (
-                    row for entity_id, node in entities.items()
-                    for row in _spans(entity_id, node["mentions"], sources, corpus=corpus)
-                ), batch_size),
-                "evidence spans": write_batches(file, _CORPUS_EVIDENCE if corpus else _EVIDENCE, (
-                    {**row, "subject_id": edge["source"], "object_id": edge["target"]}
-                    for edge_id, edge in relationships.items()
-                    for row in _spans(edge_id, edge["evidence"], sources, corpus=corpus)
-                ), batch_size),
+                "mentions": write_batches(file, mention_query, mentions(), batch_size),
+                "evidence spans": write_batches(file, evidence_query, evidence_rows(), batch_size),
             })
             if reconcile_existing:
                 write_batches(file, _RECONCILE_EXISTING, review["redirects"], batch_size)

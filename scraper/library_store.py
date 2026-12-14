@@ -26,6 +26,16 @@ def processing_state(directory: Path) -> dict:
         return {"state": "received"}
 
 
+def attached(database: Path, directory: Path, revision: str) -> bool:
+    """Recheck the registry immediately before publishing a prepared graph."""
+    if directory.parent != root(database):
+        return False
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        return bool(db.execute("""SELECT 1 FROM library_documents
+                                  WHERE id=? AND sha256=? AND owner IS NOT NULL""",
+                               (directory.name, revision)).fetchone())
+
+
 def records(database: Path):
     """Read committed submissions. The web process alone manages ownership and titles."""
     storage = root(database)

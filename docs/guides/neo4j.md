@@ -122,10 +122,31 @@ update records without duplication. Corpus and conference imports share
 canonical entity IDs. `CorpusEvidence` links each supported claim to its source
 passage through `FROM_CORPUS_CHUNK` and records offsets into the passage text.
 
+### Private library graphs
+
+The [shared pipeline](../operations/pipelines.md#import-files-from-the-drop-folder)
+publishes personal and central documents to the same `neo4j` database. A
+personal `CorpusDocument` carries the registry ID and source revision. Private
+mentions and evidence use the same entity IDs as central sources. Names and
+types from a manuscript stay on its mentions and evidence. Its predicates
+stay on `CorpusEvidence`, linked to the subject, object and source chunk.
+Private uploads cannot overwrite a shared label or create a global
+`CONFERENCE_RELATES_TO` summary. A private-only entity can therefore have
+an ID without a global display name.
+
+Ask resolves permitted document revisions from the account registry for
+each request. The Cypher queries check the source of every mention and
+evidence span before ranking or applying limits. Counts and the inspector
+use the resulting graph. Raw database access bypasses these workspace
+checks. Keep database credentials, logs and backups private.
+
+### Verify a central import
+
 To verify the import in Neo4j Browser, count the supporting evidence by collection.
 
 ```cypher
 MATCH (document:CorpusDocument)-[:HAS_CHUNK]->(:CorpusChunk)<-[:FROM_CORPUS_CHUNK]-(evidence:CorpusEvidence)
+WHERE document.collection <> 'personal'
 RETURN document.collection AS collection, count(evidence) AS evidence_count
 ORDER BY evidence_count DESC;
 ```

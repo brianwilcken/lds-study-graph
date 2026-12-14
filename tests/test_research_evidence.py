@@ -51,7 +51,7 @@ def sources(tmp_path, monkeypatch):
         "direct_id": "z", "direct_span": first | mention,
         "extra": second | {"id": "e", "text": "result", "start": 7, "end": 13},
     }]
-    monkeypatch.setattr(retrieval, "PassageGraph", lambda _: graph)
+    monkeypatch.setattr(retrieval, "PassageGraph", lambda _, **kwargs: graph)
     return points, graph
 
 
