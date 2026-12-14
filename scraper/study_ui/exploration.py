@@ -125,7 +125,7 @@ class Exploration:
                     if direct not in self.graph.passages:
                         continue
                     # Score the actual span, link back to the full Qdrant passage.
-                    item = self.graph.passages[direct] | {"quote": extra["text"]}
+                    item = self.graph.passages[direct] | {"quote": extra["text"], "source": retrieval._source(extra)}
                 else:
                     span = (extra["collection"], extra.get("talk_id") or extra.get("chunk_id"),
                             extra.get("start"), extra.get("end"), extra["text"])
@@ -226,9 +226,12 @@ class Exploration:
             new = evidence.keys() - self.graph.passages.keys()
             for passage_id, passage in evidence.items():
                 self.graph.passages.setdefault(passage_id, passage)
-            self.graph.connect(item.row, list(evidence))
+            source = item.row["source"]["id"]
+            via = item.row["target"]["id"] if item.neighbor == source else source
+            paths = self.graph.connect(item.row, evidence, via)
             if (new or score >= 4) and item.neighbor not in self.expanded:
                 frontier.setdefault(item.neighbor, [*item.path, _relationship(item.row)])
+                self.graph.paths.setdefault(item.neighbor, paths)
         self.report({"type": "hop", "hop": state["hop"], "result": self.graph.snapshot()})
         return {"frontier": frontier}
 

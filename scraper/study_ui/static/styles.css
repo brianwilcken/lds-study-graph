@@ -120,10 +120,28 @@ h1 {
   font-weight: 500; line-height: 1.06; letter-spacing: -.055em; color: #1a392e;
 }
 .page-heading p { margin-top: 8px; color: var(--muted); }
-#history-view { max-width: 920px; }
+#history-index { max-width: 920px; }
 #history-message { color: var(--muted); padding: 20px; }
 #history-more { margin-top: 16px; }
-.history-row + .history-row { border-top: 1px solid var(--line); }
+.history-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.history-entry + .history-entry { border-top: 1px solid var(--line); }
+.history-entry > :last-child { margin-right: 20px; }
+.history-entry > a { text-decoration: none; }
+.saved-back { display: inline-block; margin-bottom: 16px; color: var(--green); }
+#saved-message { margin-bottom: 16px; color: var(--muted); }
+#saved-heading { font-size: clamp(28px, 3vw, 42px); outline: none; }
+#saved-jump { margin-top: 12px; }
+@media (min-width: 631px) {
+  #saved-jump { display: none; }
+}
+#saved-view { overflow-wrap: anywhere; }
+#saved-view blockquote { white-space: pre-wrap; }
+#saved-view .passage:focus { outline: 2px solid var(--focus); }
+#saved-view .passage > details { margin-left: 25px; font-size: 12px; color: var(--muted); }
+#saved-inspector { padding-top: 16px; border-top: 1px solid var(--line); }
+#saved-support { max-height: 42vh; overflow: auto; padding: 3px; margin-bottom: 0; }
+#saved-support blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 13px; }
+#saved-support h3:not(:first-child) { margin-top: 16px; }
 .history-row summary {
   display: flex; align-items: center; gap: 12px; padding: 16px 20px; cursor: pointer;
   list-style: none;
@@ -299,6 +317,8 @@ dialog::backdrop { background: #10271f70; }
   .topbar { height: 49px; }
 }
 @media (max-width: 630px) {
+  .history-entry { display: block; }
+  .history-entry > :last-child { display: inline-flex; margin: 0 20px 14px 39px; }
   .result-grid, .editor-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .graph-card { grid-row: auto; }
   .composer textarea { font-size: 14px; }

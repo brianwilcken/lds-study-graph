@@ -1,6 +1,7 @@
 """Hybrid passage retrieval and one-hop graph expansion for the study UI."""
 
 from contextlib import nullcontext
+from hashlib import sha256
 import logging
 import os
 from time import monotonic
@@ -147,6 +148,19 @@ def _retrieve(session: requests.Session, question: str, collections: list[str]) 
         raise RetrievalUnavailable("Passage search is unavailable. Check Qdrant and try again.") from exc
 
 
+def _source(payload: dict) -> dict:
+    # Keep original identifiers and locators separately from the formatted display title.
+    fields = (
+        "id", "document_id", "chunk_id", "talk_id", "title", "author", "speaker", "conference",
+        "session", "date", "edition", "reference", "url", "source_url", "volume", "discourse",
+        "chapter", "part", "verse_start", "verse_end", "page_start", "page_end", "time_start",
+        "time_end", "start", "end", "content_hash", "source_revision",
+    )
+    return {key: payload[key] for key in fields if payload.get(key) is not None} | {
+        "text_sha256": sha256(payload["text"].encode()).hexdigest(),
+    }
+
+
 def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str] | None = None) -> dict:
     collection = payload["collection"]
     original_title = payload.get("title") or COLLECTIONS.get(collection, collection)
@@ -168,6 +182,7 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
         url, parsed = source_url, urlsplit(source_url)
     return {
         "id": passage_id, "collection": collection, "title": title, "origin": origin,
+        "source": _source(payload),
         "detail": " · ".join(filter(None, details)), "quote": payload["text"],
         "url": url if parsed.scheme in {"http", "https"} and parsed.netloc else "",
         "kind": {"scripture": "scripture", "conference_talk": "talk"}.get(payload["kind"], "book"),
@@ -184,6 +199,7 @@ class EvidenceGraph:
         self.passages = {row["id"]: row for row in result["passages"]}
         self.nodes = {}
         self.edges = {}
+        self.paths = {}
 
     def load_titles(self):
         if "imported" in self.collections:
@@ -209,17 +225,26 @@ class EvidenceGraph:
                 }
                 target = self.entity(entity)
                 key = f"mention-{source}-{target}"
+                self.paths.setdefault(entity["id"], []).append([key])
+                mention = entity.get("mention")
                 self.edges[key] = {
                     "id": key, "source": source, "target": target, "label": "mentions", "evidence": [passage_id],
+                    "spans": [mention | {"passage_id": passage_id}] if mention else [],
                 }
         return frontier
 
-    def connect(self, row: dict, evidence: list[str]):
+    def connect(self, row: dict, evidence: dict[str, dict], via: str | None = None) -> list:
         key = f'relationship-{row["relationship_id"]}'
+        roots = [via] if via is not None else dict.fromkeys([row["source"]["id"], row["target"]["id"]])
+        paths = [[*path, key] for root in roots for path in self.paths.get(root, [])]
         self.edges[key] = {
             "id": key, "source": self.entity(row["source"]), "target": self.entity(row["target"]),
-            "label": row["predicate"].replace("_", " "), "evidence": evidence,
+            "label": row["predicate"].replace("_", " "), "evidence": list(evidence),
+            "paths": paths,
+            "spans": [{"passage_id": pid, "text": passage["quote"], "source": passage["source"]}
+                      for pid, passage in evidence.items()],
         }
+        return paths
 
     def snapshot(self) -> dict:
         return self.result | {
@@ -237,14 +262,18 @@ def expand_low(result: dict, hits: list[dict], collections: list[str]) -> dict:
         seed_ids = graph.start(db.seeds(hits))
         if seed_ids:
             for row in db.neighbors(hits, sorted(seed_ids), collections):
-                evidence = [row["direct_id"]] if row["direct_id"] in graph.passages else []
+                evidence = {}
+                direct = row["direct_id"]
+                if direct in graph.passages:
+                    span = row.get("direct_span")
+                    evidence[direct] = _passage(direct, span, "graph", graph.titles) if span else graph.passages[direct]
                 extra = row["extra"]
                 if extra and extra["collection"] in collections:
                     passage_id = f'evidence-{extra["id"]}'
                     if len(graph.passages) - len(result["passages"]) < _EXPANSION_LIMIT:
                         graph.passages[passage_id] = _passage(passage_id, extra, "graph", graph.titles)
                     if passage_id in graph.passages:
-                        evidence.append(passage_id)
+                        evidence[passage_id] = graph.passages[passage_id]
                 if evidence:
                     graph.connect(row, evidence)
     return graph.snapshot()

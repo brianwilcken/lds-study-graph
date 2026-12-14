@@ -35,6 +35,12 @@ def initialize() -> None:
                     ('running', 'complete', 'no_results', 'partial', 'stopped', 'failed', 'interrupted')),
                 UNIQUE (session_id, revision_number)
             );
+            CREATE TABLE IF NOT EXISTS research_evidence (
+                revision_id TEXT PRIMARY KEY REFERENCES research_revisions(revision_id) ON DELETE CASCADE,
+                acquired_at TEXT NOT NULL,
+                access_role TEXT NOT NULL,
+                result TEXT NOT NULL
+            );
         """)
         # The workspace runs one server process. No prior runs survive its restart.
         db.execute("UPDATE research_revisions SET status = 'interrupted' WHERE status = 'running'")
@@ -44,6 +50,7 @@ def initialize() -> None:
 class Run:
     session_id: str
     revision_id: str
+    access_role: str
     model: str | None = None
 
     def observe(self, event: dict, selected_model: str) -> None:
@@ -53,6 +60,18 @@ class Run:
         if event.get("model"):
             self.model = event["model"]
 
+    def save_evidence(self, result: dict) -> None:
+        """Freeze retrieval independently of subsequent commentary and live source availability."""
+        snapshot = {key: result[key] for key in (
+            "passages", "graph", "graph_expanded", "graph_notice", "exploration_reason"
+        ) if key in result}
+        with auth.connection() as db:
+            db.execute("""
+                INSERT INTO research_evidence (revision_id, acquired_at, access_role, result)
+                VALUES (?, ?, ?, ?)
+            """, (self.revision_id, datetime.now(timezone.utc).isoformat(), self.access_role,
+                  json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
+
     def finish(self, status: str) -> None:
         with auth.connection() as db:
             db.execute("""
@@ -61,8 +80,8 @@ class Run:
             """, (status, self.model, self.revision_id))
 
 
-def begin(owner: str, question: str, settings: dict) -> Run:
-    run = Run(uuid4().hex, uuid4().hex)
+def begin(owner: str, question: str, settings: dict, *, role: str = "normal") -> Run:
+    run = Run(uuid4().hex, uuid4().hex, role)
     with auth.connection() as db:
         db.execute("""
             INSERT INTO research_sessions (session_id, owner, created_at) VALUES (?, ?, ?)
@@ -76,14 +95,15 @@ def begin(owner: str, question: str, settings: dict) -> Run:
 
 
 _ROOT = """
-    SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.model, r.status
+    SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.model, r.status,
+           EXISTS (SELECT 1 FROM research_evidence e WHERE e.revision_id = r.revision_id) AS has_evidence
     FROM research_sessions s JOIN research_revisions r USING (session_id)
     WHERE s.owner = ? AND r.revision_number = 1
 """
 
 
 def _record(row) -> dict:
-    return dict(row) | {"settings": json.loads(row["settings"])}
+    return dict(row) | {"settings": json.loads(row["settings"]), "has_evidence": bool(row["has_evidence"])}
 
 
 @router.get("")
@@ -112,3 +132,18 @@ def session(session_id: str, request: Request) -> dict:
     if row is None:
         raise HTTPException(404, "Research session not found.")
     return _record(row)
+
+
+@router.get("/{session_id}/evidence")
+def evidence(session_id: str, request: Request) -> dict:
+    with auth.connection() as db:
+        row = db.execute("""
+            SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings,
+                   e.acquired_at, e.access_role, e.result
+            FROM research_sessions s JOIN research_revisions r USING (session_id)
+            JOIN research_evidence e USING (revision_id)
+            WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
+        """, (request.state.user["username"], session_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Saved evidence not found.")
+    return dict(row) | {"settings": json.loads(row["settings"]), "result": json.loads(row["result"])}

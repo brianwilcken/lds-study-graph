@@ -49,10 +49,11 @@
       <main class="content">
         <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
 
-        <section id="history-view" aria-labelledby="history-heading" hidden>
+        <div id="history-view" hidden>
+        <section id="history-index" aria-labelledby="history-heading">
           <header class="page-heading">
             <h1 id="history-heading">Ask history</h1>
-            <p>Only you can see these questions. Select a question to review its search settings.</p>
+            <p>Only you can see these questions. Expand a question for settings or open its saved evidence.</p>
           </header>
           <div class="card">
             <div class="card-heading">
@@ -64,6 +65,46 @@
           </div>
           <button class="button quiet" id="history-more" type="button" hidden>Show older questions</button>
         </section>
+        <section id="saved-view" aria-labelledby="saved-heading" hidden>
+          <a href="#history" class="saved-back">← Ask history</a>
+          <p id="saved-message" role="status" hidden></p>
+          <div id="saved-content" hidden>
+            <header class="page-heading">
+              <h1 id="saved-heading" tabindex="-1"></h1>
+              <p id="saved-meta"></p>
+              <button id="saved-jump" type="button" class="button quiet compact">Jump to saved connections ↓</button>
+            </header>
+            <div class="result-grid">
+              <section aria-labelledby="saved-passages-heading">
+                <div class="section-heading">
+                  <h2 id="saved-passages-heading">Saved passages</h2>
+                  <span class="count" id="saved-count"></span>
+                </div>
+                <p id="saved-empty" hidden>No passages matched this search.</p>
+                <div id="saved-passages" class="passages"></div>
+              </section>
+              <section class="card graph-card" aria-labelledby="saved-graph-heading">
+                <div class="card-heading">
+                  <div>
+                    <h2 id="saved-graph-heading" tabindex="-1">Saved connections</h2>
+                    <p class="count" id="saved-graph-count"></p>
+                  </div>
+                  <button class="button quiet compact" type="button" data-fit="saved">Fit view</button>
+                </div>
+                <div class="graph-body">
+                  <div id="saved-graph" class="graph-canvas" aria-label="Saved graph of related sources and topics"></div>
+                  <p id="saved-graph-empty" class="graph-empty" hidden></p>
+                </div>
+                <div class="inspector" id="saved-inspector" hidden>
+                  <label class="field-label" for="saved-selection">Explore the saved evidence</label>
+                  <select id="saved-selection"></select>
+                  <div id="saved-support" class="inspector-detail"></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+        </div>
 
         <section id="ask-view" aria-labelledby="ask-heading">
           <header class="page-heading">

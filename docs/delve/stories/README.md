@@ -60,7 +60,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 ### Saved Ask history
 
 - [x] [D001 Save my Ask question privately](history.md#d001-save-my-ask-question-privately) · [Test it](../../guides/workspace.md#verify-d001)
-- [ ] [D002 Reopen the exact evidence and graph](history.md#d002-reopen-the-exact-evidence-and-graph)
+- [x] [D002 Reopen the exact evidence and graph](history.md#d002-reopen-the-exact-evidence-and-graph) · [Test it](../../guides/workspace.md#verify-d002)
 - [ ] [D003 Read my saved answer with working citations](history.md#d003-read-my-saved-answer-with-working-citations)
 - [ ] [D004 Recover interrupted work](history.md#d004-recover-interrupted-work)
 - [ ] [D005 Trace how a result was produced](history.md#d005-trace-how-a-result-was-produced)

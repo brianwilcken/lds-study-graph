@@ -1,7 +1,8 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const graphs = { ask: null, editor: null };
+const graphs = { ask: null, editor: null, saved: null };
+let needsSources = false;
 let mode;
 let editorResult;
 let selectedId;
@@ -119,18 +120,18 @@ const graphStyles = [
   { selector: "edge:selected", style: { "line-color": "#286347", "target-arrow-color": "#286347", width: 3 } },
 ];
 
-function renderGraph(which, data) {
+function renderGraph(which, data, selectSaved) {
   const canvas = byId(which + "-graph");
   if (graphs[which]) graphs[which].destroy();
   graphs[which] = null;
   canvas.replaceChildren();
   if (!data.nodes.length) return;
-  const onSelect = (id) => {
+  const onSelect = selectSaved || ((id) => {
     if (!elevated) return;
     selectedId = id;
     if (which === "ask") window.location.hash = "graph";
     else renderInspector();
-  };
+  });
   if (!window.cytoscape) {
     const list = element("div", "", "graph-fallback");
     for (const node of data.nodes) {
@@ -189,6 +190,44 @@ function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
   showCommentaryNotice(notice);
 }
 
+function passageCard(passage, number, saved = false) {
+  const card = element("article", "", "passage");
+  card.id = (saved ? "saved-passage-" : "passage-") + passage.id;
+  const top = element("div", "", "passage-top");
+  const heading = element("h3");
+  heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
+  const origin = passage.origin === "graph" ? element("span", "Graph connection", "origin graph-origin")
+    : element("span", "Search match", "origin");
+  top.append(heading, origin);
+  card.append(top);
+  if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
+  const excerpt = !saved && mode === "live" && passage.quote.length > 460
+    ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
+  const quote = element("blockquote", excerpt);
+  if (excerpt.length < passage.quote.length) {
+    const full = element("details", "", "full-passage");
+    full.append(element("summary", "Continue reading"), element("p", passage.quote.slice(excerpt.length).trimStart()));
+    quote.append(full);
+  }
+  card.append(quote);
+  if (saved) {
+    card.tabIndex = -1;
+    const source = passage.source || {};
+    const details = element("details", "", "full-passage");
+    details.append(element("summary", "Source details"));
+    for (const [label, value] of [
+      ["Collection", passage.collection],
+      ["Reference", source.reference], ["Edition", source.edition], ["Date", source.date],
+      ["Document", source.document_id || source.talk_id], ["Chunk", source.chunk_id],
+      ["Passage", passage.id], ["Text SHA-256", source.text_sha256],
+    ]) {
+      if (value) details.append(element("p", label + " · " + value));
+    }
+    card.append(details);
+  }
+  return card;
+}
+
 function renderResult(result, append = false) {
   if (mode === "live") {
     editorResult = result;
@@ -211,26 +250,7 @@ function renderResult(result, append = false) {
   showGraphEmpty("ask", result);
   if (!append) renderExplanation(result.explanation, numbers, "", mode === "sample" ? count : "");
   for (const passage of result.passages.slice(passages.childElementCount)) {
-    const card = element("article", "", "passage");
-    card.id = "passage-" + passage.id;
-    const top = element("div", "", "passage-top");
-    const heading = element("h3");
-    heading.append(element("span", String(numbers.get(passage.id)).padStart(2, "0"), "citation-number"), sourceLink(passage));
-    const origin = passage.origin === "graph" ? element("span", "Graph connection", "origin graph-origin")
-      : element("span", "Search match", "origin");
-    top.append(heading, origin);
-    card.append(top);
-    if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
-    const excerpt = mode === "live" && passage.quote.length > 460
-      ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
-    const quote = element("blockquote", excerpt);
-    if (excerpt.length < passage.quote.length) {
-      const full = element("details", "", "full-passage");
-      full.append(element("summary", "Continue reading"), element("p", passage.quote.slice(excerpt.length).trimStart()));
-      quote.append(full);
-    }
-    card.append(quote);
-    passages.append(card);
+    passages.append(passageCard(passage, numbers.get(passage.id)));
   }
   renderGraph("ask", result.graph);
   showView();
@@ -241,9 +261,9 @@ function itemsInEditor() {
   return editorResult ? [...editorResult.graph.nodes, ...editorResult.graph.edges] : [];
 }
 
-function labelFor(item) {
-  const node = (id) => editorResult.graph.nodes.find((entry) => entry.id === id);
-  return item.kind ? item.label : `${node(item.source).label} → ${node(item.target).label}`;
+function labelFor(item, graph = editorResult.graph) {
+  const node = (id) => graph.nodes.find((entry) => entry.id === id);
+  return item.kind ? item.label : `${node(item.source).label} → ${item.label} → ${node(item.target).label}`;
 }
 
 function renderInspector() {
@@ -298,7 +318,8 @@ function historyRow(session) {
     partial: "Partial results", stopped: "Exploration stopped", failed: "Failed", interrupted: "Interrupted",
   };
   const row = element("details", "", "history-row");
-  row.dataset.session = session.session_id;
+  const entry = element("div", "", "history-entry");
+  entry.dataset.session = session.session_id;
   const summary = element("summary");
   const title = element("span", "", "history-title");
   const date = new Date(session.created_at);
@@ -323,7 +344,16 @@ function historyRow(session) {
     fields.append(element("dt", label), element("dd", value));
   }
   row.append(summary, fields);
-  return row;
+  entry.append(row);
+  if (session.has_evidence) {
+    const open = element("a", "Open evidence", "button quiet compact");
+    open.href = "#history/" + session.session_id;
+    entry.append(open);
+  } else {
+    const message = session.status === "running" ? "Retrieving evidence…" : "No saved evidence";
+    entry.append(element("span", message, "count"));
+  }
+  return entry;
 }
 
 async function loadHistory(older = false) {
@@ -347,11 +377,86 @@ async function loadHistory(older = false) {
   }
 }
 
+function renderSavedConnections(result) {
+  const graph = result.graph;
+  const items = new Map([...graph.nodes, ...graph.edges].map((item) => [item.id, item]));
+  const numbers = new Map(result.passages.map((item, index) => [item.id, index + 1]));
+  const selection = byId("saved-selection");
+  const support = byId("saved-support");
+  selection.replaceChildren();
+  support.replaceChildren();
+  byId("saved-inspector").hidden = !items.size;
+  byId("saved-jump").hidden = !items.size;
+  byId("saved-graph-count").textContent = `${graph.nodes.length} nodes · ${graph.edges.length} relationships`;
+  for (const item of items.values()) selection.append(new Option(labelFor(item, graph), item.id));
+
+  function inspect(id) {
+    selection.value = id;
+    graphs.saved?.elements().unselect();
+    graphs.saved?.getElementById(id).select();
+    const item = items.get(id);
+    const edges = item.kind ? graph.edges.filter((edge) => edge.source === id || edge.target === id) : [item];
+    support.replaceChildren();
+    for (const edge of edges) {
+      support.append(element("h3", labelFor(edge, graph)));
+      for (const path of edge.paths || []) {
+        const seed = items.get(path[0]);
+        let node = seed.source;
+        const labels = [items.get(node).label];
+        for (const key of path) {
+          const step = items.get(key);
+          node = step.source === node ? step.target : step.source;
+          labels.push(items.get(node).label);
+        }
+        support.append(element("p", "Found via " + labels.join(" → ")));
+      }
+      for (const pid of edge.evidence) {
+        const span = edge.spans?.find((s) => s.passage_id === pid);
+        if (span?.text) support.append(element("blockquote", span.text));
+        const link = element("button", "Go to passage " + numbers.get(pid), "button quiet compact");
+        link.type = "button";
+        link.addEventListener("click", () => byId("saved-passage-" + pid).focus());
+        support.append(link);
+      }
+    }
+  }
+  selection.onchange = () => inspect(selection.value);
+  renderGraph("saved", graph, inspect);
+  showGraphEmpty("saved", result);
+  if (selection.value) inspect(selection.value);
+}
+
+async function openEvidence(id) {
+  const current = ++historyRequest;
+  const content = byId("saved-content");
+  content.hidden = true;
+  showError("saved-message", "Opening saved evidence…");
+  try {
+    const session = await request("/api/research/" + id + "/evidence");
+    if (current !== historyRequest || location.hash !== "#history/" + id) return;
+    const { result } = session;
+    byId("saved-heading").textContent = session.question;
+    const date = new Date(session.acquired_at).toLocaleString();
+    byId("saved-meta").textContent = `Evidence saved ${date} · ${session.settings.effort} effort`;
+    byId("saved-count").textContent = String(result.passages.length);
+    byId("saved-empty").hidden = result.passages.length > 0;
+    byId("saved-passages").replaceChildren(...result.passages.map((p, i) => passageCard(p, i + 1, true)));
+    content.hidden = false;
+    showError("saved-message", result.graph_notice);
+    renderSavedConnections(result);
+    byId("saved-heading").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  } catch (error) {
+    if (current === historyRequest) showError("saved-message", error.message);
+  }
+}
+
 function showView() {
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
-  const isHistory = mode === "live" && location.hash === "#history";
-  const enteringHistory = isHistory && byId("history-view").hidden;
+  const savedId = location.hash.match(/^#history\/([a-f0-9]{32})$/)?.[1];
+  const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
+  const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
   const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : "ask";
   byId("source-section").hidden = view !== "ask";
   byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent
@@ -373,8 +478,14 @@ function showView() {
   } else if (isImports) {
     refreshImports();
   } else if (isHistory) {
-    if (enteringHistory) loadHistory();
+    byId("history-index").hidden = Boolean(savedId);
+    byId("saved-view").hidden = !savedId;
+    if (savedId && (enteringHistory || byId("saved-view").dataset.session !== savedId)) {
+      byId("saved-view").dataset.session = savedId;
+      openEvidence(savedId);
+    } else if (enteringHistory) loadHistory();
   } else {
+    if (needsSources) loadLiveSources();
     fitGraph("ask");
     if (location.hash.startsWith("#passage-")) byId(location.hash.slice(1))?.scrollIntoView();
   }
@@ -840,7 +951,7 @@ async function submitSearch(event) {
     if (mode === "live") byId("explanation-title").textContent = "Commentary";
     byId("ask-label").textContent = "Ask";
     button.disabled = false;
-    if (!byId("history-view").hidden) loadHistory();
+    if (location.hash === "#history") loadHistory();
   }
 }
 
@@ -882,10 +993,42 @@ async function signOut() {
   }
 }
 
+function renderSources(workspace) {
+  collectionNames = workspace.collections;
+  const sources = Object.entries(workspace.collections);
+  byId("ask-button").disabled = !sources.length;
+  if (!sources.length) {
+    const notice = byId("source-notice");
+    notice.textContent = workspace.collections_notice || "No sources are ready to search yet.";
+    notice.hidden = false;
+    byId("source-filters").hidden = true;
+  }
+  for (const [id, name] of sources) {
+    const label = element("label", "", "source-option");
+    const input = element("input");
+    input.type = "checkbox";
+    input.value = id;
+    input.checked = true;
+    label.append(input, document.createTextNode(name));
+    byId("source-filters").append(label);
+  }
+}
+
+async function loadLiveSources() {
+  needsSources = false;
+  try {
+    renderSources(await request("/api/workspace"));
+  } catch (error) {
+    needsSources = true;
+    showError("workspace-error", error.message);
+  }
+}
+
 async function start() {
   byId("ask-form").addEventListener("submit", submitSearch);
   byId("history-refresh").addEventListener("click", () => loadHistory());
   byId("history-more").addEventListener("click", () => loadHistory(true));
+  byId("saved-jump").addEventListener("click", () => byId("saved-graph-heading").focus());
   byId("expand-graph").addEventListener("change", updateGraphOptions);
   byId("stop-exploration").addEventListener("click", stopExploration);
   updateGraphOptions();
@@ -898,11 +1041,15 @@ async function start() {
   for (const button of document.querySelectorAll("[data-fit]")) {
     button.addEventListener("click", () => fitGraph(button.dataset.fit));
   }
-  window.addEventListener("resize", () => fitGraph(elevated && location.hash === "#graph" ? "editor" : "ask"));
+  window.addEventListener("resize", () => {
+    if (location.hash.startsWith("#history/")) fitGraph("saved");
+    else fitGraph(elevated && location.hash === "#graph" ? "editor" : "ask");
+  });
   window.addEventListener("hashchange", showView);
   window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
   try {
-    const workspace = await request("/api/workspace");
+    needsSources = location.hash.startsWith("#history");
+    const workspace = await request(needsSources ? "/api/workspace?catalog=false" : "/api/workspace");
     const role = workspace.user?.role;
     if (role !== "normal" && role !== "elevated") {
       throw new Error("The server did not provide your account role. Reload the page after the web service restarts.");
@@ -919,7 +1066,7 @@ async function start() {
     }
     const isSample = mode === "sample";
     byId("history-nav").hidden = isSample;
-    collectionNames = workspace.collections;
+    if (isSample) needsSources = false;
     byId("other-sources-control").hidden = isSample;
     byId("effort-control").hidden = isSample;
     if (workspace.models) {
@@ -941,23 +1088,7 @@ async function start() {
     byId("editor-graph-heading").textContent = isSample ? "Sample graph" : "Connections";
     for (const label of document.querySelectorAll(".entity-label")) label.textContent = isSample ? "Topic" : "Entity";
     for (const label of document.querySelectorAll(".book-legend")) label.hidden = isSample;
-    const sources = Object.entries(workspace.collections);
-    byId("ask-button").disabled = !sources.length;
-    if (!sources.length) {
-      const notice = byId("source-notice");
-      notice.textContent = workspace.collections_notice || "No sources are ready to search yet.";
-      notice.hidden = false;
-      byId("source-filters").hidden = true;
-    }
-    for (const [id, name] of sources) {
-      const label = element("label", "", "source-option");
-      const input = element("input");
-      input.type = "checkbox";
-      input.value = id;
-      input.checked = true;
-      label.append(input, document.createTextNode(name));
-      byId("source-filters").append(label);
-    }
+    if (!needsSources) renderSources(workspace);
     if (isSample) {
       editorResult = workspace.example;
       selectedId = "nephi";

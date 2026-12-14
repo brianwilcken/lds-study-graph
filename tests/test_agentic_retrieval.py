@@ -100,6 +100,9 @@ def test_hops_paths_and_evidence(monkeypatch, effort, depth, seconds):
     assert [len(p) for p in paths] == list(range(depth))
     assert paths[-1][0] == ["0", "teaches", "1"]
     assert len(result["graph"]["edges"]) == depth + 1
+    edges = result["graph"]["edges"]
+    assert edges[-1]["paths"] == [[edge["id"] for edge in edges]]
+    assert edges[-1]["spans"][0]["passage_id"] == f"evidence-{depth - 1}"
     assert [p["id"] for p in result["passages"]] == ["p", *(f"evidence-{n}" for n in range(depth))]
     assert [len(e["result"]["passages"]) for e in events if e["type"] == "hop"] == list(range(2, depth + 2))
     ask_workers.commentary_models.assert_called_once_with(commentary.preferred_worker(), MODEL, None)
@@ -282,6 +285,10 @@ def test_direct_passage_and_repeated_spans_keep_stable_citation_ids(monkeypatch)
     assert [p["id"] for p in result["passages"]] == ["p", "evidence-3"]
     assert result["passages"][0]["quote"] == "A seed"
     assert [e["evidence"] for e in result["graph"]["edges"]] == [["p", "evidence-3"], ["evidence-3"]]
+    first_edge, second_edge = result["graph"]["edges"]
+    assert first_edge["spans"][0]["text"] == "Excerpt 1"
+    assert first_edge["spans"][1]["source"]["id"] == "3"
+    assert second_edge["spans"][0]["source"]["id"] == "different-id"
 
 
 def test_search_history_records_model_only_after_ranking_starts(monkeypatch, research_db):

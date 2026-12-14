@@ -122,7 +122,7 @@ def login_page(request: Request) -> Response:
 
 
 @app.get("/api/workspace")
-def workspace_data(request: Request) -> dict:
+def workspace_data(request: Request, catalog: bool = True) -> dict:
     user = request.state.user
     elevated = user["role"] == "elevated"
     if _MODE == "sample":
@@ -132,7 +132,7 @@ def workspace_data(request: Request) -> dict:
         }
     notice = ""
     try:
-        ready = retrieval.ready_collections()
+        ready = retrieval.ready_collections() if catalog else frozenset()
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Source catalog is unavailable", exc_info=True)
         ready = frozenset()
@@ -200,7 +200,7 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
     def begin(selected, allowed):
         settings = request.model_dump(exclude={"question"})
         settings.update(collections=selected, graph_collections=allowed if request.expand else [])
-        return research.begin(owner, request.question, settings)
+        return research.begin(owner, request.question, settings, role=user["role"])
 
     try:
         selected, allowed = _sources(request, user)
@@ -212,6 +212,7 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
             run = begin(selected, allowed)
             if not stream:
                 result = _search_live(request, selected, allowed, run)
+                run.save_evidence(result)
                 run.finish(_status(result))
                 return result | {"session_id": run.session_id}
             result, hits = retrieval.lookup(request.question, selected, request.expand)
@@ -294,6 +295,7 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
     initial = {"type": "retrieval", "result": result}
     if _MODE == "sample" or not result["passages"]:
         if saved:
+            await run_in_threadpool(saved.save_evidence, result)
             await run_in_threadpool(saved.finish, "no_results")
         yield line(initial)
         return
@@ -315,6 +317,8 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
             run = Exploration(result, hits, collections, effort, model, stop, events.put_nowait)
             frozen = await run.run()
             _active.pop(search_id, None)
+        if saved:
+            await run_in_threadpool(saved.save_evidence, frozen)
         events.put_nowait({"type": "writing", "message": "Writing the cited answer",
                            "reason": frozen.get("exploration_reason"), "notice": frozen.get("graph_notice", "")})
         await asyncio.to_thread(_write_answer, frozen, model, cancelled,

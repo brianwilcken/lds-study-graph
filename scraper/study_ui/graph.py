@@ -13,16 +13,17 @@ CALL (hit) {
     MATCH (:ConferenceTalk {id: hit.talk_id})<-[mention:CONFERENCE_MENTIONED_IN]-
           (entity:ConferenceEntity)
     WHERE mention.start < hit.end AND mention.end > hit.start
-    RETURN entity, mention.start AS offset
+    RETURN entity, mention
     UNION ALL
     MATCH (:CorpusChunk {id: hit.chunk_id})<-[mention:CORPUS_MENTIONED_IN]-
           (entity:ConferenceEntity)
     WHERE hit.talk_id IS NULL
-    RETURN entity, mention.start AS offset
+    RETURN entity, mention
 }
-WITH hit, entity, min(offset) AS first_mention
-ORDER BY first_mention, entity.id
-RETURN hit.id AS passage_id, collect(entity{.id, .name, .type})[..3] AS entities
+WITH hit, entity, mention ORDER BY mention.start, mention.id
+WITH hit, entity, head(collect(mention{.id, .start, .end, .text})) AS first_mention
+ORDER BY first_mention.start, entity.id
+RETURN hit.id AS passage_id, collect(entity{.id, .name, .type, mention: first_mention})[..3] AS entities
 """
 
 _EVIDENCE = """
@@ -43,7 +44,11 @@ CALL (seed) {
         WHERE chunk.collection IN $collections
         RETURN evidence{.id, .text, .chunk_id, .start, .end, .relationship_id,
             kind: chunk.kind, collection: chunk.collection, title: document.title, author: document.author,
-            reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker} AS passage
+            document_id: document.id, edition: document.edition, date: document.date,
+            reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker,
+            part: chunk.part, chapter: chunk.chapter, verse_start: chunk.verse_start, verse_end: chunk.verse_end,
+            page_start: chunk.page_start, page_end: chunk.page_end, volume: chunk.volume, discourse: chunk.discourse,
+            time_start: chunk.time_start, time_end: chunk.time_end} AS passage
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)
           -[:EVIDENCE_OBJECT]->(target:ConferenceEntity)
@@ -56,15 +61,17 @@ CALL (seed) {
 
 _NEIGHBORS = _EVIDENCE + """
     ORDER BY passage.id
-    WITH source, target, relation, head(collect(match_id)) AS direct_id,
+    WITH source, target, relation, head(collect(CASE WHEN match_id IS NOT NULL THEN
+         {id: match_id, excerpt: passage} END)) AS direct,
          head(collect(CASE WHEN match_id IS NULL THEN passage END)) AS extra
-    ORDER BY direct_id IS NOT NULL DESC,
+    ORDER BY direct IS NOT NULL DESC,
         (source.id IN $seed_ids AND target.id IN $seed_ids) DESC, relation.id
     LIMIT 3
     RETURN source{.id, .name, .type} AS source, target{.id, .name, .type} AS target,
-        relation.id AS relationship_id, relation.predicate AS predicate, direct_id, extra
+        relation.id AS relationship_id, relation.predicate AS predicate,
+        direct.id AS direct_id, direct.excerpt AS direct_span, extra
 }
-RETURN DISTINCT source, target, relationship_id, predicate, direct_id, extra
+RETURN DISTINCT source, target, relationship_id, predicate, direct_id, direct_span, extra
 ORDER BY direct_id IS NOT NULL DESC, relationship_id
 LIMIT 16
 """
