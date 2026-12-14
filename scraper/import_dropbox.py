@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
 import fcntl
 import json
@@ -62,9 +63,17 @@ def upload_graph(job: str, directory: Path, *, graph_version: str | None = None,
                 export_neo4j(source, cypher)
             if graph_version and graph_export_version(source) != graph_version:
                 raise ValueError("The saved graph changed. Publish the current graph from Imports.")
-            with cypher.open("rb") as script:
+            with ExitStack() as locks, cypher.open("rb") as script:
+                fds = ()
+                if library_revision is not None:
+                    # Hold identity creation and linking together with respect
+                    # to the orphan cleanup pass, even if the controller exits.
+                    fds = tuple(locks.enter_context(library_store.lease(path))
+                                for path in (directory, directory.parent))
+                    if None in fds or not library_store.attached(library_db, directory, library_revision):
+                        raise ValueError("The private source is no longer attached")
                 subprocess.run(command, stdin=script, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT,
-                               timeout=900, check=True)
+                               timeout=900, check=True, pass_fds=fds)
         except PUBLICATION_ERRORS as exc:
             log.write(f"{type(exc).__name__}: {exc}\n")
             raise
@@ -92,6 +101,7 @@ class Running:
     kind: str
     worker: MediaWorker | None = None
     graph_version: str | None = None
+    lease: ExitStack | None = None
 
 
 class Controller:
@@ -244,18 +254,43 @@ class Controller:
         self._start_neo4j(executor, directory, record, graph_version=version)
         return True
 
+    def _leased_records(self, ordered):
+        # The web process may detach a document between scan and dispatch.
+        # Retain its lease through future completion and worker restoration.
+        for directory, record in ordered:
+            if not record.get("personal"):
+                yield directory, record
+                continue
+            identifier = record["id"]
+            running = self.active.get(identifier)
+            previous = running.lease if running else None
+            with previous or ExitStack() as stack:
+                if not previous:
+                    fd = stack.enter_context(library_store.lease(directory))
+                    if fd is None:
+                        continue
+                    if not record["detached"] and not library_store.attached(self.library_db, directory, record["sha256"]):
+                        continue
+                yield directory, record
+                if active := self.active.get(identifier):
+                    active.lease = stack.pop_all()
+
     def tick(self, executor, controls) -> None:
         self.scan()
         register_prepared_jobs(self.root, self.queue)
         ordered = sorted(self.records(), key=lambda entry: entry[1]["created"])
         borrowers = {record["borrowed"]["host"]: record["id"] for _, record in ordered if record.get("borrowed")}
-        for directory, record in ordered:
+        for directory, record in self._leased_records(ordered):
             identifier = record["id"]
             if running := self.active.get(identifier):
                 if not running.future.done():
                     continue
                 del self.active[identifier]
-                if running.kind == "prepare":
+                if record.get("detached"):
+                    if running.worker:
+                        controls.finish(running.worker.slot)
+                    _restore(directory, record)
+                elif running.kind == "prepare":
                     self._poll_preparation(directory, record, running, controls)
                 else:
                     try:

@@ -380,7 +380,10 @@ dialog::backdrop { background: #10271f70; }
 .import-meter { display: block; width: 100%; min-width: 105px; height: 8px; margin-top: 6px; accent-color: var(--green); }
 .import-count { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .import-row-actions { display: grid; justify-items: start; gap: 5px; }
-#share-title, #share-list { margin-top: 12px; overflow-wrap: anywhere; }
+.button.danger { background: #942e24; color: white; }
+.button.delete-document { color: #942e24; }
+#delete-document-dialog .dialog-actions { gap: 8px; flex-wrap: wrap; }
+#delete-document-title, #share-title, #share-list { margin-top: 12px; overflow-wrap: anywhere; }
 .grant-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 #share-form, #rename-import-form { margin-top: 12px; }
 #share-username, #rename-import-title, #import-web-url {

@@ -1,6 +1,7 @@
 """Private source registry shared by the workspace and the Docling import controller."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+import fcntl
 from datetime import datetime
 import json
 import os
@@ -16,6 +17,26 @@ def database_path() -> Path:
 def root(database: Path | None = None) -> Path:
     db = (database or database_path()).resolve()
     return db.with_name(db.name + ".library")
+
+
+@contextmanager
+def lease(directory: Path, *, exclusive=False):
+    """Hold the document directory through a write, including child processes.
+
+    An exclusive lease for deletion never waits on a busy worker. Missing
+    directories are normal for a stale queue selection or a cleanup retry.
+    """
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        yield None
+        return
+    try:
+        mode = fcntl.LOCK_EX | fcntl.LOCK_NB if exclusive else fcntl.LOCK_SH
+        fcntl.flock(fd, mode)
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def processing_state(directory: Path) -> dict:

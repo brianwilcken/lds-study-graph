@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import errno
 import fcntl
 from functools import lru_cache
@@ -169,7 +170,8 @@ def stage_command(job: Path, stage: str, *, revision: str | None = None, queue: 
     command = [sys.executable, "-u", "-m"]
     if revision is not None:
         options = ["--corpus", str(job / "prepared.json"), "--library-revision", revision,
-                   "--progress-file", str(marker(job, stage, "progress")), "--pause-file", str(queue / PAUSED_FILE)]
+                   "--progress-file", str(marker(job, stage, "progress")), "--pause-file", str(queue / PAUSED_FILE),
+                   "--pause-file", str(job / PAUSED_FILE)]
     if stage == "graph":
         endpoints = [f"http://{address}:11434" for _, address in WORKERS[:4]]
         output = library_graph(job).parent if revision is not None else GRAPH_EXPORTS / job.name
@@ -198,7 +200,13 @@ def _next_job(queue: Path, stage: str, library_db: Path | None):
         candidates.append((central / "corpus.json", None))
     if not candidates:
         return None, None
-    path, revision = min(candidates, key=lambda item: item[0].stat().st_mtime_ns if item[0].exists() else 0)
+    def published(item):
+        try:
+            return item[0].stat().st_mtime_ns
+        except FileNotFoundError:
+            return 0
+
+    path, revision = min(candidates, key=published)
     return path.parent, revision
 
 
@@ -207,7 +215,7 @@ def run_next(queue: Path, stage: str, *, library_db: Path | None = None) -> bool
         return False
     lock_path = PIPELINE_LOCKS[stage]
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a") as lock:
+    with lock_path.open("a") as lock, ExitStack() as leases:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -215,12 +223,18 @@ def run_next(queue: Path, stage: str, *, library_db: Path | None = None) -> bool
         job, revision = _next_job(queue, stage, library_db)
         if job is None:
             return False
+        fds = (lock.fileno(),)
+        if revision is not None:
+            fd = leases.enter_context(library_store.lease(job))
+            if fd is None or not library_store.attached(library_db, job, revision):
+                return False
+            fds += (fd,)
         label = "private document" if revision is not None else job.name[:12]
         print(f"{stage}: starting {label}", flush=True)
         with (job / f"{stage}.log").open("a") as log:
             command = stage_command(job, stage, revision=revision, queue=queue)
             with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
-                                  cwd=ROOT, stdin=subprocess.DEVNULL, pass_fds=(lock.fileno(),)) as process:
+                                  cwd=ROOT, stdin=subprocess.DEVNULL, pass_fds=fds) as process:
                 running = marker(job, stage, "running")
                 running.write_text(f"{process.pid} {_process_id(process.pid)}\n")
                 exit_code = process.wait()

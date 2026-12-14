@@ -204,7 +204,11 @@ function passageCard(passage, number, saved = false) {
     : element("span", library || "Search match", "origin");
   top.append(heading, origin);
   card.append(top);
-  if (passage.access_revoked) {
+  if (passage.source_deleted) {
+    const source = passage.source;
+    const locator = source.reference || source.chunk_id || passage.title;
+    card.append(element("p", "Original source no longer available · " + locator, "passage-meta"));
+  } else if (passage.access_revoked) {
     card.append(element("p", "Access withdrawn. This saved excerpt and its citation remain available.", "passage-meta"));
   }
   if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
@@ -947,6 +951,32 @@ function openSharing(item) {
   update();
 }
 
+function confirmDocumentDeletion(item) {
+  const dialog = byId("delete-document-dialog");
+  const cancel = byId("delete-document-cancel");
+  const remove = byId("delete-document-confirm");
+  byId("delete-document-title").textContent = item.title || item.name;
+  showError("delete-document-error");
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = (event) => { if (remove.disabled) event.preventDefault(); };
+  remove.onclick = async () => {
+    cancel.disabled = remove.disabled = true;
+    showError("delete-document-error");
+    try {
+      const result = await request("/api/library/" + item.id + "/delete", { confirm: true });
+      dialog.close();
+      byId("library-message").textContent = result.status === "deleted" ? "Document permanently deleted." : "";
+      needsSources = true;
+      await refreshLibrary();
+    } catch (error) {
+      showError("delete-document-error", error.message);
+    } finally {
+      cancel.disabled = remove.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
 function documentRow(item) {
   const labels = { queued: "Queued", preparing: "Preparing", ready: item.searchable ? "Searchable" : "Indexing",
     failed: "Failed" };
@@ -1016,6 +1046,11 @@ function documentRow(item) {
     };
     actions.append(retry);
   }
+  const remove = element("button", "Delete", "button quiet compact delete-document");
+  remove.type = "button";
+  remove.setAttribute("aria-label", "Delete " + link.textContent);
+  remove.onclick = () => confirmDocumentDeletion(item);
+  actions.append(remove);
   row.append(description, badge, actions);
   return row;
 }
@@ -1025,11 +1060,12 @@ async function refreshLibrary() {
   clearTimeout(libraryTimer);
   const current = ++libraryRequest;
   try {
-    const { documents } = await request("/api/library");
+    const { documents, deleting } = await request("/api/library");
     if (current !== libraryRequest || location.hash !== "#library") return;
     byId("library-list").replaceChildren(...documents.map(documentRow));
-    byId("library-empty").hidden = Boolean(documents.length);
-    if (documents.some((item) => item.searchable ? !["partial", "failed", "ready"].includes(item.graph)
+    byId("library-cleanup").hidden = !deleting;
+    byId("library-empty").hidden = Boolean(documents.length || deleting);
+    if (deleting || documents.some((item) => item.searchable ? !["partial", "failed", "ready"].includes(item.graph)
       : item.state !== "failed")) {
       libraryTimer = setTimeout(refreshLibrary, 1500);
     }

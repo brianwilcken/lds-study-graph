@@ -71,7 +71,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - [x] [D007 Search my documents alongside central sources](sources.md#d007-search-my-documents-alongside-central-sources) · [Test it](../../guides/workspace.md#verify-d007)
 - [x] [D008 Follow graph connections without exposing private material](sources.md#d008-follow-graph-connections-without-exposing-private-material) · [Test it](../../guides/workspace.md#verify-d008)
 - [x] [D009 Grant and withdraw document access](sources.md#d009-grant-and-withdraw-document-access) · [Test it](../../guides/workspace.md#verify-d009)
-- [ ] [D010 Delete a private manuscript while retaining citations](sources.md#d010-delete-a-private-manuscript-while-retaining-citations)
+- [x] [D010 Delete a private manuscript while retaining citations](sources.md#d010-delete-a-private-manuscript-while-retaining-citations) · [Test it](../../guides/workspace.md#verify-d010)
 - [ ] [D011 Identify sections and passage order at import](sources.md#d011-identify-sections-and-passage-order-at-import)
 - [ ] [D012 Recover unclear structure automatically](sources.md#d012-recover-unclear-structure-automatically)
 - [ ] [D013 Resolve the same section from search and graph hits](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits)

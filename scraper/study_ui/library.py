@@ -11,15 +11,15 @@ from urllib.parse import unquote
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from scraper.corpus_queue import requeue_stage, stage_progress, stage_status
 from scraper.import_store import FORMATS, clean_title, import_root
 from scraper.library_store import processing_state, root
 from scraper.pipeline_control import PAUSED_FILE
-from scraper.study_ui import auth, document_access, imports_api
+from scraper.study_ui import auth, deletion, document_access, imports_api
 from scraper.study_ui.imports_api import SourceTitle, WebImport, download_source, receive_file, source_response
 
 router = APIRouter(prefix="/api/library")
@@ -57,6 +57,7 @@ def initialize() -> None:
             db.execute("DROP TABLE library_files")
         db.execute("CREATE INDEX IF NOT EXISTS library_by_owner ON library_documents(owner, created_at DESC)")
         document_access.initialize(db)
+        deletion.initialize(db)
 
 
 def _graph_status(directory: Path, record: dict) -> str:
@@ -172,7 +173,26 @@ def _readable(identifier: str, request: Request) -> dict:
 def documents(request: Request) -> dict:
     with auth.connection() as db:
         rows = document_access.readable(db, request.state.user["username"])
-    return {"documents": [_status(_display(row)) for row in rows]}
+        pending = db.execute("SELECT count(*) FROM library_deletions WHERE owner=? AND completed_at IS NULL",
+                             (request.state.user["username"],)).fetchone()[0]
+    return {"documents": [_status(_display(row)) for row in rows], **({"deleting": pending} if pending else {})}
+
+
+class DeleteDocument(BaseModel):
+    confirm: StrictBool
+
+
+@router.post("/{identifier}/delete")
+def delete_document(identifier: str, update: DeleteDocument, request: Request):
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        owner = _require_owner(db, identifier, request)
+        if not update.confirm:
+            raise HTTPException(422, "Confirm permanent deletion of this document.")
+        deletion.detach(db, owner, identifier)
+    if deletion.clean(identifier):
+        return {"status": "deleted"}
+    return JSONResponse({"status": "deleting"}, status_code=202)
 
 
 class Share(BaseModel):

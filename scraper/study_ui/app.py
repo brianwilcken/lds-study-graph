@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from scraper.study_ui import audit, auth, commentary, document_access, imports_api, library, research, retrieval
+from scraper.study_ui import audit, auth, commentary, deletion, document_access, imports_api, library, research, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
@@ -40,7 +40,13 @@ async def lifespan(_: FastAPI):
     auth.initialize()
     research.initialize()
     library.initialize()
-    yield
+    stop = asyncio.Event()
+    cleaner = asyncio.create_task(deletion.retry_pending(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await cleaner
 
 
 app = FastAPI(title="Scripture Study Graph", lifespan=lifespan)
@@ -457,7 +463,7 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
                 event = {"type": "heartbeat" if search_id in _active else "commentary_heartbeat",
                          "elapsed_seconds": int(monotonic() - started)}
             # A result may have waited in the queue behind a slow client.
-            if saved and saved.access.grants:
+            if saved and saved.access:
                 await run_in_threadpool(saved.access.check)
             if event is None:
                 recorder.result()

@@ -281,6 +281,7 @@
               <h2 id="documents-heading">Documents</h2>
               <button id="library-refresh" type="button" class="button quiet compact">Refresh</button>
             </div>
+            <p id="library-cleanup" class="import-empty" role="status" hidden>Access has ended. Permanent deletion is still in progress.</p>
             <p id="library-empty" class="import-empty">No documents yet.</p>
             <div id="library-list"></div>
           </section>
@@ -334,6 +335,19 @@
       </main>
     </div>
   </div>
+
+  <dialog id="delete-document-dialog" aria-labelledby="delete-document-heading" aria-describedby="delete-document-warning">
+    <h2 id="delete-document-heading">Permanently delete this document?</h2>
+    <h3 id="delete-document-title"></h3>
+    <p id="delete-document-warning" class="dialog-note">This cannot be undone. Everyone loses access to this copy immediately.
+      Its files, search entries and graph evidence will be removed. Researchers keep their saved excerpts,
+      citations and commentary. Independent copies are unaffected.</p>
+    <p id="delete-document-error" class="notice notice-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="delete-document-cancel" class="button quiet" type="button" autofocus>Cancel</button>
+      <button id="delete-document-confirm" class="button danger" type="button">Delete permanently</button>
+    </div>
+  </dialog>
 
   <dialog id="share-dialog" aria-labelledby="share-heading">
     <div class="dialog-heading">

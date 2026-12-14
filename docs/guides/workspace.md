@@ -354,6 +354,26 @@ In **History**, citations still lead to the saved text, source details and
 commentary. The excerpt is marked **Access withdrawn**. Revocation cannot
 recall files already downloaded or restrict access to a public website.
 
+### Permanently delete a document
+
+Use **Delete** beside a document you own. Check the title in the dialog.
+**Cancel** leaves everything in place. **Delete permanently** immediately
+ends access for everyone, including you. Searches using this copy stop.
+New searches and older links cannot retrieve it. An independently uploaded
+copy has its own document ID and remains available.
+
+The workspace removes the original, processing files and retries, Qdrant
+points and Neo4j evidence. **My library** shows a pending notice while an
+active worker finishes or a service is unavailable. The workspace retries
+cleanup automatically, including after a restart. No pipeline restart or
+manual index rebuild is needed.
+
+In **History**, saved quotations keep their original locators and display
+**Original source no longer available**. Citations, commentary and the saved
+graph remain readable. Uploading the same file again creates a new document
+and leaves those historical citations unchanged. Deletion cannot recall
+previous downloads or erase separate backups.
+
 ### Verify D006
 
 1. Sign in as a normal user. In **My library**, upload a small `.txt` file
@@ -451,6 +471,33 @@ recall files already downloaded or restrict access to a public website.
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_library.py
+```
+
+### Verify D010
+
+1. Use two browser profiles and a disposable text file. For example, put
+   “Paanchi taught Elmworth the art of negotiation. Paanchi wrote a letter
+   to Elmworth about the judgment seat.” in `Test letters.txt`. Upload it
+   separately in both accounts and wait for **Graph ready**.
+2. In the first account, share its copy with the second. In each account,
+   select only the first account's copy in **Ask**. The recipient finds it
+   under **Shared with me**. Enable graph connections, leave exploration
+   into other sources off and ask “Whom did Paanchi teach?” Verify that
+   each account has a saved result and copy the address of the shared file.
+3. Check that the recipient can delete only their independent copy. As
+   the owner, select **Delete**, then **Cancel**. Confirm that the file
+   still opens. Repeat and choose **Delete permanently**.
+4. Refresh both libraries and try the old address. Expect a missing file.
+   Search the recipient's independent copy and check that it still opens
+   and supplies evidence.
+5. Open the earlier **History** entry in both accounts. Follow a citation
+   to the saved excerpt. Look for **Original source no longer available**,
+   the original locator, the quotation and the saved commentary.
+6. Run the automated checks for ownership, queued work, cleanup retries,
+   in-flight searches and saved evidence after restart.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_library.py tests/test_import_dropbox.py tests/test_corpus_queue.py
 ```
 
 ## Load sources

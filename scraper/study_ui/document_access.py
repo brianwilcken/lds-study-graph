@@ -66,27 +66,39 @@ def active_ids(db, username: str) -> set[str]:
 class Access:
     recipient: str
     grants: dict[str, dict]
+    owned: frozenset[str]
 
     @classmethod
     def from_settings(cls, recipient, settings):
         grants = {}
+        owned = set()
         for group in ("documents", "graph_documents"):
             for identifier, doc in settings.get(group, {}).items():
                 if grant := doc.get("grant"):
                     if identifier in grants and grants[identifier] != grant:
                         raise AccessChanged
                     grants[identifier] = grant
-        return cls(recipient, grants)
+                else:
+                    owned.add(identifier)
+        return cls(recipient, grants, frozenset(owned))
+
+    def __bool__(self):
+        return bool(self.owned or self.grants)
 
     def check(self, db=None):
-        if not self.grants:
+        if not self:
             return
         if db is None:
             with auth.connection() as connection:
                 return self.check(connection)
-        active = active_ids(db, self.recipient)
-        if any(grant["grant_id"] not in active for grant in self.grants.values()):
-            raise AccessChanged
+        if self.owned:
+            live = db.execute("SELECT id FROM library_documents WHERE owner=?", (self.recipient,))
+            if not self.owned.issubset(row[0] for row in live):
+                raise AccessChanged
+        if self.grants:
+            active = active_ids(db, self.recipient)
+            if any(grant["grant_id"] not in active for grant in self.grants.values()):
+                raise AccessChanged
 
 
 # Async tasks and to_thread carry this binding through retrieval, graph

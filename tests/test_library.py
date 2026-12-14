@@ -948,3 +948,193 @@ def test_revocation_discards_pending_work_even_after_regrant(workspace, monkeypa
             assert "A manuscript" in saved.text and "Pending" not in response.text + saved.text
         assert owner.post(revoke, headers=WRITE, json={}).status_code == 404
         assert recipient.get(f"{BASE}/{identifier}/source").status_code == 200
+
+
+@pytest.fixture
+def removed_indexes(monkeypatch):
+    from scraper.study_ui import deletion
+
+    vectors, graph = Mock(), Mock()
+    monkeypatch.setattr(deletion, "_remove_points", vectors)
+    monkeypatch.setattr(deletion, "_remove_graph", graph)
+    return vectors, graph
+
+
+def test_delete_one_copy_preserves_both_researchers_citations(workspace, monkeypatch, removed_indexes):
+    from scraper.study_ui import commentary
+
+    vectors, graph = removed_indexes
+    monkeypatch.setattr(commentary, "answer", lambda *args, **kwargs: {
+        "model": "gemma4:12b", "explanation": [{"text": "A finding.", "citations": ["A"]}], "notice": ""})
+    entries = {}
+    with browser() as client:
+        points = shared_fixture(client, "AB")
+        a, b = points
+        url = f"{BASE}/{a}"
+        delete = url + "/delete"
+        body = {"question": "Explain A", "collections": [], "document_ids": [a], "expand": False}
+        client.post(url + "/grants", headers=WRITE, json={"recipient": "admin"}).raise_for_status()
+        for data in ({}, {"confirm": False}, {"confirm": "yes"}):
+            assert client.post(delete, headers=WRITE, json=data).status_code == 422
+        assert client.post(delete, json={"confirm": True}).status_code == 403
+        lookup = Mock(return_value=list(points.values()))
+        monkeypatch.setattr(retrieval, "_retrieve", lookup)
+        for username in ("reader", "admin"):
+            sign_in(client, username)
+            response = client.post("/api/search/stream", headers=WRITE, json=body)
+            event = json.loads(response.text.splitlines()[0])
+            path = "/api/research/" + event["session_id"] + "/evidence"
+            entries[username] = path, client.get(path).json()
+        assert client.post(delete, headers=WRITE, json={"confirm": True}).status_code == 404
+        copy = upload(client, "A.txt", b"A manuscript").json()["id"]
+        assert a != copy
+        completed(client, copy)
+        (library.root() / copy / "embeddings.done").touch()
+        assert not vectors.called and not graph.called
+        sign_in(client, "reader")
+        directory = library.root() / a
+        (directory / "retry").touch()
+        (directory / "neo4j-import.cypher").write_text("queued")
+        assert client.post(delete, headers=WRITE, json={"confirm": True}).json() == {"status": "deleted"}
+        assert not directory.exists()
+        assert client.post(delete, headers=WRITE, json={"confirm": True}).status_code == 404
+        assert client.post(url + "/retry", headers=WRITE).status_code == 404
+        assert vectors.call_args.args[-1] == graph.call_args.args[-1] == a
+        assert not any(r["id"] == a for _, r in controller().records())
+        replacement = upload(client, "A.txt", b"A manuscript").json()["id"]
+        assert replacement not in (a, copy)
+    with browser() as client:
+        for username, other, keep in [("reader", "admin", b), ("admin", "reader", copy)]:
+            sign_in(client, username)
+            assert client.get(url).status_code == client.get(url + "/source").status_code == 404
+            assert client.get(f"{BASE}/{keep}/source").status_code == 200
+            assert set(client.get("/api/workspace").json()["documents"]) == {keep}
+            assert client.post("/api/search", headers=WRITE, json=body).status_code == 404
+            assert client.get(entries[other][0]).status_code == 404
+            path, original = entries[username]
+            saved = client.get(path).json()
+            assert saved["commentary"] == original["commentary"] and saved["commentary"]["paragraphs"]
+            passage, = saved["result"]["passages"]
+            assert passage == original["result"]["passages"][0] | {"source_deleted": True, "url": ""}
+            assert passage["source"]["reference"] == "A, section 1"
+        assert lookup.call_count == 2
+
+
+def test_delete_during_preparation_waits_for_worker_and_resumes_after_restart(workspace, removed_indexes):
+    from scraper.study_ui import deletion
+
+    vectors, graph = removed_indexes
+    pipeline = controller()
+    with browser() as client, ThreadPoolExecutor() as executor:
+        sign_in(client, "reader")
+        identifier = upload(client, "Notes.txt", b"Private notes").json()["id"]
+        directory = library.root() / identifier
+        pipeline.tick(executor, None)
+        pipeline.active[identifier].future.result(timeout=3)
+        url = f"{BASE}/{identifier}"
+        response = client.post(url + "/delete", headers=WRITE, json={"confirm": True})
+        assert response.status_code == 202 and client.get(url + "/source").status_code == 404
+        assert (directory / PAUSED_FILE).exists() and not vectors.called and not graph.called
+        pipeline.tick(executor, None)
+        assert not pipeline.active and not (directory / "prepared.json").exists()
+        graph.side_effect = OSError("unavailable")
+        assert not deletion.clean(identifier) and not directory.exists()
+        assert client.get(BASE).json() == {"documents": [], "deleting": 1}
+        assert not corpus_queue.run_next(pipeline.queue, "embeddings", library_db=auth.database_path())
+    graph.side_effect = None
+    with browser() as client:
+        sign_in(client, "reader")
+        for _ in range(100):
+            if not client.get(BASE).json().get("deleting"):
+                break
+            sleep(0.01)
+        assert client.get(BASE).json() == {"documents": []}
+        assert graph.called and not directory.exists()
+        with auth.connection() as db:
+            assert db.execute("SELECT completed_at FROM library_deletions WHERE document_id=?",
+                              (identifier,)).fetchone()[0]
+
+
+def test_delete_invalidates_owners_pending_results_and_stale_index_job(workspace, monkeypatch, removed_indexes):
+    from scraper.study_ui import deletion
+
+    with browser() as owner, browser() as search:
+        points = shared_fixture(owner, "A")
+        identifier, = points
+        directory = library.root() / identifier
+        sign_in(search, "reader")
+
+        def lookup(*args):
+            owner.post(f"{BASE}/{identifier}/delete", headers=WRITE, json={"confirm": True}).raise_for_status()
+            return list(points.values())
+
+        monkeypatch.setattr(retrieval, "_retrieve", lookup)
+        response = search.post("/api/search", headers=WRITE, json={
+            "question": "A?", "collections": [], "document_ids": [identifier]})
+        assert response.status_code == 409 and "A manuscript" not in response.text
+        session, = search.get("/api/research").json()["sessions"]
+        assert session["status"] == "interrupted" and not session["has_evidence"]
+        monkeypatch.setattr(corpus_queue, "_next_job", lambda *args: (directory, "stale"))
+        monkeypatch.setattr(corpus_queue, "PIPELINE_LOCKS", {"embeddings": directory.parent / "test.lock"})
+        assert not corpus_queue.run_next(imports_api.DEFAULT_QUEUE, "embeddings", library_db=auth.database_path())
+        assert not deletion.clean(identifier) and not directory.exists()
+
+
+def test_delete_scopes_index_cleanup_and_retries_after_qdrant_outage(workspace, monkeypatch):
+    from scraper.study_ui import deletion, graph
+
+    calls = []
+    offline = True
+
+    def post(self, url, **options):
+        data = options["json"]
+        calls.append(url)
+        if url == "http://graph":
+            assert data["parameters"] == {"id": identifier}
+            assert "collection:'personal'" in data["statement"]
+            result = {"data": {}}
+        else:
+            assert data["filter"] == {"must": [
+                {"key": "collection", "match": {"value": "personal"}},
+                {"key": "document_id", "match": {"value": identifier}},
+            ]}
+            if offline:
+                raise OSError("offline")
+            if url.endswith("/count"):
+                assert data["exact"] is True
+                result = {"result": {"count": 0}}
+            else:
+                assert url.endswith("/points/delete?wait=true")
+                result = {"result": {"status": "completed"}}
+        response = Mock()
+        response.json.return_value = result
+        return response
+
+    monkeypatch.setattr(deletion, "PassageGraph", lambda session: Mock(url="http://graph", auth=None))
+    monkeypatch.setattr(graph.requests.Session, "post", post)
+    with browser() as client:
+        points = shared_fixture(client, "A")
+        identifier, = points
+        url = f"{BASE}/{identifier}"
+        assert not deletion.clean(identifier) and not calls
+        assert client.post(url + "/delete", headers=WRITE, json={"confirm": True}).status_code == 202
+        assert calls[-1] == "http://graph" and not (library.root() / identifier).exists()
+        assert client.get(url).status_code == 404
+        offline = False
+        assert deletion.clean(identifier)
+        assert calls[-2].endswith("/count") and calls[-1] == "http://graph"
+
+
+def test_deleted_candidate_has_no_discarded_labels_or_locator_in_saved_audit():
+    from scraper.study_ui import research
+
+    candidate = {"decision": "omitted", "relationship": ["private name", "visited", "private place"],
+                 "evidence": [{"document_id": "gone", "locator": "private heading", "id": "span"}]}
+    kept = {"decision": "retained", "relationship": ["other person", "visited", "another place"],
+            "evidence": [{"document_id": "other", "locator": "other heading"}]}
+    raw = json.dumps({"operations": [{"batches": [{"candidates": [candidate, kept]}]}]})
+    record = research._saved_record(raw, {"gone"})
+    assert "private" not in json.dumps(record)
+    removed, unaffected = record["operations"][0]["batches"][0]["candidates"]
+    assert removed["decision"] == "omitted" and removed["evidence"][0]["id"] == "span"
+    assert unaffected == kept

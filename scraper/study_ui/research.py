@@ -237,6 +237,32 @@ def session(session_id: str, request: Request) -> dict:
     return _record(row)
 
 
+def _deleted_sources(settings: dict) -> set[str]:
+    ids = set(settings.get("documents", {})) | set(settings.get("graph_documents", {}))
+    if not ids:
+        return set()
+    with auth.connection() as db:
+        return {row[0] for row in db.execute(
+            "SELECT document_id FROM library_deletions WHERE document_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(ids)),))}
+
+
+def _saved_record(raw, deleted):
+    record = json.loads(raw) if raw else None
+    if record and deleted:
+        # Preserve the audit decision and stable IDs. Candidate labels and
+        # locators are not part of the saved excerpts.
+        for operation in record["operations"]:
+            for batch in operation.get("batches", []):
+                for candidate in batch["candidates"]:
+                    for ref in candidate["evidence"]:
+                        if ref.get("document_id") in deleted:
+                            ref.pop("locator", None)
+                            if candidate.get("decision") != "retained":
+                                candidate["relationship"] = ["Original source no longer available"]
+    return record
+
+
 @router.get("/{session_id}/evidence")
 def evidence(session_id: str, request: Request) -> dict:
     with auth.connection() as db:
@@ -253,9 +279,14 @@ def evidence(session_id: str, request: Request) -> dict:
     if row is None:
         raise HTTPException(404, "Saved evidence not found.")
     result = json.loads(row["result"])
+    settings = json.loads(row["settings"])
+    deleted = _deleted_sources(settings)
     active = None
     for passage in result["passages"]:
-        if acquisition := passage.get("source", {}).get("acquisition"):
+        source = passage.get("source", {})
+        if source.get("document_id") in deleted:
+            passage.update(url="", source_deleted=True)
+        elif acquisition := source.get("acquisition"):
             if active is None:
                 with auth.connection() as db:
                     active = document_access.active_ids(db, request.state.user["username"])
@@ -273,8 +304,8 @@ def evidence(session_id: str, request: Request) -> dict:
         }
     metadata = {key: row[key] for key in ("session_id", "created_at", "revision_id", "question",
                                          "status", "acquired_at", "access_role")}
-    return metadata | {"settings": json.loads(row["settings"]), "result": result, "commentary": commentary,
-                       "run_record": json.loads(row["record"]) if row["record"] else None}
+    return metadata | {"settings": settings, "result": result, "commentary": commentary,
+                       "run_record": _saved_record(row["record"], deleted)}
 
 
 @router.get("/{session_id}/record")
@@ -289,5 +320,7 @@ def record(session_id: str, request: Request) -> dict:
         """, (request.state.user["username"], session_id)).fetchone()
     if row is None:
         raise HTTPException(404, "Run record not found.")
+    settings = json.loads(row["settings"])
     return {"session_id": session_id, "revision_id": row["revision_id"], "question": row["question"],
-            "status": row["status"], "settings": json.loads(row["settings"]), "run_record": json.loads(row["record"])}
+            "status": row["status"], "settings": settings,
+            "run_record": _saved_record(row["record"], _deleted_sources(settings))}
