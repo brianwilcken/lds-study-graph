@@ -68,7 +68,10 @@ def test_live_query_applies_source_filter_to_both_fusion_inputs(monkeypatch):
     query = session.post.call_args.kwargs["json"]
     assert sparse_encoder.call_args.kwargs["input_type"] == "query"
     assert query["query"] == {"fusion": "rrf"}
-    assert query["filter"] == {"must": [{"key": "collection", "match": {"any": ["book-of-mormon"]}}]}
+    assert query["filter"] == {
+        "must": [{"key": "collection", "match": {"any": ["book-of-mormon"]}}],
+        "must_not": [{"key": "section_archived", "match": {"value": True}}],
+    }
     assert [(row["using"], row["query"], row["filter"]) for row in query["prefetch"]] == [
         ("dense", dense, query["filter"]), ("sparse", sparse, query["filter"]),
     ]
@@ -92,7 +95,8 @@ def test_private_filters_scope_each_query_before_ranking(central, sparse, monkey
     private = {"must": [{"key": "collection", "match": {"value": "personal"}},
                         {"key": "document_id", "match": {"any": ["mine", "another"]}}]}
     public = {"must": [{"key": "collection", "match": {"any": central}}]}
-    assert query["filter"] == ({"should": [public, private]} if central else private)
+    expected = {"should": [public, private]} if central else private
+    assert query["filter"] == expected | {"must_not": [{"key": "section_archived", "match": {"value": True}}]}
     if sparse:
         assert [item["using"] for item in query["prefetch"]] == ["dense", "sparse"]
         assert all(item["filter"] == query["filter"] for item in query["prefetch"])

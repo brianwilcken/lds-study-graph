@@ -151,7 +151,7 @@ def speech_corpus(artifacts: Path) -> dict:
     return {"documents": [doc], "chunks": passages}
 
 
-def sync(manifest: Path, queue: Path) -> None:
+def prepared_corpora(manifest: Path):
     root = manifest.parent
     contents = json.loads(manifest.read_text(encoding="utf-8"))
     speeches = contents["byu_speeches"]["speeches"]
@@ -169,12 +169,16 @@ def sync(manifest: Path, queue: Path) -> None:
         corpora.append(speech_corpus(artifacts))
         available += 1
     corpora.append(book_corpus(root, contents["book"]))
+    return corpora, sum("audio" in speech for speech in speeches) - available
+
+
+def sync(manifest: Path, queue: Path) -> None:
+    corpora, remaining = prepared_corpora(manifest)
     for corpus in corpora:
         job, added = enqueue(queue, corpus)
         print(f"{'Queued' if added else 'Already queued'} {job.name[:12]}  "
               f"{len(corpus['documents'])} documents  {len(corpus['chunks']):,} passages")
-    total = sum("audio" in speech for speech in speeches)
-    print(f"{total - available} recordings awaiting full transcripts.")
+    print(f"{remaining} recordings awaiting full transcripts.")
 
 
 def main() -> None:

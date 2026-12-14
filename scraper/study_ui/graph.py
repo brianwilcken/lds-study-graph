@@ -13,7 +13,9 @@ from scraper.study_ui import document_access
 # Both entry and expansion require a visible source, before any ordering,
 # aggregation or limits. A shared entity ID alone never authorizes a path.
 _VISIBLE_CHUNK = """
+    coalesce(chunk.section_archived, false) = false AND
     chunk.document_id = document.id AND chunk.collection = document.collection AND
+    (chunk.source_revision IS NULL OR chunk.source_revision = document.source_revision) AND
     ((chunk.collection <> 'personal' AND chunk.collection IN $collections) OR
      (chunk.collection = 'personal' AND document.source_revision = $revisions[document.id]))
 """
@@ -24,18 +26,21 @@ CALL (hit) {
     MATCH (:ConferenceTalk {id: hit.talk_id})<-[mention:CONFERENCE_MENTIONED_IN]-
           (entity:ConferenceEntity)
     WHERE 'general-conference' IN $collections AND hit.document_id IS NULL
-          AND mention.start < hit.end AND mention.end > hit.start
-    RETURN entity{.id, .name, .type} AS label, mention
+          AND mention.start >= hit.start AND mention.end <= hit.end
+    RETURN entity{.id, .name, .type} AS label, mention{.id, .start, .end, .text} AS mention
     UNION ALL
     MATCH (document:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk {id: hit.chunk_id})
-          <-[mention:CORPUS_MENTIONED_IN]-
-          (entity:ConferenceEntity)
     WHERE hit.talk_id IS NULL AND """ + _VISIBLE_CHUNK + """
           AND ((chunk.collection = 'personal' AND document.id = hit.document_id) OR
                (chunk.collection <> 'personal' AND hit.document_id IS NULL))
+    OPTIONAL MATCH (document)-[:HAS_CHUNK]->(original:CorpusChunk)-[piece:SPLIT_INTO]->(chunk)
+    WITH chunk, coalesce(original, chunk) AS cited, coalesce(piece.start, 0) AS base
+    MATCH (entity:ConferenceEntity)-[mention:CORPUS_MENTIONED_IN]->(cited)
+    WHERE mention.start >= base AND mention.end <= base + size(chunk.text)
     RETURN CASE WHEN chunk.collection = 'personal'
         THEN {id: entity.id, name: mention.entity_name, type: mention.entity_type}
-        ELSE entity{.id, .name, .type} END AS label, mention
+        ELSE entity{.id, .name, .type} END AS label,
+        mention{.id, .text, start: mention.start - base, end: mention.end - base} AS mention
 }
 WITH hit, label, mention ORDER BY mention.start, mention.id
 WITH hit, label, head(collect(mention{.id, .start, .end, .text})) AS first_mention
@@ -59,19 +64,25 @@ CALL (seed) {
         RETURN evidence{.id, .text, .chunk_id, .start, .end, talk_id: talk.id,
             .relationship_id, kind: 'conference_talk', collection: 'general-conference',
             title: talk.title, url: talk.url, author: talk.author, conference: talk.conference,
+            session: talk.session, passage_order: head([i IN range(0, coalesce(size(talk.passage_ids), 0)-1)
+                WHERE talk.passage_ids[i] = evidence.chunk_id | i+1]),
             """ + _TALK_FIELDS + """} AS passage
         UNION ALL
-        MATCH (evidence:CorpusEvidence)-[:FROM_CORPUS_CHUNK]->(chunk:CorpusChunk)
+        MATCH (evidence:CorpusEvidence)-[:FROM_CORPUS_CHUNK]->(original:CorpusChunk)
               <-[:HAS_CHUNK]-(document:CorpusDocument)
+        OPTIONAL MATCH (original)-[piece:SPLIT_INTO]->(target:CorpusChunk)<-[:HAS_CHUNK]-(document)
+        WHERE piece.start <= evidence.start AND piece.end >= evidence.end
+        WITH evidence, document, coalesce(target, original) AS chunk, coalesce(piece.start, 0) AS base
         WHERE """ + _VISIBLE_CHUNK + """
-        RETURN evidence{.id, .text, .chunk_id, .start, .end, .relationship_id,
-            source_revision: document.source_revision,
+        RETURN evidence{.id, .text, chunk_id: chunk.id, start: evidence.start - base,
+            end: evidence.end - base, .relationship_id,
+            source_revision: coalesce(chunk.source_revision, document.source_revision),
             kind: chunk.kind, collection: chunk.collection, title: document.title, author: document.author,
             document_id: document.id, edition: document.edition, date: document.date,
             reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker,
             part: chunk.part, chapter: chunk.chapter, verse_start: chunk.verse_start, verse_end: chunk.verse_end,
             page_start: chunk.page_start, page_end: chunk.page_end, volume: chunk.volume, discourse: chunk.discourse,
-            time_start: chunk.time_start, time_end: chunk.time_end,
+            time_start: chunk.time_start, time_end: chunk.time_end, audio_url: chunk.audio_url,
             """ + _CHUNK_FIELDS + """} AS passage
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)

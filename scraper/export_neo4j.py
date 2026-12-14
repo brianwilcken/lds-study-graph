@@ -40,7 +40,10 @@ SET talk.title = row.title,
     talk.author = CASE WHEN trim(row.author) <> '' THEN row.author ELSE coalesce(talk.author, '') END,
     talk.conference = row.conference,
     talk.session = row.session, talk.url = row.url
-SET talk += row{""" + ", ".join("." + key for key in SECTION_FIELDS) + "}"
+FOREACH (_ IN CASE WHEN row.source_revision IS NULL THEN [] ELSE [1] END |
+    SET talk += row{""" + ", ".join("." + key for key in SECTION_FIELDS) + """})
+FOREACH (_ IN CASE WHEN row.passage_ids IS NULL THEN [] ELSE [1] END |
+    SET talk.passage_ids = row.passage_ids)"""
 _RELATIONSHIPS = """\
 MATCH (source:ConferenceEntity {id: row.source}), (target:ConferenceEntity {id: row.target})
 MERGE (source)-[relation:CONFERENCE_RELATES_TO {id: row.id}]->(target)
@@ -74,7 +77,7 @@ MERGE (document:CorpusDocument {id: row.id})
 SET document += row"""
 _CORPUS_CHUNKS = """\
 MATCH (document:CorpusDocument {id: row.document_id})
-MERGE (chunk:CorpusChunk {id: row.id})
+MERGE (chunk:CorpusChunk {id: row.id, document_id: row.document_id, collection: row.collection, text: row.text})
 SET chunk += row
 MERGE (document)-[:HAS_CHUNK]->(chunk)"""
 _CORPUS_EVIDENCE_SCHEMA = """\
@@ -107,7 +110,7 @@ MERGE (document:CorpusDocument {id: row.id, collection: 'personal', source_revis
 SET document += row"""
 _PRIVATE_CHUNKS = """\
 MATCH (document:CorpusDocument {id: row.document_id, collection: 'personal'})
-MERGE (chunk:CorpusChunk {id: row.id, collection: 'personal', document_id: row.document_id})
+MERGE (chunk:CorpusChunk {id: row.id, collection: 'personal', document_id: row.document_id, text: row.text})
 SET chunk += row
 MERGE (document)-[:HAS_CHUNK]->(chunk)"""
 _PRIVATE_ENTITIES = "MERGE (:ConferenceEntity {id: row.id})"
@@ -182,7 +185,7 @@ def write_batches(file: TextIO, query: str, rows: Iterable[dict], batch_size: in
         for row in batch:
             fields = []
             for key, value in row.items():
-                path = (key == "heading_path" and isinstance(value, list) and all(type(v) is str for v in value))
+                path = (key in ("heading_path", "passage_ids") and isinstance(value, list) and all(type(v) is str for v in value))
                 occurrences = (key == "heading_occurrences" and isinstance(value, list)
                                and all(type(v) is int for v in value))
                 if not path and not occurrences and type(value) not in (str, int, float, type(None)):
@@ -291,7 +294,7 @@ def export_neo4j(
     talk_rows = []
     for talk in talks.values():
         row = {field: talk.get(field, "") for field in ("id", "title", "author", "conference", "session", "url")}
-        row.update({key: talk[key] for key in SECTION_FIELDS if key in talk})
+        row.update({key: talk[key] for key in (*SECTION_FIELDS, "passage_ids") if key in talk})
         if not (row["author"] or "").strip():
             row["author"] = authors_by_url.get(row["url"], "")
         talk_rows.append(row)

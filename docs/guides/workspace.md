@@ -525,7 +525,8 @@ previous downloads or erase separate backups.
    puts the passages in a different order.
 4. Rename the document in **My library** and ask again. Check that the
    original title, revision and section IDs are unchanged. Existing imports
-   prepared before D011 will gain this information through the D013 backfill.
+   prepared before D011 can gain this information through the
+   [D013 backfill](../operations/pipelines.md#backfill-section-metadata).
 
 For automatic checks of chapters, speeches, repeated headings, PDFs,
 unstructured passages and the central and personal import paths, run
@@ -566,6 +567,33 @@ invented offsets, reversed boundaries, outages and reuse after restart, run
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_section_recovery.py
+```
+
+### Verify D013
+
+1. In **Ask**, select only **Book of Mormon**, enable **Follow graph
+   connections** and leave following connections into other sources off.
+   Ask “What does Alma 32 teach about
+   faith and planting a seed?” Open **Locate passage** under a result.
+   Check the highlighted wording, chapter, passage order and source revision.
+2. Open the same entry in **History** and select a graph connection with
+   supporting evidence. Expand **Locate graph excerpt**. The highlighted
+   words should match the quotation above it, even when those words occur
+   more than once in the passage.
+3. Select **Go to passage** and expand **Locate passage**.
+   Compare its section ID, source revision and passage order with the graph
+   excerpt. All three should match. Try the same steps with **General
+   Conference** and a question about exercising faith in Jesus Christ.
+4. If you have a saved citation to a passage that was split during the
+   [backfill](../operations/pipelines.md#backfill-section-metadata), open it
+   in **History**. **Original passage before splitting** shows the complete
+   original wording. New searches return each section separately.
+
+To test a chapter split, interruption, repeat run and old citation without
+modifying your indexes, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_section_backfill.py tests/test_research_evidence.py
 ```
 
 ## Load sources

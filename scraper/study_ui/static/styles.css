@@ -267,6 +267,10 @@ button.citation { padding: 0; vertical-align: middle; }
 .full-passage { margin-top: 5px; }
 .full-passage summary { width: fit-content; color: var(--green); cursor: pointer; }
 .full-passage p { margin-top: 6px; white-space: pre-line; }
+.source-location { overflow-wrap: anywhere; font-size: 13px; }
+.source-location > div { padding: 10px; margin-top: 6px; background: #f2f6f2; border-radius: 6px; }
+.source-location blockquote { margin: 10px 0; white-space: pre-wrap; }
+.source-location mark { color: inherit; background: #ffedb5; }
 .origin { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #eef2ed; color: #4b5d52; font-size: 10px; font-weight: 650; }
 .origin.graph-origin { background: #f6edd8; color: #735729; }
 

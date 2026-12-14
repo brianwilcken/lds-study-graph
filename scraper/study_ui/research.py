@@ -324,3 +324,13 @@ def record(session_id: str, request: Request) -> dict:
     return {"session_id": session_id, "revision_id": row["revision_id"], "question": row["question"],
             "status": row["status"], "settings": settings,
             "run_record": _saved_record(row["record"], _deleted_sources(settings))}
+
+
+@router.get("/{session_id}/passage")
+def locate(session_id: str, passage_id: str, request: Request, edge_id: str | None = None):
+    from scraper.study_ui.locations import resolve
+
+    # The browser can name a saved selection, never supply its own document,
+    # source revision, grant or offsets.
+    saved = evidence(session_id, request)
+    return resolve(saved["result"], request.state.user, passage_id, edge_id)

@@ -202,18 +202,25 @@ def _session() -> requests.Session:
     return session
 
 
+def payload_digest(payload: dict) -> str:
+    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
 def _pending_batches(session, points_url, passages, batch_size):
     while batch := dict(islice(passages, batch_size)):
         for payload in batch.values():
-            serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            payload["content_hash"] = hashlib.sha256(serialized.encode()).hexdigest()
-        response = session.post(points_url, json={"ids": list(batch), "with_payload": ["content_hash"]},
-                                timeout=_TIMEOUT)
+            payload["content_hash"] = payload_digest(payload)
+        response = session.post(points_url, json={
+            "ids": list(batch), "with_payload": ["content_hash", "section_archived"],
+        }, timeout=_TIMEOUT)
         response.raise_for_status()
-        saved = {point["id"]: (point.get("payload") or {}).get("content_hash")
-                 for point in response.json()["result"]}
+        saved = {point["id"]: point.get("payload") or {} for point in response.json()["result"]}
         pending = {point_id: payload for point_id, payload in batch.items()
-                   if saved.get(point_id) != payload["content_hash"]}
+                   if saved.get(point_id, {}).get("content_hash") != payload["content_hash"]}
+        for point_id in pending:
+            if saved.get(point_id, {}).get("section_archived"):
+                raise ValueError(f"Cannot overwrite archived citation {point_id}. Use a separate passage ID.")
         yield pending, len(batch) - len(pending)
 
 

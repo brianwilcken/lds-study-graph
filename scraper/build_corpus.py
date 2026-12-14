@@ -463,17 +463,23 @@ def _publisher_html_corpus(path: Path, collection: str, kind: str, work_path: st
     return document, chunks
 
 
-def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
+def corpus_groups(sources: Path, output_dir: Path | None = None):
+    """Replay only deterministic parsing for legacy snapshots when no output directory is supplied."""
     groups = [*_scripture_corpus(sources), _talmage_corpus(sources / "jesus-the-christ.html")]
     if (discourses := sources / "journal-of-discourses").is_dir():
         groups.extend(_discourse_volumes(discourses))
     if (teachings := sources / "teachings-of-the-prophet-joseph-smith").is_dir():
         document, passages = _teachings_corpus(teachings)
-        groups.append((document, recover_sections(passages, output_dir)))
+        groups.append((document, recover_sections(passages, output_dir) if output_dir else passages))
     for relative, collection, kind, work_path in _PUBLISHER_HTML:
         path = sources / "additional-church" / relative
         if path.is_file():
             groups.append(_publisher_html_corpus(path, collection, kind, work_path))
+    return groups
+
+
+def build_corpus(sources: Path, output_dir: Path) -> tuple[int, int]:
+    groups = corpus_groups(sources, output_dir)
     documents = [document for document, _ in groups]
     chunks = [chunk for _, passages in groups for chunk in passages]
     if len({row["id"] for row in documents}) != len(documents) or len({row["id"] for row in chunks}) != len(chunks):

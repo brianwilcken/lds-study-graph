@@ -190,7 +190,7 @@ def _load_chunks(
         source["id"] = _digest([source, body])
         structure = Structure(source, source["id"])
         structure.start(source["title"], "speech", "conference:talk")
-        source.update(structure.fields)
+        source.update(structure.fields, passage_ids=[])
         order = 0
         start = navigation_ends.get(source["conference"], 0)
         while start < len(body):
@@ -209,6 +209,7 @@ def _load_chunks(
                 offset = start + len(raw) - len(raw.lstrip())
                 chunk_id = _digest([source["id"], offset, text])
                 order += 1
+                source["passage_ids"].append(chunk_id)
                 chunks[chunk_id] = Chunk(chunk_id, source, offset, text, order)
             if end == len(body):
                 break

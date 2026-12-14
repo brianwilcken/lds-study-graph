@@ -1139,3 +1139,33 @@ def test_deleted_candidate_has_no_discarded_labels_or_locator_in_saved_audit():
     removed, unaffected = record["operations"][0]["batches"][0]["candidates"]
     assert removed["decision"] == "omitted" and removed["evidence"][0]["id"] == "span"
     assert unaffected == kept
+
+
+def test_passage_location_rechecks_original_grant_during_read(workspace, monkeypatch):
+    from scraper.study_ui import locations
+
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "A")
+        identifier, = points
+        sign_in(recipient, "admin")
+        grants = f"{BASE}/{identifier}/grants"
+        grant = owner.post(grants, headers=WRITE, json={"recipient": "admin"}).json()
+        monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=list(points.values())))
+        result = recipient.post("/api/search", headers=WRITE, json={
+            "question": "Find manuscript", "collections": [], "document_ids": [identifier], "expand": False,
+        }).json()
+        url = f'/api/research/{result["session_id"]}/passage?passage_id=A'
+        lookup = Mock(return_value=points[identifier]["payload"])
+        monkeypatch.setattr(locations, "_point", lookup)
+        assert recipient.get(url).json()["text"] == "A manuscript"
+        assert owner.get(url).status_code == 404
+
+        def revoke(_):
+            owner.post(grants + "/" + grant["grant_id"] + "/revoke", headers=WRITE, json={}).raise_for_status()
+            return points[identifier]["payload"]
+
+        lookup.side_effect = revoke
+        assert recipient.get(url).status_code == 404
+        owner.post(grants, headers=WRITE, json={"recipient": "admin"}).raise_for_status()
+        assert recipient.get(url).status_code == 404
+        assert lookup.call_count == 2

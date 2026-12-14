@@ -490,6 +490,47 @@ for the standalone run and wait until each shows **Removed**. Then stop the
 standalone process with its command below. Keep the graph checkpoint and
 Qdrant data so the same passages can resume from saved work.
 
+## Backfill section metadata
+
+Run the following from the project root on Jupiter. The default is a dry
+run. It compares the published passages in Qdrant and Neo4j against the
+original snapshots. Use `--details` to list affected point IDs. Repeat
+`--collection` to select multiple collections or omit it to check all.
+
+```bash
+.venv/bin/python -m scraper.backfill_sections --dry-run --collection saints --details
+.venv/bin/python -m scraper.backfill_sections --apply --collection saints --max-batches 1
+.venv/bin/python -m scraper.backfill_sections --apply --collection saints
+.venv/bin/python -m scraper.backfill_sections --dry-run --collection saints
+```
+
+Apply while the pipeline locks are free. Each batch checks up to 256
+original passages by default (`--batch-size` accepts 1–512). Repeat the
+same command after interruption. The two stores record progress, so the
+limit counts only batches with changes. A completed repeat should report
+zero affected records, missing targets and new vectors. Investigate missing
+targets in both indexes. A text or revision mismatch stops the run.
+
+The backfill reuses the importers, cached page layouts and existing
+section decisions. It leaves uncertain sections unknown and runs no new
+OCR or model-based heading recovery. It defers unfinished imports. Run
+it again when their publication completes. Only attached, published
+library documents are eligible.
+
+Unchanged passages keep their IDs and vectors. For a split, the existing
+embedding pipeline indexes the new pieces in a hidden state. Neo4j links
+each piece to its original with character offsets. Qdrant then exposes the
+pieces for search and archives the original for saved citations. Only
+splits need embedding workers. Use `--all-workers` to include compatible
+fallback workers from the start.
+
+For a separate central snapshot, use `--corpus PATH` and optionally
+`--structured PATH` for its reprocessed counterpart with matching document
+IDs, revision and wording. Keep the original snapshot for subsequent runs.
+Use `--talks PATH` for a separate General Conference archive.
+See [Verify D013](../guides/workspace.md#verify-d013) to compare both
+read paths in the workspace.
+
 ## Node and edge extraction
 
 **Stop either job** by running its line.

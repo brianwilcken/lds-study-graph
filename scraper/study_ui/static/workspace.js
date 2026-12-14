@@ -5,6 +5,7 @@ const graphs = { ask: null, editor: null, saved: null };
 let needsSources = false;
 let mode;
 let editorResult;
+let liveSession;
 let selectedId;
 let explorationId;
 let collectionNames = {};
@@ -191,7 +192,43 @@ function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
   showCommentaryNotice(notice);
 }
 
-function passageCard(passage, number, saved = false) {
+function passageLocation(session, passage, edgeId) {
+  const details = element("details", "", "full-passage source-location");
+  details.append(element("summary", edgeId ? "Locate graph excerpt" : "Locate passage"));
+  const body = element("div");
+  details.append(body);
+  details.addEventListener("toggle", async () => {
+    if (!details.open || details.dataset.loading) return;
+    details.dataset.loading = "true";
+    body.textContent = "Locating original passage…";
+    try {
+      const params = new URLSearchParams({ passage_id: passage.id });
+      if (edgeId) params.set("edge_id", edgeId);
+      const hit = await request("/api/research/" + session + "/passage?" + params);
+      const s = hit.source;
+      const heading = s.inferred_heading ? "Inferred heading · " + s.inferred_heading
+        : s.heading_path?.join(" › ") || s.section_label;
+      const label = hit.archived ? "Original passage before splitting" : heading || "Unknown section";
+      body.replaceChildren(element("strong", label),
+        element("p", [s.reference || s.title, s.passage_order && "Passage " + s.passage_order].filter(Boolean).join(" · ")));
+      const text = element("blockquote");
+      // The index counts Unicode code points, while JS string indices count UTF-16 units.
+      const chars = Array.from(hit.text);
+      text.append(chars.slice(0, hit.start).join(""), element("mark", chars.slice(hit.start, hit.end).join("")),
+        chars.slice(hit.end).join(""));
+      body.append(text);
+      if (s.section_id) body.append(element("p", "Section ID · " + s.section_id));
+      body.append(element("p", "Source revision · " + s.source_revision));
+    } catch (error) {
+      body.textContent = error.message;
+    } finally {
+      delete details.dataset.loading;
+    }
+  });
+  return details;
+}
+
+function passageCard(passage, number, saved = false, session = liveSession) {
   const card = element("article", "", "passage");
   card.id = (saved ? "saved-passage-" : "passage-") + passage.id;
   const top = element("div", "", "passage-top");
@@ -224,6 +261,9 @@ function passageCard(passage, number, saved = false) {
     quote.append(full);
   }
   card.append(quote);
+  if (session && passage.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
+    card.append(passageLocation(session, passage));
+  }
   if (saved) {
     card.tabIndex = -1;
     const source = passage.source || {};
@@ -327,6 +367,14 @@ function renderInspector() {
     const source = mode === "live" ? element("a", passage.title) : sourceLink(passage);
     if (mode === "live") source.href = "#passage-" + sourceId;
     inspector.append(source);
+    if (liveSession && passage.source?.chunk_id) {
+      const edges = item.kind ? editorResult.graph.edges.filter(e => e.source === item.id || e.target === item.id) : [item];
+      for (const edge of edges) {
+        if (edge.spans?.some(s => s.passage_id === sourceId)) {
+          inspector.append(passageLocation(liveSession, passage, edge.id));
+        }
+      }
+    }
   }
   graphs.editor?.elements().unselect();
   graphs.editor?.getElementById(item.id).select();
@@ -449,7 +497,7 @@ function renderSavedCommentary(session, numbers) {
   showError("saved-notice", answer.notice);
 }
 
-function renderSavedConnections(result, numbers) {
+function renderSavedConnections(result, numbers, session) {
   const graph = result.graph;
   const items = new Map([...graph.nodes, ...graph.edges].map((item) => [item.id, item]));
   const selection = byId("saved-selection");
@@ -484,6 +532,10 @@ function renderSavedConnections(result, numbers) {
       for (const pid of edge.evidence) {
         const span = edge.spans?.find((s) => s.passage_id === pid);
         if (span?.text) support.append(element("blockquote", span.text));
+        const passage = result.passages.find(p => p.id === pid);
+        if (span && passage?.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
+          support.append(passageLocation(session, passage, edge.id));
+        }
         const target = byId("saved-passage-" + pid);
         if (!target) {
           support.append(element("p", "Unresolved passage", "unresolved-citation"));
@@ -537,7 +589,7 @@ async function openEvidence(id) {
     const ids = session.commentary?.evidence_ids;
     const order = ids?.length ? ids : result.passages.map((p) => p.id);
     const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
-    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true)));
+    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true, id)));
     renderSavedCommentary(session, numbers);
     renderRunRecord(session, numbers);
     content.hidden = false;
@@ -547,7 +599,7 @@ async function openEvidence(id) {
       messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
     }
     showError("saved-message", messages.filter(Boolean).join(" "));
-    renderSavedConnections(result, numbers);
+    renderSavedConnections(result, numbers, id);
     byId("saved-heading").focus({ preventScroll: true });
     window.scrollTo(0, 0);
   } catch (error) {
@@ -1217,6 +1269,7 @@ async function submitSearch(event) {
         return;
       }
       if (update.type === "retrieval") {
+        liveSession = update.session_id;
         numbers = renderResult(update.result);
         waitingForCommentary = mode === "live" && numbers.size > 0;
         explorationId = update.search_id;

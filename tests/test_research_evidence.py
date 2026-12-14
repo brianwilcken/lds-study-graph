@@ -337,3 +337,35 @@ def test_run_record_without_model_ranking_or_confirmed_prompt(sources, monkeypat
             db.execute("DELETE FROM research_runs")
         assert browser.get(url + "/evidence").json()["run_record"] is None
         assert browser.get(url + "/record").status_code == 404
+
+
+def test_locate_passage_and_graph_spans_after_restart(sources, monkeypatch):
+    from scraper.study_ui import locations
+
+    points, _ = sources
+    payload = points[0]["payload"]
+    payload.update(section_id="section", passage_order=4)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        result = browser.post("/api/search", headers=HEADERS,
+                              json={"question": QUESTION, "collections": [BOOK]}).json()
+        url = "/api/research/" + result["session_id"] + "/passage"
+    lookup = Mock(return_value=payload)
+    monkeypatch.setattr(locations, "_point", lookup)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser, "other")
+        assert browser.get(url, params={"passage_id": "z"}).status_code == 404
+        sign_in(browser)
+        assert browser.get(url, params={"passage_id": "outsider"}).status_code == 404
+        assert browser.get(url, params={"passage_id": "z", "edge_id": "missing"}).status_code == 404
+        lookup.assert_not_called()
+        direct = browser.get(url, params={"passage_id": "z"}).json()
+        assert direct["text"] == payload["text"] and direct["source"]["passage_order"] == 4
+        for edge in result["graph"]["edges"]:
+            matched = browser.get(url, params={"passage_id": "z", "edge_id": edge["id"]}).json()
+            assert matched["source"] == direct["source"]
+            assert matched["text"][matched["start"]:matched["end"]] == "faith"
+        lookup.return_value = payload | {"source_revision": "edition-B"}
+        assert browser.get(url, params={"passage_id": "z"}).status_code == 404
+        lookup.return_value = payload | {"text": "faith but different wording"}
+        assert browser.get(url, params={"passage_id": "z"}).status_code == 404

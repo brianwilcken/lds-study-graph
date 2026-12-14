@@ -41,7 +41,8 @@ def reference(passage):
     return {"passage_id": passage["id"], "collection": passage.get("collection"),
             "locator": (source.get("reference") or passage.get("title") or "")[:100],
             **{key: source[key] for key in ("id", "document_id", "chunk_id", "talk_id", "start", "end",
-                                           "source_revision", "text_sha256", "acquisition") if key in source}}
+                                           "source_revision", "section_id", "passage_order",
+                                           "text_sha256", "acquisition") if key in source}}
 
 
 def operation(kind, at, inputs, settings):
