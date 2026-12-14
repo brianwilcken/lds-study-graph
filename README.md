@@ -62,23 +62,27 @@ and ask a question. The workspace uses [NEPTUNE](#serve-embeddings-on-neptune) f
 dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
 if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
 digest as the Qdrant index. Qdrant combines the two
-rankings with reciprocal rank fusion. With **Follow graph connections** enabled,
-the workspace matches the retrieved passages to entities in Neo4j and follows
-one relationship hop.
-Select a node or relationship to inspect its supporting passages.
+rankings with reciprocal rank fusion. The workspace displays those matches
+before looking up their entities in Neo4j.
 
-The UI shows passages and graph connections as soon as retrieval finishes.
-Ask prefers Jupiter for Gemma commentary when Jupiter is free and has the
-selected model. When all eligible workers are busy, one finishes its current
-assignment before answering and resumes background work afterward.
-Use **Model** to choose Gemma 4 E4B, 12B, or 26B. The selected model stays the
-same throughout the request, including when Ask moves to another worker.
-Each commentary paragraph links to the retrieved passages the model cites.
-The workspace displays each paragraph as soon as its citations are checked.
-If commentary fails, the passages and graph remain available to read.
+With **Follow graph connections** enabled, choose **Effort** independently
+of **Model**. Low follows one relationship using the fast path. Medium scores
+up to three hops in 45 seconds and High scores up to five in 120 seconds.
+These limits cover graph exploration after Qdrant. The search may finish
+early. **Follow connections into other sources** lets the graph bring in
+passages from other published collections available to your account.
+The initial search always uses just the checked sources.
 
-The planned multi-hop search, effort settings, and evaluation questions are
-documented in the [agentic retrieval design](AGENTIC-RETRIEVAL.md).
+Ask shows the current hop, completed batches, active workers and new evidence.
+Select a connection to inspect its supporting passages with an elevated account.
+**Stop exploration** keeps the results so far, including completed batches in
+the current hop, and starts the cited answer. The same Gemma model ranks the
+connections and writes commentary. Each paragraph appears after its citation
+numbers resolve to displayed passages. Read the linked excerpts to check the
+claims. If commentary fails, the passages and graph remain available.
+
+See the [design and evaluation questions](AGENTIC-RETRIEVAL.md) and the
+[pilot results and reproduction commands](RETRIEVAL-EVALUATION.md).
 
 The source picker lists collections after their passages are indexed in Qdrant
 and their extraction is published in Neo4j. Check the **Imports** page for
@@ -145,8 +149,9 @@ services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 
 Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
 `ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. The workspace requests
-a 16,384-token context and supplies up to 2,600 characters of each retrieved
-passage. Run `ollama ps` on the worker shown in Ask to check its loaded models.
+16,384 tokens of context on E4B and 12B and 8,192 on 26B. It shares an
+excerpt budget across the displayed passages, with up to 2,600 characters each.
+Run `ollama ps` on the worker shown in Ask to check its loaded models.
 [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)
 
 ## Usage

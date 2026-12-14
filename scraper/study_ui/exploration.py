@@ -1,0 +1,269 @@
+"""Per-search LangGraph traversal. Only the Ask host leases are shared."""
+
+import asyncio
+from dataclasses import dataclass
+import logging
+from time import monotonic
+from typing import Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+import requests
+
+from scraper.study_ui import ask_workers, commentary, ranking, retrieval
+
+_LOG = logging.getLogger(__name__)
+Effort = Literal["low", "medium", "high"]
+BUDGETS = {"low": (1, None), "medium": (3, 45), "high": (5, 120)}
+_BATCH_SIZE = 6
+_MAX_BATCHES = 4
+_BRANCHES = 6
+_COMMON = set("have what that they this from will would how does could should with which their "
+              "than other such into even some these when why according might about there exist "
+              "any him his its one been between like them out being without her she also not are our can".split())
+
+
+@dataclass
+class Candidate:
+    row: dict
+    path: list
+    neighbor: str
+    evidence: dict[int, dict]
+
+    def prompt(self, number, compact):
+        return {
+            "candidate_id": number, "path": self.path,
+            "relationship": _relationship(self.row),
+            "evidence": [
+                {"id": key, "source": item["collection"], "text": item["quote"][:200 if compact else 500],
+                 **({} if compact else {"title": item["title"][:100]})}
+                for key, item in self.evidence.items()
+            ],
+        }
+
+
+def _relationship(row):
+    return [row["source"]["name"][:100], row["predicate"][:80], row["target"]["name"][:100]]
+
+
+class _State(TypedDict):
+    hop: int
+    frontier: dict[str, list]
+    candidates: dict[int, Candidate]
+    scores: list
+
+
+class Exploration:
+    def __init__(self, result, hits, collections, effort: Effort, model, stop, report):
+        self.depth, seconds = BUDGETS[effort]
+        self.deadline = monotonic() + seconds if seconds else None
+        self.question = result["question"]
+        self.hits = hits
+        self.collections = collections
+        self.model = model
+        self.stop = stop
+        self.report = report
+        self.graph = retrieval.EvidenceGraph(result, collections)
+        self.visited = set()
+        self.expanded = set()
+        self.spans = {}
+        self.hosts = []
+        self.reason = ""
+        self.terms = sorted(set(commentary._WORDS.findall(self.question.casefold()))
+                            - commentary._STOP_WORDS - _COMMON)[:32]
+
+    def finished(self):
+        if self.stop.is_set():
+            return "stopped"
+        if self.deadline and monotonic() >= self.deadline:
+            return "deadline"
+        return self.reason
+
+    async def read(self, fn, *args):
+        """A slow database or discovery call must not hold up stop or freeze."""
+        if self.finished():
+            return None
+        task = asyncio.create_task(asyncio.to_thread(fn, *args))
+        stopped = asyncio.create_task(self.stop.wait())
+        try:
+            remaining = max(0, self.deadline - monotonic()) if self.deadline else None
+            done, _ = await asyncio.wait([task, stopped], timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            if task in done and not self.finished():
+                return task.result()
+            return None
+        finally:
+            task.cancel()
+            stopped.cancel()
+            await asyncio.gather(task, stopped, return_exceptions=True)
+
+    def fetch(self, frontier):
+        if not frontier:
+            self.graph.load_titles()
+        with requests.Session() as session:
+            session.trust_env = False
+            db = retrieval.PassageGraph(session)
+            seeds = [] if frontier else db.seeds(self.hits)
+            seed_ids = sorted(frontier or {e["id"] for row in seeds for e in row["entities"]})
+            rows = db.candidates(self.hits, seed_ids, self.collections, self.terms,
+                                 sorted(self.visited)) if seed_ids else []
+            return seeds, rows
+
+    def candidates(self, rows, frontier):
+        candidates = {}
+        number = 0
+        for row in rows:
+            source, target = row["source"]["id"], row["target"]["id"]
+            if source not in frontier:
+                source, target = target, source
+            if source not in frontier or row["relationship_id"] in self.visited:
+                continue
+            evidence = {}
+            for support in row["excerpts"]:
+                extra = support["excerpt"]
+                if extra["collection"] not in self.collections or not extra["text"].strip():
+                    continue
+                if direct := support["direct_id"]:
+                    if direct not in self.graph.passages:
+                        continue
+                    # Score the actual span, link back to the full Qdrant passage.
+                    item = self.graph.passages[direct] | {"quote": extra["text"]}
+                else:
+                    span = (extra["collection"], extra.get("talk_id") or extra.get("chunk_id"),
+                            extra.get("start"), extra.get("end"), extra["text"])
+                    key = self.spans.setdefault(span, f'evidence-{extra["id"]}')
+                    item = retrieval._passage(key, extra, "graph", self.graph.titles)
+                number += 1
+                evidence[number] = item
+            if evidence:
+                self.visited.add(row["relationship_id"])
+                candidates[len(candidates) + 1] = Candidate(row, frontier[source], target, evidence)
+            if len(candidates) == _MAX_BATCHES * _BATCH_SIZE:
+                break
+        return candidates
+
+    def progress(self, hop, total=0, done=0, workers=(), found=0):
+        self.report({"type": "exploration_progress", "hop": hop, "max_hops": self.depth,
+                     "completed_batches": done, "total_batches": total, "active_workers": list(workers),
+                     "evidence_found": len(self.graph.passages) - len(self.hits) + found})
+
+    async def prepare(self, state: _State):
+        frontier = state["frontier"]
+        hop = state["hop"] + 1
+        self.progress(hop)
+        data = await self.read(self.fetch, frontier)
+        candidates = {}
+        if data:
+            seeds, rows = data
+            if seeds:
+                frontier = self.graph.start(seeds)
+            self.expanded.update(frontier)
+            candidates = self.candidates(rows, frontier)
+        return {"hop": hop, "candidates": candidates}
+
+    def batches(self, candidates):
+        compact = self.model == "gemma4:26b"
+        recent = list(self.graph.passages.values())[-8:]
+        known = [p["quote"][:60] for p in recent[-3:]] if compact else [p["quote"][:100] for p in recent]
+        prompts = [item.prompt(key, compact) for key, item in candidates.items()]
+        return [{"question": self.question, "known": known, "candidates": prompts[i:i + _BATCH_SIZE]}
+                for i in range(0, len(prompts), _BATCH_SIZE)]
+
+    async def score(self, state: _State):
+        candidates = state["candidates"]
+        if not candidates or self.finished():
+            return {"scores": []}
+        if state["hop"] == 1:
+            models = await self.read(ask_workers.commentary_models, commentary.preferred_worker(), self.model, None)
+            self.hosts = list(models or {})[:4]
+        batches = self.batches(candidates)
+
+        def progress(done, workers, scores):
+            found = {key for _, _, evidence in self.strongest(candidates, scores) for key in evidence}
+            self.progress(state["hop"], len(batches), done, workers, len(found - self.graph.passages.keys()))
+
+        # Leave room for later hops, but allow a cold model longer to start.
+        remaining_hops = self.depth - state["hop"] + 1
+        now = monotonic()
+        share = (self.deadline - now) / remaining_hops
+        # On Pluto a 26B prompt can take most of Medium's 45 seconds.
+        first_share = 2.85 if self.model == "gemma4:26b" else 2
+        limit = min(self.deadline, now + share * (first_share if state["hop"] == 1 else 1.25))
+        scores = await ranking.score(batches, self.hosts, self.model, limit, self.stop, progress)
+        if not self.hosts:
+            self.reason = "unavailable"
+        elif not scores and monotonic() >= limit:
+            self.reason = "deadline"
+        return {"scores": scores}
+
+    def strongest(self, candidates, scores):
+        best = {}
+        for score, key, ids in scores:
+            previous, kept = best.get(key, (0, set()))
+            best[key] = max(previous, score), kept.union(ids)
+
+        # Prefer independent sources on ties. Keep ranking deterministic when
+        # parallel batches arrive out of order.
+        seen = {p["collection"] for p in self.graph.passages.values()}
+
+        def priority(key):
+            score, ids = best[key]
+            fresh = any(candidates[key].evidence[i]["collection"] not in seen for i in ids)
+            return score, fresh, -key
+
+        for _ in range(min(len(best), _BRANCHES)):
+            key = max(best, key=priority)
+            score, ids = best.pop(key)
+            item = candidates[key]
+            evidence = {}
+            for i in sorted(ids):
+                passage = item.evidence[i]
+                seen.add(passage["collection"])
+                evidence[passage["id"]] = passage
+            yield item, score, evidence
+
+    async def merge(self, state: _State):
+        frontier = {}
+        for item, score, evidence in self.strongest(state["candidates"], state["scores"]):
+            new = evidence.keys() - self.graph.passages.keys()
+            for passage_id, passage in evidence.items():
+                self.graph.passages.setdefault(passage_id, passage)
+            self.graph.connect(item.row, list(evidence))
+            if (new or score >= 4) and item.neighbor not in self.expanded:
+                frontier.setdefault(item.neighbor, [*item.path, _relationship(item.row)])
+        self.report({"type": "hop", "hop": state["hop"], "result": self.graph.snapshot()})
+        return {"frontier": frontier}
+
+    def route(self, state: _State):
+        return "prepare" if state["frontier"] and state["hop"] < self.depth and not self.finished() else END
+
+    async def run(self):
+        result = self.graph.result
+        try:
+            if self.depth == 1:
+                self.progress(1)
+                expanded = await self.read(retrieval.expand_low, result, self.hits, self.collections)
+                if expanded:
+                    result = expanded
+                    self.report({"type": "hop", "hop": 1, "result": result})
+            else:
+                workflow = StateGraph(_State)
+                workflow.add_node("prepare", self.prepare)
+                workflow.add_node("score", self.score)
+                workflow.add_node("merge", self.merge)
+                workflow.add_edge(START, "prepare")
+                workflow.add_edge("prepare", "score")
+                workflow.add_edge("score", "merge")
+                workflow.add_conditional_edges("merge", self.route)
+                await workflow.compile().ainvoke({"hop": 0, "frontier": {}})
+                result = self.graph.snapshot()
+        except Exception:
+            _LOG.warning("Graph exploration failed", exc_info=True)
+            self.reason = "error"
+            result = self.graph.snapshot()
+        reason = self.finished() or "complete"
+        notice = {
+            "unavailable": f"No available worker could rank connections with {self.model}.",
+            "error": "Graph exploration was interrupted. Showing the passages found so far.",
+            "deadline": "Exploration reached its time limit.",
+            "stopped": "Exploration stopped.",
+        }.get(reason, "")
+        return result | {"graph_notice": notice, "exploration_reason": reason}

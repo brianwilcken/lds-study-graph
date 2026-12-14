@@ -33,7 +33,7 @@ LOGIN_LIMITS = (8, 100)
 LOGIN_SLOTS = BoundedSemaphore(2)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 LOGIN_ASSETS = {"/assets/login.js", "/assets/styles.css"}
-NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/auth/logout"}
+NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout"}
 
 
 def database_path() -> Path:

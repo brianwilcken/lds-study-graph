@@ -1,0 +1,284 @@
+import asyncio
+import json
+from time import monotonic
+from unittest.mock import AsyncMock, Mock
+
+from fastapi import HTTPException
+import httpx
+import pytest
+
+from scraper.study_ui import app, ask_workers, commentary, exploration, ranking, retrieval
+from scripts import worker_pools
+
+BOOK = "book-of-mormon"
+TALKS = "general-conference"
+MODEL = "gemma4:12b"
+A, B, C, D = ask_workers.BIG_FOUR
+
+
+def initial():
+    return {"question": "Faith?", "graph_expanded": True, "graph": {"nodes": [], "edges": []},
+            "explanation": [], "passages": [{"id": "p", "quote": "A seed", "title": "Alma", "detail": "",
+                                             "collection": BOOK, "origin": "search", "kind": "scripture"}]}
+
+
+def entity(name):
+    return {"id": name, "name": name, "type": "concept"}
+
+
+def relation(n, source, target, collection=BOOK):
+    return {
+        "source": entity(str(source)), "target": entity(str(target)),
+        "relationship_id": str(n), "predicate": "teaches",
+        "excerpts": [{"direct_id": None, "excerpt": {
+            "id": str(n), "collection": collection, "text": f"Excerpt {n}", "title": "Test",
+            "kind": "book", "chunk_id": str(n),
+        }}],
+    }
+
+
+def graph(monkeypatch):
+    db = Mock()
+    db.seeds.return_value = [{"passage_id": "p", "entities": [entity("0")]}]
+    monkeypatch.setattr(retrieval, "PassageGraph", Mock(return_value=db))
+    monkeypatch.setattr(ask_workers, "commentary_models", Mock(return_value={A: MODEL}))
+    return db
+
+
+def test_cross_source_stays_published_and_role_scoped(monkeypatch):
+    monkeypatch.setattr(app, "_MODE", "live")
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: {BOOK, TALKS, "imported"})
+    lookup = Mock(return_value=(initial(), [{"id": "p"}]))
+    monkeypatch.setattr(retrieval, "lookup", lookup)
+    reader = {"role": "normal", "username": "reader"}
+    request = app.SearchRequest(question="Why?", collections=[BOOK])
+    assert request.effort == "low"
+    assert app._sources(request, reader) == ([BOOK], [BOOK])
+    request.follow_other_sources = True
+    assert app._sources(request, reader) == ([BOOK], [TALKS, BOOK])
+    assert "imported" in app._sources(request, {"role": "elevated"})[1]
+    browser = Mock()
+    browser.state.user = reader
+    db = graph(monkeypatch)
+    db.neighbors.return_value = []
+    app.search(request, browser)
+    lookup.assert_called_once_with("Why?", [BOOK], True)
+    assert db.neighbors.call_args.args[-1] == [TALKS, BOOK]
+    with pytest.raises(ValueError):
+        app.SearchRequest(question="Why?", effort="unlimited")
+
+
+@pytest.mark.parametrize(("effort", "depth", "seconds"), [("medium", 3, 45), ("high", 5, 120)])
+def test_hops_paths_and_evidence(monkeypatch, effort, depth, seconds):
+    db = graph(monkeypatch)
+
+    def neighbors(hits, seeds, collections, terms, visited):
+        n = int(seeds[0])
+        assert hits == [{"id": "p"}]
+        assert collections == [BOOK, TALKS]
+        assert n == len(visited)
+        row = relation(n, n, n + 1, TALKS if n % 2 else BOOK)
+        hidden = relation("private", n, 7, "imported")
+        return [row, row, hidden, relation(0, 0, 1)]
+
+    db.candidates.side_effect = neighbors
+    paths = []
+
+    async def rank(client, url, model, batch):
+        assert url == A and model == MODEL
+        candidate, = batch["candidates"]
+        paths.append(candidate["path"])
+        return [(5, 1, [1])]
+
+    monkeypatch.setattr(ranking, "rank", rank)
+    events = []
+    run = exploration.Exploration(initial(), [{"id": "p"}], [BOOK, TALKS], effort, MODEL,
+                                  asyncio.Event(), events.append)
+    assert seconds - 1 < run.deadline - monotonic() <= seconds
+    result = asyncio.run(run.run())
+    assert result["exploration_reason"] == "complete"
+    assert [len(p) for p in paths] == list(range(depth))
+    assert paths[-1][0] == ["0", "teaches", "1"]
+    assert len(result["graph"]["edges"]) == depth + 1
+    assert [p["id"] for p in result["passages"]] == ["p", *(f"evidence-{n}" for n in range(depth))]
+    assert [len(e["result"]["passages"]) for e in events if e["type"] == "hop"] == list(range(2, depth + 2))
+    ask_workers.commentary_models.assert_called_once_with(commentary.preferred_worker(), MODEL, None)
+    assert not worker_pools.snapshot()
+
+
+def test_rank_validates_each_pick_and_its_own_evidence():
+    picks = [
+        {"candidate_id": 1, "score": 5, "evidence_ids": [1, 2, 99]},
+        {"candidate_id": 2, "score": 5, "evidence_ids": [1]},
+        {"candidate_id": 99, "score": 5, "evidence_ids": [1]},
+        {"candidate_id": True, "score": 4, "evidence_ids": [1]},
+        {"candidate_id": 2, "score": 11, "evidence_ids": [2]},
+        {"candidate_id": 2, "score": 4, "evidence_ids": [2, 2]},
+    ]
+    response = Mock()
+    response.json.return_value = {"message": {"content": json.dumps({"picks": picks})}}
+    client = Mock(post=AsyncMock(return_value=response))
+    batch = {"candidates": [{"candidate_id": i, "evidence": [{"id": i}]} for i in [1, 2]]}
+    assert asyncio.run(ranking.rank(client, A, MODEL, batch)) == [(5, 1, [1]), (4, 2, [2])]
+    assert client.post.call_args.kwargs["json"]["model"] == MODEL
+
+
+def test_pool_retries_dropped_host_and_serializes_overlapping_searches(monkeypatch):
+    busy = set()
+    calls = []
+
+    async def rank(client, url, model, batch):
+        assert url not in busy
+        busy.add(url)
+        try:
+            calls.append((url, batch))
+            await asyncio.sleep(.01)
+            if url == A:
+                raise httpx.ConnectError("offline")
+            return [batch]
+        finally:
+            busy.remove(url)
+
+    monkeypatch.setattr(ranking, "rank", rank)
+
+    async def check():
+        stop = asyncio.Event()
+        deadline = monotonic() + 4
+        results = await asyncio.gather(*(
+            ranking.score(batches, [A, B], MODEL, deadline, stop, lambda *_: None)
+            for batches in ([1, 2], [3])
+        ))
+        assert sorted(results[0]) == [1, 2] and results[1] == [3]
+        assert (A, 1) in calls and (B, 1) in calls
+
+    asyncio.run(check())
+    assert not worker_pools.snapshot()
+
+
+def test_deadline_preserves_valid_batches_and_releases_all_hosts(monkeypatch):
+    closed = []
+
+    async def rank(client, url, model, batch):
+        if batch == 1:
+            return [batch]
+        try:
+            await asyncio.sleep(10)
+        finally:
+            closed.append(url)
+
+    monkeypatch.setattr(ranking, "rank", rank)
+    scores = asyncio.run(ranking.score([1, 2], [A, B], MODEL, monotonic() + .3, asyncio.Event(), lambda *_: None))
+    assert scores == [1] and closed
+    assert not worker_pools.snapshot()
+
+
+def test_stop_freezes_partial_hop_before_commentary(monkeypatch):
+    monkeypatch.setattr(app, "_MODE", "live")
+    db = graph(monkeypatch)
+    db.candidates.return_value = [relation(n, 0, n) for n in range(1, 22)]
+    started = []
+
+    async def rank(client, url, model, batch):
+        started.append(model)
+        if len(started) > 1:
+            await asyncio.sleep(10)
+        return [(5, 1, [1])]
+
+    monkeypatch.setattr(ranking, "rank", rank)
+    frozen = []
+
+    def answer(result, *, model, cancelled, report, emit):
+        assert not cancelled.is_set() and not worker_pools.snapshot()
+        frozen.append((result, model))
+        return {"explanation": [], "notice": "", "model": model}
+
+    monkeypatch.setattr(commentary, "answer", answer)
+
+    async def check():
+        updates = app._search_events(initial(), MODEL, hits=[{"id": "p"}], owner="reader",
+                                     collections=[BOOK], effort="high")
+        first = json.loads(await anext(updates))
+        assert first["result"] == initial() and not started
+        db.seeds.assert_not_called()
+        stop = app.StopRequest(search_id=first["search_id"])
+        browser = Mock()
+        browser.state.user = {"username": "other"}
+        with pytest.raises(HTTPException) as error:
+            await app.stop_exploration(stop, browser)
+        assert error.value.status_code == 404
+        browser.state.user = {"username": "reader"}
+        events = []
+        async for line in updates:
+            event = json.loads(line)
+            events.append(event)
+            if event.get("completed_batches") == 1 and event["active_workers"]:
+                await app.stop_exploration(stop, browser)
+        assert [e["type"] for e in events[-3:]] == ["hop", "writing", "commentary"]
+        assert events[-2]["reason"] == "stopped"
+        assert frozen[0][0]["passages"] == events[-3]["result"]["passages"]
+        assert stop.search_id not in app._active
+
+    asyncio.run(asyncio.wait_for(check(), 3))
+    assert started == [MODEL, MODEL]
+    assert [row["id"] for row in frozen[0][0]["passages"]] == ["p", "evidence-1"]
+    assert frozen[0][1] == MODEL and db.candidates.call_count == 1
+
+
+def test_missing_model_keeps_direct_evidence_without_substitution(monkeypatch):
+    db = graph(monkeypatch)
+    db.candidates.return_value = [relation(1, 0, 1)]
+    ask_workers.commentary_models.return_value = {}
+    rank = AsyncMock()
+    monkeypatch.setattr(ranking, "rank", rank)
+    run = exploration.Exploration(initial(), [{"id": "p"}], [BOOK], "medium", MODEL,
+                                  asyncio.Event(), lambda _: None)
+    result = asyncio.run(run.run())
+    assert result["exploration_reason"] == "unavailable"
+    assert result["passages"] == initial()["passages"]
+    rank.assert_not_called()
+
+
+def test_disconnect_aborts_ranking_without_starting_commentary(monkeypatch):
+    monkeypatch.setattr(app, "_MODE", "live")
+    db = graph(monkeypatch)
+    db.candidates.return_value = [relation(1, 0, 1)]
+    answer = Mock()
+    monkeypatch.setattr(commentary, "answer", answer)
+
+    async def blocked(*args):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(ranking, "rank", blocked)
+
+    async def check():
+        stream = app._search_events(initial(), MODEL, hits=[{"id": "p"}], owner="reader",
+                                    collections=[BOOK], effort="medium")
+        search_id = json.loads(await anext(stream))["search_id"]
+        async for line in stream:
+            if json.loads(line).get("active_workers"):
+                await stream.aclose()
+                break
+        assert search_id not in app._active
+
+    asyncio.run(asyncio.wait_for(check(), 2))
+    answer.assert_not_called()
+    assert not worker_pools.snapshot()
+
+
+def test_direct_passage_and_repeated_spans_keep_stable_citation_ids(monkeypatch):
+    graph(monkeypatch)
+    run = exploration.Exploration(initial(), [{"id": "p"}], [BOOK, TALKS], "medium", MODEL,
+                                  asyncio.Event(), lambda _: None)
+    first, second = relation(1, 0, 1), relation(2, 0, 2)
+    first["excerpts"][0]["direct_id"] = "p"
+    shared = relation(3, 0, 1, TALKS)["excerpts"][0]
+    first["excerpts"].append(shared)
+    second["excerpts"] = [{"direct_id": None, "excerpt": shared["excerpt"] | {"id": "different-id"}}]
+    candidates = run.candidates([first, second], {"0": []})
+    asyncio.run(run.merge({"hop": 1, "candidates": candidates, "scores": [
+        (4, 1, [1]), (5, 1, [2]), (4, 2, [3]),
+    ]}))
+    result = run.graph.snapshot()
+    assert [p["id"] for p in result["passages"]] == ["p", "evidence-3"]
+    assert result["passages"][0]["quote"] == "A seed"
+    assert [e["evidence"] for e in result["graph"]["edges"]] == [["p", "evidence-3"], ["evidence-3"]]

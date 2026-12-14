@@ -45,14 +45,29 @@ python3 -m scripts.worker_pools
 3. To restore it to that job, select its number again and confirm.
    Press Enter to refresh or `Q` to close. Use `--once` for a snapshot.
 
-An **Ask** request reserves a free Jupiter, Saturn, Venus, or Pluto for
-commentary. If all eligible hosts are busy, Ask holds one host while it finishes
-and checkpoints its current assignment. The other hosts can continue running.
-Ask releases its reservation when the answer finishes or the request fails.
-The browser and **Cluster Workers** show the wait. Set
-`LDS_STUDY_ASK_WAIT_SECONDS` to change the default 180-second wait.
-Ask routes explicit model selections only to hosts with that model. Older
-API clients that omit the model can still use the configured E4B-to-26B fallback.
+**Ask** uses the same host reservations for ranking, commentary and query
+encoding. Medium and High use a LangGraph workflow in the FastAPI process.
+Each hop reads up to 12 relationships per seed and ranks up to four batches
+of six candidates. A host handles one batch at a time across searches.
+Only hosts advertising the requested model receive inference requests. When
+a host fails, another can take the batch within the hop deadline. The six
+strongest supported relationships per hop can contribute evidence. Only new
+branches advance. A hop may time out before the overall exploration deadline.
+
+Commentary prefers Jupiter when available. Ask can reserve a busy worker
+while its current assignment finishes. The **Cluster Workers** menu shows
+the reservation. Set `LDS_STUDY_ASK_WAIT_SECONDS` to change the default
+180-second wait for a commentary worker.
+
+Run one Uvicorn process for the study UI. The active search IDs for Stop
+are local to that process. The host reservations use the shared SQLite
+registry on Jupiter. The browser posts `effort`, `expand`, `model` and
+`follow_other_sources` with the question and collections to
+`/api/search/stream`. Each newline contains one JSON event. The initial
+`retrieval` event includes a `search_id` when graph work is enabled. POST
+that ID as `{"search_id":"…"}` to `/api/search/stop` with the same account
+and the usual study request header. Keep the original stream open for
+`hop` snapshots, the `writing` transition and cited paragraphs.
 
 Closing the window leaves the selection in effect. Removing every worker
 pauses remaining work until you restore one. A job restart uses the workers

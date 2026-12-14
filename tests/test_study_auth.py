@@ -32,6 +32,7 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(retrieval, "search", lambda question, collections, expand: {
         "question": question, "passages": [], "graph_expanded": expand, "collections": collections,
     })
+    monkeypatch.setattr(retrieval, "lookup", lambda *args: (retrieval.search(*args), []))
     account(monkeypatch, "create", "Reader", "normal")
     account(monkeypatch, "create", "Editor", "elevated")
     assert S_IMODE(database.stat().st_mode) == 0o600

@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
-from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from queue import Empty, Queue
-from threading import Event, Thread
+from threading import Event
 from time import monotonic
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from scraper.study_ui import auth, commentary, imports_api, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
+from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
 from scraper.study_ui.sample import EDGES, EXPLANATION, NODES, PASSAGES, QUESTION
 
@@ -49,6 +50,8 @@ class SearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1200)
     collections: list[str] = Field(default_factory=lambda: list(retrieval.COLLECTIONS))
     expand: bool = True
+    effort: Effort = "low"
+    follow_other_sources: bool = False
     model: commentary.AskModel | None = None
 
 
@@ -78,7 +81,7 @@ def _search(request: SearchRequest) -> dict:
             if not endpoints & seeds:
                 continue
             for passage_id in edge["evidence"]:
-                if PASSAGES[passage_id]["collection"] in request.collections:
+                if request.follow_other_sources or PASSAGES[passage_id]["collection"] in request.collections:
                     origin.setdefault(passage_id, "graph")
 
     results = [
@@ -132,85 +135,164 @@ def workspace_data(request: Request) -> dict:
         notice = str(exc)
     collections = {key: name for key, name in retrieval.COLLECTIONS.items()
                    if key in ready and (elevated or key != "imported")}
-    default_model = os.getenv("LDS_STUDY_COMMENTARY_MODEL", commentary.DEFAULT_MODEL)
-    if default_model not in commentary.MODEL_OPTIONS:
-        default_model = commentary.DEFAULT_MODEL
     return {"mode": "live", "collections": collections, "collections_notice": notice,
-            "models": commentary.MODEL_OPTIONS, "default_model": default_model, "example": None,
+            "models": commentary.MODEL_OPTIONS, "default_model": commentary.default_model(), "example": None,
             "imports": elevated, "user": user}
+
+
+def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
+    if not request.question.strip():
+        raise HTTPException(422, "Enter a question to search.")
+    requested = request.collections
+    explicit = "collections" in request.model_fields_set
+    if set(requested) - retrieval.COLLECTIONS.keys():
+        raise HTTPException(422, "Select a supported source collection.")
+    elevated = user["role"] == "elevated"
+    if not elevated and "imported" in requested:
+        if explicit:
+            raise HTTPException(403, "Imported files require elevated access.")
+        requested = [key for key in requested if key != "imported"]
+    if _MODE == "sample":
+        return requested, list(SAMPLE_COLLECTIONS) if request.follow_other_sources else requested
+    ready = retrieval.ready_collections()
+    allowed = [key for key in retrieval.COLLECTIONS if key in ready and (elevated or key != "imported")]
+    selected = [key for key in requested if key in allowed]
+    if explicit and len(selected) != len(requested):
+        raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
+    return selected, allowed if request.follow_other_sources else selected
 
 
 @app.post("/api/search")
 def search(request: SearchRequest, browser: Request) -> dict:
-    if not request.question.strip():
-        raise HTTPException(422, "Enter a question to search.")
-    requested = request.collections
-    explicit_sources = "collections" in request.model_fields_set
-    if set(requested) - retrieval.COLLECTIONS.keys():
-        raise HTTPException(422, "Select a supported source collection.")
-    if "imported" in requested and browser.state.user["role"] != "elevated":
-        if explicit_sources:
-            raise HTTPException(403, "Imported files require elevated access.")
-        requested = [key for key in requested if key != "imported"]
-    if _MODE == "sample":
-        return _search(request.model_copy(update={"collections": requested}))
     try:
-        ready = retrieval.ready_collections()
-        collections = [key for key in requested if key in ready]
-        if explicit_sources and len(collections) != len(requested):
-            raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
-        return retrieval.search(request.question, collections, request.expand)
+        selected, allowed = _sources(request, browser.state.user)
+        if _MODE == "sample":
+            return _search(request.model_copy(update={"collections": selected}))
+        if not request.expand or request.effort == "low":
+            options = {"graph_collections": allowed} if request.follow_other_sources else {}
+            return retrieval.search(request.question, selected, request.expand, **options)
+        result, hits = retrieval.lookup(request.question, selected, True)
+        if not hits:
+            return result
+        run = Exploration(result, hits, allowed, request.effort, request.model or commentary.default_model(),
+                          asyncio.Event(), lambda event: None)
+        return asyncio.run(run.run())
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Live passage search failed", exc_info=True)
         raise HTTPException(503, str(exc)) from exc
 
 
-def _search_events(result: dict, model: commentary.AskModel | None = None) -> Iterator[str]:
-    yield json.dumps({"type": "retrieval", "result": result}, ensure_ascii=False) + "\n"
-    if _MODE == "sample" or not result["passages"]:
-        return
-    events = Queue()
-    cancelled = Event()
-    started = monotonic()
+# The workspace runs in a single FastAPI process. Stop targets the exploration
+# phase only. Disconnect also cancels commentary and releases search state.
+_active: dict[str, tuple[str, asyncio.Event]] = {}
 
-    def write_answer() -> None:
-        try:
-            explanation = commentary.answer(
-                result, model=model, cancelled=cancelled,
-                report=lambda message: events.put({"type": "status", "message": message}),
-                emit=lambda paragraph, model_name: events.put({
-                    "type": "commentary_paragraph", "paragraph": paragraph, "model": model_name,
-                }),
-            )
-        except AskWorkerUnavailable as exc:
-            explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
-        except Exception as exc:
-            _LOG.warning("Study commentary failed (%s)", type(exc).__name__)
-            explanation = {
-                "explanation": [], "model": "",
-                "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
-            }
-        events.put({"type": "commentary", **explanation})
 
-    Thread(target=write_answer, name="ask-commentary", daemon=True).start()
+class StopRequest(BaseModel):
+    search_id: str = Field(min_length=32, max_length=32)
+
+
+@app.post("/api/search/stop")
+async def stop_exploration(request: StopRequest, browser: Request) -> dict:
+    active = _active.get(request.search_id)
+    if active is None or active[0] != browser.state.user["username"]:
+        raise HTTPException(404, "This exploration is no longer active.")
+    active[1].set()
+    return {"stopped": True}
+
+
+def _write_answer(result, model, cancelled, send):
     try:
+        explanation = commentary.answer(
+            result, model=model, cancelled=cancelled,
+            report=lambda message: send({"type": "status", "message": message}),
+            emit=lambda paragraph, model_name: send({
+                "type": "commentary_paragraph", "paragraph": paragraph, "model": model_name,
+            }),
+        )
+    except AskWorkerUnavailable as exc:
+        explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
+    except Exception as exc:
+        _LOG.warning("Study commentary failed (%s)", type(exc).__name__)
+        explanation = {
+            "explanation": [], "model": "",
+            "notice": "Commentary is temporarily unavailable. The retrieved passages are ready to read.",
+        }
+    send({"type": "commentary", **explanation})
+
+
+def _line(event: dict) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+async def _search_events(result: dict, model=None, *, hits=None, collections=None, effort="low", owner=None):
+    explore = bool(hits and result["graph_expanded"])
+    initial = {"type": "retrieval", "result": result}
+    if _MODE == "sample" or not result["passages"]:
+        yield _line(initial)
+        return
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue()
+    cancelled = Event()
+    stop = asyncio.Event()
+    search_id = uuid4().hex
+    if explore:
+        initial["search_id"] = search_id
+        _active[search_id] = (owner, stop)
+    model = model or commentary.default_model()
+
+    async def produce():
+        frozen = result
+        if explore:
+            run = Exploration(result, hits, collections, effort, model, stop, events.put_nowait)
+            frozen = await run.run()
+            _active.pop(search_id, None)
+        events.put_nowait({"type": "writing", "message": "Writing the cited answer",
+                           "reason": frozen.get("exploration_reason"), "notice": frozen.get("graph_notice", "")})
+        await asyncio.to_thread(_write_answer, frozen, model, cancelled,
+                                lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
+
+    task = None
+    try:
+        yield _line(initial)
+        task = asyncio.create_task(produce())
+        started = monotonic()
         while True:
             try:
-                event = events.get(timeout=10)
-            except Empty:
-                event = {"type": "commentary_heartbeat", "elapsed_seconds": int(monotonic() - started)}
-            yield json.dumps(event, ensure_ascii=False) + "\n"
+                event = await asyncio.wait_for(events.get(), timeout=5)
+            except TimeoutError:
+                if task.done():
+                    task.result()
+                event = {"type": "heartbeat" if search_id in _active else "commentary_heartbeat",
+                         "elapsed_seconds": int(monotonic() - started)}
+            if event["type"] == "writing":
+                started = monotonic()
+            yield _line(event)
             if event["type"] == "commentary":
                 break
     finally:
+        _active.pop(search_id, None)
+        stop.set()
         cancelled.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 @app.post("/api/search/stream")
 def stream_search(request: SearchRequest, browser: Request) -> StreamingResponse:
+    try:
+        selected, allowed = _sources(request, browser.state.user)
+        if _MODE == "sample":
+            result, hits = _search(request.model_copy(update={"collections": selected})), []
+        else:
+            result, hits = retrieval.lookup(request.question, selected, request.expand)
+    except retrieval.RetrievalUnavailable as exc:
+        _LOG.warning("Live passage search failed", exc_info=True)
+        raise HTTPException(503, str(exc)) from exc
     return StreamingResponse(
-        _search_events(search(request, browser), request.model), media_type="application/x-ndjson",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        _search_events(result, request.model, hits=hits, collections=allowed, effort=request.effort,
+                       owner=browser.state.user["username"]),
+        media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 

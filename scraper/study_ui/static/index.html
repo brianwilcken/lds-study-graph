@@ -57,9 +57,23 @@
             <textarea id="question" name="question" rows="2" maxlength="1200" required
               placeholder="Ask about a passage, a teaching, or a connection"></textarea>
             <div class="composer-options">
-              <label class="toggle-label">
-                <input id="expand-graph" type="checkbox" role="switch" checked>
-                <span class="toggle-track" aria-hidden="true"></span>Follow graph connections
+              <div class="graph-options">
+                <label class="toggle-label">
+                  <input id="expand-graph" type="checkbox" role="switch" checked>
+                  <span class="toggle-track" aria-hidden="true"></span>Follow graph connections
+                </label>
+                <label class="toggle-label" id="other-sources-control" hidden>
+                  <input id="follow-other-sources" type="checkbox" role="switch">
+                  <span class="toggle-track" aria-hidden="true"></span>Follow connections into other sources
+                </label>
+              </div>
+              <label class="ask-model-label" id="effort-control" hidden>
+                Effort
+                <select id="ask-effort" name="effort">
+                  <option value="low">Low · 1 hop</option>
+                  <option value="medium">Medium · 3 hops · 45s</option>
+                  <option value="high">High · 5 hops · 120s</option>
+                </select>
               </label>
               <label class="ask-model-label" id="ask-model-control" hidden>
                 Model
@@ -67,7 +81,11 @@
               </label>
               <button id="ask-button" class="button primary" type="submit" disabled><span id="ask-label">Ask</span><span aria-hidden="true">↗</span></button>
             </div>
-            <p id="ask-worker-status" class="ask-worker-status" hidden></p>
+            <div class="ask-progress">
+              <p id="ask-worker-status" hidden></p>
+              <button id="stop-exploration" class="button quiet compact" type="button" hidden>Stop exploration</button>
+            </div>
+            <p id="exploration-notice" hidden></p>
           </form>
           <p id="search-status" class="sr-only" role="status"></p>
           <p id="search-error" class="notice notice-error" role="alert" hidden></p>

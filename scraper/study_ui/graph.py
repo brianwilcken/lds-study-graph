@@ -25,7 +25,7 @@ ORDER BY first_mention, entity.id
 RETURN hit.id AS passage_id, collect(entity{.id, .name, .type})[..3] AS entities
 """
 
-_NEIGHBORS = """
+_EVIDENCE = """
 UNWIND $seed_ids AS seed_id
 MATCH (seed:ConferenceEntity {id: seed_id})
 CALL (seed) {
@@ -42,7 +42,7 @@ CALL (seed) {
               <-[:HAS_CHUNK]-(document:CorpusDocument)
         WHERE chunk.collection IN $collections
         RETURN evidence{.id, .text, .chunk_id, .start, .end, .relationship_id,
-            kind: chunk.kind, collection: chunk.collection, title: document.title,
+            kind: chunk.kind, collection: chunk.collection, title: document.title, author: document.author,
             reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker} AS passage
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)
@@ -52,6 +52,9 @@ CALL (seed) {
         (passage.talk_id IS NULL AND passage.chunk_id = hit.chunk_id) OR
         (passage.talk_id = hit.talk_id AND passage.start >= hit.start AND passage.end <= hit.end)
         | hit.id]) AS match_id
+"""
+
+_NEIGHBORS = _EVIDENCE + """
     ORDER BY passage.id
     WITH source, target, relation, head(collect(match_id)) AS direct_id,
          head(collect(CASE WHEN match_id IS NULL THEN passage END)) AS extra
@@ -64,6 +67,29 @@ CALL (seed) {
 RETURN DISTINCT source, target, relationship_id, predicate, direct_id, extra
 ORDER BY direct_id IS NOT NULL DESC, relationship_id
 LIMIT 16
+"""
+
+
+# Keep one supporting span per source for each relationship, including spans
+# outside the original hits. Prefer question terms when cutting down large hubs.
+_CANDIDATES = _EVIDENCE + """
+    WHERE NOT relation.id IN $visited
+    WITH source, target, relation, passage, match_id,
+         toLower(source.name + ' ' + target.name + ' ' + relation.predicate + ' ' + passage.text) AS words
+    WITH source, target, relation, passage, match_id,
+         size([term IN $terms WHERE words CONTAINS term]) AS relevance
+    ORDER BY relevance DESC, match_id IS NOT NULL DESC, passage.id
+    WITH source, target, relation, passage.collection AS collection,
+         head(collect({direct_id: match_id, excerpt: passage})) AS support, max(relevance) AS score
+    ORDER BY score DESC, collection
+    WITH source, target, relation, collect(support)[..3] AS excerpts, max(score) AS relevance
+    ORDER BY relevance DESC, relation.id
+    LIMIT 12
+    RETURN source{.id, .name, .type} AS source, target{.id, .name, .type} AS target,
+           relation.id AS relationship_id, relation.predicate AS predicate, excerpts, relevance
+}
+RETURN DISTINCT source, target, relationship_id, predicate, excerpts, relevance
+ORDER BY relevance DESC, relationship_id
 """
 
 
@@ -99,6 +125,10 @@ class PassageGraph:
 
     def neighbors(self, hits: list[dict], seed_ids: list[str], collections: list[str]) -> list[dict]:
         return self._read(_NEIGHBORS, hits=hits, seed_ids=seed_ids, collections=collections)
+
+    def candidates(self, hits, seed_ids, collections, terms, visited) -> list[dict]:
+        return self._read(_CANDIDATES, hits=hits, seed_ids=seed_ids, collections=collections,
+                          terms=terms, visited=visited)
 
     def published_chunks(self, collections: list[str]) -> dict[str, set[str]]:
         rows = self._read(

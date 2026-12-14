@@ -5,6 +5,7 @@ const graphs = { ask: null, editor: null };
 let mode;
 let editorResult;
 let selectedId;
+let explorationId;
 let elevated = false;
 let importsEnabled = false;
 let importRefresh;
@@ -186,16 +187,16 @@ function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
   showCommentaryNotice(notice);
 }
 
-function renderResult(result) {
+function renderResult(result, append = false) {
   if (mode === "live") {
     editorResult = result;
-    selectedId = null;
+    if (!append) selectedId = null;
     byId("graph-selection").replaceChildren();
     graphs.editor?.destroy();
     graphs.editor = null;
   }
   const passages = byId("passages");
-  passages.replaceChildren();
+  if (!append) passages.replaceChildren();
   const numbers = new Map(result.passages.map((passage, index) => [passage.id, index + 1]));
   const resultTotal = result.passages.length;
   const count = resultTotal ? `${resultTotal} passage${resultTotal === 1 ? "" : "s"}` : "";
@@ -206,9 +207,8 @@ function renderResult(result) {
   empty.hidden = resultTotal > 0;
   empty.textContent = "No matching passages in the selected sources.";
   showGraphEmpty("ask", result);
-  renderExplanation(result.explanation, numbers, mode === "live" && resultTotal ? "Generating commentary…" : "",
-    mode === "sample" ? count : "");
-  for (const passage of result.passages) {
+  if (!append) renderExplanation(result.explanation, numbers, "", mode === "sample" ? count : "");
+  for (const passage of result.passages.slice(passages.childElementCount)) {
     const card = element("article", "", "passage");
     card.id = "passage-" + passage.id;
     const top = element("div", "", "passage-top");
@@ -651,6 +651,28 @@ function bindImports() {
   window.setInterval(refreshImports, 3500);
 }
 
+function updateGraphOptions() {
+  const disabled = !byId("expand-graph").checked;
+  byId("follow-other-sources").disabled = disabled;
+  byId("ask-effort").disabled = disabled;
+}
+
+async function stopExploration() {
+  const button = byId("stop-exploration");
+  const searchId = explorationId;
+  if (!searchId || button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Stopping…";
+  try {
+    await request("/api/search/stop", { search_id: searchId });
+  } catch (error) {
+    if (searchId !== explorationId) return;
+    showError("search-error", error.message);
+    button.disabled = false;
+    button.textContent = "Stop exploration";
+  }
+}
+
 async function submitSearch(event) {
   event.preventDefault();
   showError("search-error");
@@ -661,6 +683,11 @@ async function submitSearch(event) {
   }
   const button = byId("ask-button");
   const workerStatus = byId("ask-worker-status");
+  const stop = byId("stop-exploration");
+  const graphNotice = byId("exploration-notice");
+  graphNotice.hidden = true;
+  stop.disabled = false;
+  stop.textContent = "Stop exploration";
   button.disabled = true;
   byId("ask-label").textContent = "Searching…";
   byId("search-status").textContent = "Searching passages.";
@@ -673,31 +700,58 @@ async function submitSearch(event) {
       question: byId("question").value,
       collections,
       expand: byId("expand-graph").checked,
+      effort: byId("ask-effort").value,
+      follow_other_sources: byId("expand-graph").checked && byId("follow-other-sources").checked,
       ...(byId("ask-model").value ? { model: byId("ask-model").value } : {}),
     })) {
       if (update.type === "retrieval") {
         numbers = renderResult(update.result);
         waitingForCommentary = mode === "live" && numbers.size > 0;
-        if (waitingForCommentary) byId("ask-label").textContent = "Writing commentary…";
+        explorationId = update.search_id;
+        if (explorationId) {
+          stop.hidden = false;
+          byId("ask-label").textContent = "Exploring…";
+          byId("ask-graph-empty").textContent = "Looking for graph connections…";
+        }
+      } else if (update.type === "exploration_progress") {
+        const parts = [`Hop ${update.hop} of ${update.max_hops}`];
+        if (update.total_batches) {
+          parts.push(`${update.completed_batches}/${update.total_batches} batches complete`);
+          parts.push(update.active_workers.length ? update.active_workers.join(", ") : "No active workers");
+        } else {
+          parts.push("Finding connections…");
+        }
+        parts.push(`${update.evidence_found} new passage${update.evidence_found === 1 ? "" : "s"}`);
+        workerStatus.hidden = false;
+        workerStatus.textContent = parts.join(" · ");
+        byId("search-status").textContent = workerStatus.textContent;
+      } else if (update.type === "hop") {
+        numbers = renderResult(update.result, true);
+      } else if (update.type === "writing") {
+        explorationId = null;
+        stop.hidden = true;
+        showGraphEmpty("ask", editorResult);
+        graphNotice.textContent = update.notice;
+        graphNotice.hidden = !update.notice;
+        byId("explanation-title").textContent = update.message;
+        byId("ask-label").textContent = "Writing…";
+        byId("search-status").textContent = update.message;
+        workerStatus.hidden = true;
+        showCommentaryNotice("Preparing commentary…");
       } else if (update.type === "status") {
         commentaryStatus = update.message;
-        byId("ask-label").textContent = "Working…";
         byId("search-status").textContent = update.message;
-        workerStatus.textContent = update.message;
-        workerStatus.hidden = false;
         if (waitingForCommentary) showCommentaryNotice(update.message);
       } else if (update.type === "commentary_paragraph" && waitingForCommentary) {
+        byId("explanation-title").textContent = "Commentary";
         appendExplanation(update.paragraph, numbers);
         byId("explanation-meta").textContent = update.model;
         streamedParagraphs++;
         commentaryStatus = "Receiving commentary…";
-        workerStatus.textContent = commentaryStatus;
         showCommentaryNotice(commentaryStatus);
         byId("search-status").textContent = `Commentary paragraph ${streamedParagraphs} ready.`;
       } else if (update.type === "commentary_heartbeat" && waitingForCommentary) {
         const elapsed = `${commentaryStatus} · ${update.elapsed_seconds}s elapsed`;
-        workerStatus.textContent = elapsed;
-        workerStatus.hidden = false;
         showCommentaryNotice(elapsed);
       } else if (update.type === "commentary" && numbers) {
         for (const paragraph of update.explanation.slice(streamedParagraphs)) appendExplanation(paragraph, numbers);
@@ -721,6 +775,9 @@ async function submitSearch(event) {
     }
   } finally {
     workerStatus.hidden = true;
+    stop.hidden = true;
+    explorationId = null;
+    if (mode === "live") byId("explanation-title").textContent = "Commentary";
     byId("ask-label").textContent = "Ask";
     button.disabled = false;
   }
@@ -766,6 +823,9 @@ async function signOut() {
 
 async function start() {
   byId("ask-form").addEventListener("submit", submitSearch);
+  byId("expand-graph").addEventListener("change", updateGraphOptions);
+  byId("stop-exploration").addEventListener("click", stopExploration);
+  updateGraphOptions();
   byId("sign-out").addEventListener("click", signOut);
   byId("preview-button").addEventListener("click", previewRemoval);
   byId("graph-selection").addEventListener("change", (event) => {
@@ -795,6 +855,8 @@ async function start() {
       bindImports();
     }
     const isSample = mode === "sample";
+    byId("other-sources-control").hidden = isSample;
+    byId("effort-control").hidden = isSample;
     if (workspace.models) {
       const selector = byId("ask-model");
       for (const [id, title] of Object.entries(workspace.models)) {

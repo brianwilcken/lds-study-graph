@@ -1,3 +1,4 @@
+import asyncio
 import json
 from contextlib import nullcontext
 from threading import Event
@@ -220,7 +221,7 @@ def test_commentary_citations_resolve_only_to_provided_passages(monkeypatch):
         }]},
     }
     entries = [
-        {"text": "Alma distinguishes faith from perfect knowledge [1, 99].", "citations": [1, 1]},
+        {"text": "Alma distinguishes faith from perfect knowledge [1, 99] (4).", "citations": [1, 1]},
         {"text": "A paragraph citing a missing source.", "citations": [2, 99]},
         {"text": "Alma compares the word to a seed.", "citations": [2]},
     ]
@@ -271,16 +272,20 @@ def test_commentary_stream_returns_retrieval_before_any_model_call(monkeypatch):
     monkeypatch.setattr(commentary, "answer", answer)
     result = {"question": "Faith", "passages": [{"id": "passage"}], "graph": {"nodes": [], "edges": []}}
 
-    updates = study_app._search_events(result, "gemma4:12b")
-    assert json.loads(next(updates)) == {"type": "retrieval", "result": result}
-    answer.assert_not_called()
-    status = json.loads(next(updates))
-    assert status["type"] == "status"
-    assert "Saturn" in status["message"]
-    failed = json.loads(next(updates))
-    assert failed["type"] == "commentary"
-    assert not failed["explanation"] and "unavailable" in failed["notice"]
-    assert list(updates) == []
+    async def check():
+        updates = study_app._search_events(result, "gemma4:12b")
+        assert json.loads(await anext(updates)) == {"type": "retrieval", "result": result}
+        answer.assert_not_called()
+        assert json.loads(await anext(updates))["type"] == "writing"
+        status = json.loads(await anext(updates))
+        assert status["type"] == "status"
+        assert "Saturn" in status["message"]
+        failed = json.loads(await anext(updates))
+        assert failed["type"] == "commentary"
+        assert not failed["explanation"] and "unavailable" in failed["notice"]
+        assert [item async for item in updates] == []
+
+    asyncio.run(check())
 
 
 def test_commentary_stream_preserves_complete_paragraphs_on_truncation(monkeypatch):
@@ -314,12 +319,17 @@ def test_search_delivers_a_paragraph_before_commentary_completes(monkeypatch):
 
     monkeypatch.setattr(commentary, "answer", answer)
     result = {"question": "Faith", "passages": [{"id": "p1"}]}
-    updates = study_app._search_events(result)
-    assert json.loads(next(updates))["type"] == "retrieval"
-    assert json.loads(next(updates)) == {"type": "commentary_paragraph", "paragraph": paragraph, "model": "gemma4:e4b"}
-    finish.set()
-    assert json.loads(next(updates))["type"] == "commentary"
-    assert list(updates) == []
+
+    async def check():
+        updates = study_app._search_events(result)
+        assert json.loads(await anext(updates))["type"] == "retrieval"
+        assert json.loads(await anext(updates))["type"] == "writing"
+        assert json.loads(await anext(updates)) == {"type": "commentary_paragraph", "paragraph": paragraph, "model": "gemma4:e4b"}
+        finish.set()
+        assert json.loads(await anext(updates))["type"] == "commentary"
+        assert [item async for item in updates] == []
+
+    asyncio.run(check())
 
 
 @pytest.mark.parametrize("model", ["gemma4:e4b", "gemma4:12b", "gemma4:26b"])

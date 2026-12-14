@@ -174,83 +174,109 @@ def _passage(passage_id: str, payload: dict, origin: str, titles: dict[str, str]
     }
 
 
-def _expand(
-    session: requests.Session, points: list[dict], passages: dict[str, dict], collections: list[str],
-    titles: dict[str, str] | None = None,
-) -> dict:
-    hits = [{
-        "id": str(point["id"]),
-        **{key: point["payload"].get(key) for key in ("chunk_id", "talk_id", "start", "end")},
-    } for point in points]
-    db = PassageGraph(session)
-    seeds = db.seeds(hits)
-    nodes, edges = {}, []
+class EvidenceGraph:
+    """Build append-only snapshots so passage numbers stay stable across hops."""
 
-    def entity_node(entity: dict) -> str:
+    def __init__(self, result: dict, collections: list[str]):
+        self.result = result
+        self.collections = collections
+        self.titles = {}
+        self.passages = {row["id"]: row for row in result["passages"]}
+        self.nodes = {}
+        self.edges = {}
+
+    def load_titles(self):
+        if "imported" in self.collections:
+            self.titles = source_titles(import_root())
+
+    def entity(self, entity: dict) -> str:
         node_id = f'entity-{entity["id"]}'
-        nodes[node_id] = {
+        self.nodes[node_id] = {
             "id": node_id, "label": entity["name"], "kind": "entity", "type": entity["type"],
         }
         return node_id
 
-    def passage_node(passage_id: str) -> str:
-        passage = passages[passage_id]
-        node_id = f"passage-{passage_id}"
-        nodes[node_id] = {
-            "id": node_id, "label": passage["title"], "kind": passage["kind"], "passage_id": passage_id,
+    def start(self, seeds: list[dict]) -> dict:
+        frontier = {}
+        for seed in seeds:
+            passage_id = seed["passage_id"]
+            passage = self.passages[passage_id]
+            for entity in seed["entities"]:
+                frontier[entity["id"]] = []
+                source = f"passage-{passage_id}"
+                self.nodes[source] = {
+                    "id": source, "label": passage["title"], "kind": passage["kind"], "passage_id": passage_id,
+                }
+                target = self.entity(entity)
+                key = f"mention-{source}-{target}"
+                self.edges[key] = {
+                    "id": key, "source": source, "target": target, "label": "mentions", "evidence": [passage_id],
+                }
+        return frontier
+
+    def connect(self, row: dict, evidence: list[str]):
+        key = f'relationship-{row["relationship_id"]}'
+        self.edges[key] = {
+            "id": key, "source": self.entity(row["source"]), "target": self.entity(row["target"]),
+            "label": row["predicate"].replace("_", " "), "evidence": evidence,
         }
-        return node_id
 
-    seed_ids = set()
-    for seed in seeds:
-        passage_id = seed["passage_id"]
-        for entity in seed["entities"]:
-            seed_ids.add(entity["id"])
-            source, target = passage_node(passage_id), entity_node(entity)
-            edges.append({
-                "id": f"mention-{source}-{target}", "source": source, "target": target,
-                "label": "mentions", "evidence": [passage_id],
-            })
-
-    expanded = {}
-    if seed_ids:
-        for row in db.neighbors(hits, sorted(seed_ids), collections):
-            evidence = [row["direct_id"]] if row["direct_id"] else []
-            if extra := row["extra"]:
-                passage_id = f'evidence-{extra["id"]}'
-                if passage_id not in expanded and len(expanded) < _EXPANSION_LIMIT:
-                    expanded[passage_id] = _passage(passage_id, extra, "graph", titles)
-                if passage_id in expanded:
-                    evidence.append(passage_id)
-            if evidence:
-                edges.append({
-                    "id": f'relationship-{row["relationship_id"]}',
-                    "source": entity_node(row["source"]), "target": entity_node(row["target"]),
-                    "label": row["predicate"].replace("_", " "), "evidence": evidence,
-                })
-    passages.update(expanded)
-    return {"nodes": list(nodes.values()), "edges": edges}
+    def snapshot(self) -> dict:
+        return self.result | {
+            "passages": list(self.passages.values()),
+            "graph": {"nodes": list(self.nodes.values()), "edges": list(self.edges.values())},
+        }
 
 
-def search(question: str, collections: list[str], expand: bool) -> dict:
+def expand_low(result: dict, hits: list[dict], collections: list[str]) -> dict:
+    graph = EvidenceGraph(result, collections)
+    graph.load_titles()
+    with requests.Session() as session:
+        session.trust_env = False
+        db = PassageGraph(session)
+        seed_ids = graph.start(db.seeds(hits))
+        if seed_ids:
+            for row in db.neighbors(hits, sorted(seed_ids), collections):
+                evidence = [row["direct_id"]] if row["direct_id"] in graph.passages else []
+                extra = row["extra"]
+                if extra and extra["collection"] in collections:
+                    passage_id = f'evidence-{extra["id"]}'
+                    if len(graph.passages) - len(result["passages"]) < _EXPANSION_LIMIT:
+                        graph.passages[passage_id] = _passage(passage_id, extra, "graph", graph.titles)
+                    if passage_id in graph.passages:
+                        evidence.append(passage_id)
+                if evidence:
+                    graph.connect(row, evidence)
+    return graph.snapshot()
+
+
+def lookup(question: str, collections: list[str], expand: bool) -> tuple[dict, list[dict]]:
     result = {
         "question": question, "passages": [], "explanation": [],
         "graph": {"nodes": [], "edges": []}, "graph_notice": "", "graph_expanded": expand,
     }
     if not collections:
-        return result
+        return result, []
     titles = source_titles(import_root()) if "imported" in collections else {}
     with requests.Session() as session:
         session.trust_env = False
         points = _retrieve(session, question.strip(), collections)
-        passages = {
-            str(point["id"]): _passage(str(point["id"]), point["payload"], "search", titles) for point in points
-        }
-        if expand and points:
-            try:
-                result["graph"] = _expand(session, points, passages, collections, titles)
-            except _SERVICE_ERRORS:
-                _LOG.warning("Neo4j graph expansion failed", exc_info=True)
-                result["graph_notice"] = "Graph connections are unavailable. Showing passage search results."
-        result["passages"] = list(passages.values())
+    hits = []
+    for point in points:
+        payload = point["payload"]
+        if payload["collection"] in collections:
+            passage_id = str(point["id"])
+            result["passages"].append(_passage(passage_id, payload, "search", titles))
+            hits.append({"id": passage_id, **{k: payload.get(k) for k in ("chunk_id", "talk_id", "start", "end")}})
+    return result, hits
+
+
+def search(question: str, collections: list[str], expand: bool, *, graph_collections=None) -> dict:
+    result, hits = lookup(question, collections, expand)
+    if expand and hits:
+        try:
+            return expand_low(result, hits, graph_collections if graph_collections is not None else collections)
+        except _SERVICE_ERRORS:
+            _LOG.warning("Neo4j graph expansion failed", exc_info=True)
+            result["graph_notice"] = "Graph connections are unavailable. Showing passage search results."
     return result
