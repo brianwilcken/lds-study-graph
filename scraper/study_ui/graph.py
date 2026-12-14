@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 import requests
 
+from scraper.study_ui import document_access
+
 
 # Both entry and expansion require a visible source, before any ordering,
 # aggregation or limits. A shared entity ID alone never authorizes a path.
@@ -148,10 +150,12 @@ class PassageGraph:
         self.auth = (username, password)
 
     def _read(self, statement: str, **parameters) -> list[dict]:
+        document_access.check()
         response = self.session.post(
             self.url, auth=self.auth, allow_redirects=False, timeout=(3, 12),
             json={"statement": statement, "parameters": parameters, "accessMode": "Read"},
         )
+        document_access.check()
         response.raise_for_status()
         result = response.json()
         if errors := result.get("errors"):

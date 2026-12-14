@@ -145,7 +145,7 @@
                 </label>
                 <label class="toggle-label" id="other-sources-control" hidden>
                   <input id="follow-other-sources" type="checkbox" role="switch">
-                  <span class="toggle-track" aria-hidden="true"></span>Follow connections into other sources, including my library
+                  <span class="toggle-track" aria-hidden="true"></span>Follow connections into other sources, including my library and shared documents
                 </label>
               </div>
               <label class="ask-model-label" id="effort-control" hidden>
@@ -255,7 +255,7 @@
         <section id="library-view" aria-labelledby="library-heading" hidden>
           <header class="page-heading">
             <h1 id="library-heading">My library</h1>
-            <p>Only you can open these saved copies. Once a document is searchable, select it under My library in Ask.</p>
+            <p>Your documents are private until you share them. Select searchable documents in Ask.</p>
           </header>
           <section id="library-drop" class="card import-drop" aria-labelledby="library-drop-label">
             <div>
@@ -278,7 +278,7 @@
           <p id="library-error" class="notice notice-error" role="alert" hidden></p>
           <section class="card" aria-labelledby="documents-heading">
             <div class="card-heading">
-              <h2 id="documents-heading">Private documents</h2>
+              <h2 id="documents-heading">Documents</h2>
               <button id="library-refresh" type="button" class="button quiet compact">Refresh</button>
             </div>
             <p id="library-empty" class="import-empty">No documents yet.</p>
@@ -334,6 +334,23 @@
       </main>
     </div>
   </div>
+
+  <dialog id="share-dialog" aria-labelledby="share-heading">
+    <div class="dialog-heading">
+      <h2 id="share-heading">Share document</h2>
+      <form method="dialog"><button class="button icon-button" aria-label="Close sharing dialog">×</button></form>
+    </div>
+    <h3 id="share-title"></h3>
+    <p class="dialog-note">Readers can open, download, search and cite this document. Your research stays private.
+      Revoking access preserves saved excerpts, citations and commentary.</p>
+    <form id="share-form">
+      <label class="field-label" for="share-username">Researcher’s username</label>
+      <input id="share-username" maxlength="128" autocomplete="off" required autofocus>
+      <div class="dialog-actions"><button id="share-add" class="button primary" type="submit">Grant read-only access</button></div>
+    </form>
+    <p id="share-error" class="notice notice-error" role="alert" hidden></p>
+    <div id="share-list" aria-live="polite"></div>
+  </dialog>
 
   <dialog id="rename-import-dialog" aria-labelledby="rename-import-heading">
     <div class="dialog-heading">

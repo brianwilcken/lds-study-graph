@@ -39,7 +39,8 @@ async function checkResponse(response) {
   if (response.status === 401) location.replace("/login");
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(typeof error.detail === "string" ? error.detail : "The workspace could not complete the request.");
+    const message = typeof error.detail === "string" ? error.detail : "The workspace could not complete the request.";
+    throw Object.assign(new Error(message), { status: response.status });
   }
   return response;
 }
@@ -196,11 +197,16 @@ function passageCard(passage, number, saved = false) {
   const top = element("div", "", "passage-top");
   const heading = element("h3");
   heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
+  const acquisition = passage.source?.acquisition;
+  const library = acquisition ? "Shared by " + acquisition.owner : passage.collection === "personal" ? "My library" : "";
   const origin = passage.origin === "graph" ? element("span",
-    passage.collection === "personal" ? "My library · Graph connection" : "Graph connection", "origin graph-origin")
-    : element("span", passage.collection === "personal" ? "My library" : "Search match", "origin");
+    [library, "Graph connection"].filter(Boolean).join(" · "), "origin graph-origin")
+    : element("span", library || "Search match", "origin");
   top.append(heading, origin);
   card.append(top);
+  if (passage.access_revoked) {
+    card.append(element("p", "Access withdrawn. This saved excerpt and its citation remain available.", "passage-meta"));
+  }
   if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
   const excerpt = !saved && mode === "live" && passage.quote.length > 460
     ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
@@ -218,6 +224,9 @@ function passageCard(passage, number, saved = false) {
     details.append(element("summary", "Source details"));
     for (const [label, value] of [
       ["Collection", passage.collection],
+      ["Grant", acquisition?.grant_id],
+      ["Access granted", acquisition && new Date(acquisition.granted_at).toLocaleString()],
+      ["Excerpt saved", acquisition && new Date(acquisition.acquired_at).toLocaleString()],
       ["Reference", source.reference], ["Edition", source.edition], ["Date", source.date],
       ["Document", source.document_id || source.talk_id], ["Chunk", source.chunk_id],
       ["Source revision", source.source_revision],
@@ -339,7 +348,7 @@ function historyRow(session) {
     ? "Other permitted sources included" : "Selected sources only";
   for (const [label, value] of [
     ["Sources", [names(settings.collections), ...Object.values(settings.documents || {}).map(
-      (doc) => "My library · " + doc.title)].filter(Boolean).join(", ") || "None available"],
+      (doc) => (doc.grant ? "Shared by " + doc.grant.owner : "My library") + " · " + doc.title)].filter(Boolean).join(", ") || "None available"],
     ["Graph", graph],
     ...(settings.graph_documents ? [["Library graph scope",
       Object.values(settings.graph_documents).map((doc) => doc.title).join(", ")]] : []),
@@ -891,6 +900,53 @@ async function submitImportUrl(event) {
 let libraryRequest = 0;
 let libraryTimer;
 
+function openSharing(item) {
+  const dialog = byId("share-dialog");
+  const form = byId("share-form");
+  const username = byId("share-username");
+  const list = byId("share-list");
+  const path = "/api/library/" + item.id + "/grants";
+  byId("share-title").textContent = item.title || item.name;
+  form.reset();
+  list.replaceChildren();
+  dialog.showModal();
+
+  async function update(action, body) {
+    showError("share-error");
+    for (const button of dialog.querySelectorAll("#share-add, #share-list button")) button.disabled = true;
+    try {
+      if (action) await request(action, body);
+      const { grants } = await request(path);
+      if (form.onsubmit !== grant) return;
+      list.replaceChildren(...grants.map(({ recipient, granted_at, grant_id }) => {
+        const row = element("div", "", "grant-row");
+        const label = element("div", recipient);
+        label.append(element("p", "Read only since " + new Date(granted_at).toLocaleString(), "dialog-note"));
+        const revoke = element("button", "Revoke", "button quiet compact");
+        revoke.setAttribute("aria-label", "Revoke access for " + recipient);
+        revoke.onclick = () => update(path + "/" + grant_id + "/revoke", {});
+        row.append(label, revoke);
+        return row;
+      }));
+      if (!grants.length) list.append(element("p", "Only you have access.", "dialog-note"));
+      if (action === path) form.reset();
+    } catch (error) {
+      if (form.onsubmit === grant) showError("share-error", error.message);
+    } finally {
+      if (form.onsubmit === grant) {
+        for (const button of dialog.querySelectorAll("#share-add, #share-list button")) button.disabled = false;
+      }
+    }
+  }
+
+  function grant(event) {
+    event.preventDefault();
+    update(path, { recipient: username.value.trim() });
+  }
+  form.onsubmit = grant;
+  update();
+}
+
 function documentRow(item) {
   const labels = { queued: "Queued", preparing: "Preparing", ready: item.searchable ? "Searchable" : "Indexing",
     failed: "Failed" };
@@ -928,12 +984,22 @@ function documentRow(item) {
   if (item.notice) description.append(element("p", item.notice, item.state === "failed" ? "import-problem" : "import-detail"));
   const badge = element("span", labels[item.state], "import-badge");
   badge.dataset.state = item.state === "ready" && !item.searchable ? "preparing" : item.state;
+  if (item.shared_by) {
+    description.append(element("p", "Shared by " + item.shared_by + " · Read only since " +
+      new Date(item.granted_at).toLocaleString(), "import-detail"));
+    row.append(description, badge);
+    return row;
+  }
   const rename = element("button", "Rename", "button quiet compact");
   rename.type = "button";
   rename.setAttribute("aria-label", "Rename " + link.textContent);
   rename.onclick = () => openImportRename({ ...item, personal: true });
   const actions = element("div", "", "import-row-actions");
-  actions.append(rename);
+  const share = element("button", "Share", "button quiet compact");
+  share.type = "button";
+  share.setAttribute("aria-label", "Share " + link.textContent);
+  share.onclick = () => openSharing(item);
+  actions.append(rename, share);
   if (item.state === "failed" || retryGraph) {
     const retry = element("button", retryGraph ? "Retry graph" : "Retry", "button quiet compact");
     retry.type = "button";
@@ -1091,6 +1157,16 @@ async function submitSearch(event) {
       follow_other_sources: byId("expand-graph").checked && byId("follow-other-sources").checked,
       ...(byId("ask-model").value ? { model: byId("ask-model").value } : {}),
     })) {
+      if (update.type === "access_changed") {
+        showError("search-error", update.notice);
+        byId("search-status").textContent = update.notice;
+        if (numbers) {
+          showGraphEmpty("ask", editorResult);
+          showCommentaryNotice("Open History to review what was saved before access changed.");
+        }
+        await loadLiveSources();
+        return;
+      }
       if (update.type === "retrieval") {
         numbers = renderResult(update.result);
         waitingForCommentary = mode === "live" && numbers.size > 0;
@@ -1150,6 +1226,7 @@ async function submitSearch(event) {
     }
     if (waitingForCommentary || !numbers) throw new Error("The search connection was interrupted.");
   } catch (error) {
+    if (mode === "live" && [404, 409].includes(error.status)) await loadLiveSources();
     if (waitingForCommentary) {
       const notice = "The connection was interrupted. Open History to review the saved results.";
       if (explorationId) showGraphEmpty("ask", editorResult);
@@ -1256,7 +1333,10 @@ function renderSources(workspace) {
     }
     filters.append(...labels);
   }
-  group("My library", "document", documents);
+  const shared = workspace.shared_documents || {};
+  group("My library", "document", documents.filter(([id]) => !shared[id]));
+  group("Shared with me", "document", documents.filter(([id]) => shared[id])
+    .map(([id, title]) => [id, title + " · " + shared[id]]));
   group("Central sources", "collection", sources);
 }
 

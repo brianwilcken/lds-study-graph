@@ -380,12 +380,14 @@ dialog::backdrop { background: #10271f70; }
 .import-meter { display: block; width: 100%; min-width: 105px; height: 8px; margin-top: 6px; accent-color: var(--green); }
 .import-count { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .import-row-actions { display: grid; justify-items: start; gap: 5px; }
-#rename-import-form { margin-top: 12px; }
-#rename-import-title, #import-web-url {
+#share-title, #share-list { margin-top: 12px; overflow-wrap: anywhere; }
+.grant-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+#share-form, #rename-import-form { margin-top: 12px; }
+#share-username, #rename-import-title, #import-web-url {
   display: block; border: 1px solid var(--line); border-radius: 6px;
   padding: 7px 8px; color: var(--ink); background: var(--surface);
 }
-#rename-import-title { width: 100%; margin-top: 4px; }
+#share-username, #rename-import-title { width: 100%; margin-top: 4px; }
 @media (max-width: 520px) {
   .navigation { display: grid; grid-template-columns: repeat(2, 1fr); }
   .breadcrumb { display: none; }

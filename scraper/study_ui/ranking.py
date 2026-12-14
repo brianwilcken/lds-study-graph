@@ -8,7 +8,7 @@ from time import monotonic
 import httpx
 from pydantic import BaseModel, Field, StrictInt
 
-from scraper.study_ui import ask_workers, audit
+from scraper.study_ui import ask_workers, audit, document_access
 from scripts.worker_pools import ASK_POOL, worker_pool
 
 _LOG = logging.getLogger(__name__)
@@ -94,7 +94,9 @@ async def score(batches, hosts, model, deadline, stop, report):
                         audit.report("dispatch", index=index, worker=ask_workers.worker_name(url), model=model)
                         progress()
                         try:
+                            await asyncio.to_thread(document_access.check)
                             picks = await rank(client, url, model, batch)
+                            await asyncio.to_thread(document_access.check)
                         except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
                             _LOG.warning("Ranking failed on %s", ask_workers.worker_name(url), exc_info=True)
                             audit.report("batch_end", index=index, outcome="failed")

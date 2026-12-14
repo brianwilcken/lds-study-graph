@@ -12,7 +12,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, StrictInt
 
-from scraper.study_ui import ask_workers, audit
+from scraper.study_ui import ask_workers, audit, document_access
 
 DEFAULT_MODEL = "gemma4:e4b"
 AskModel = Literal["gemma4:e4b", "gemma4:12b", "gemma4:26b"]
@@ -163,6 +163,7 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
     async def read():
         nonlocal complete
         async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(180, connect=3)) as client:
+            document_access.check()
             async with client.stream(
                 "POST", f"{url}/api/chat",
                 json={

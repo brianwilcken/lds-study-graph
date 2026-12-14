@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth
+from scraper.study_ui import audit, auth, document_access
 
 router = APIRouter(prefix="/api/research")
 
@@ -75,6 +75,7 @@ class Run:
     revision_id: str
     access_role: str
     record: dict
+    access: document_access.Access
     model: str | None = None
 
     def observe(self, event: dict, selected_model: str) -> None:
@@ -85,6 +86,26 @@ class Run:
             self.model = selected_model
         if event.get("model") and event.get("action") != "prompt":
             self.model = event["model"]
+
+    def _acquire(self, result, now):
+        if not self.access.grants:
+            return
+
+        def mark(source):
+            if grant := self.access.grants.get(source.get("document_id")):
+                # Snapshots append passages across hops. Preserve first acquisition.
+                source.setdefault("acquisition", grant | {
+                    "recipient": self.access.recipient, "acquired_at": now, "revision_id": self.revision_id,
+                })
+
+        for passage in result["passages"]:
+            mark(passage.get("source", {}))
+        for edge in result.get("graph", {}).get("edges", []):
+            for span in edge.get("spans", []):
+                # Mentions refer back to the passage. Relationship spans
+                # may carry their own narrower source and locator.
+                if "source" in span:
+                    mark(span["source"])
 
     def checkpoint(self, *, result: dict | None = None, answer: dict | None = None,
                    status: str = "running") -> None:
@@ -97,7 +118,11 @@ class Run:
             """, (status, self.model, self.revision_id))
             if not updated.rowcount:
                 return
+            # The status update holds SQLite's write lock. Revocation and
+            # acquisition therefore commit in one unambiguous order.
+            self.access.check(db)
             if result is not None:
+                self._acquire(result, now)
                 audit.evidence(self.record, result, now)
                 snapshot = {key: result[key] for key in (
                     "passages", "graph", "graph_expanded", "graph_notice", "exploration_reason", "progress"
@@ -129,14 +154,33 @@ class Run:
                        (_encode(self.record), self.revision_id))
 
     def finish(self, status: str, *, answer: dict | None = None) -> None:
-        self.checkpoint(status=status, answer=answer)
+        try:
+            self.checkpoint(status=status, answer=answer)
+        except document_access.AccessChanged:
+            self.interrupt()
+            if answer is not None:
+                raise
+
+    def interrupt(self) -> None:
+        """Close the last durable record, discarding any pending observations."""
+        with auth.connection() as db:
+            updated = db.execute("""UPDATE research_revisions SET status='interrupted'
+                                    WHERE revision_id=? AND status='running'""", (self.revision_id,))
+            if updated.rowcount:
+                row = db.execute("SELECT record FROM research_runs WHERE revision_id=?", (self.revision_id,)).fetchone()
+                record = json.loads(row["record"])
+                audit.finish(record, "interrupted", audit.now())
+                db.execute("UPDATE research_runs SET record=? WHERE revision_id=?", (_encode(record), self.revision_id))
 
 
 def begin(owner: str, question: str, settings: dict, *, role: str = "normal") -> Run:
     now = audit.now()
     revision = uuid4().hex
-    run = Run(uuid4().hex, revision, role, audit.begin(revision, question, settings, now))
+    access = document_access.Access.from_settings(owner, settings)
+    run = Run(uuid4().hex, revision, role, audit.begin(revision, question, settings, now), access)
     with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        access.check(db)
         db.execute("""
             INSERT INTO research_sessions (session_id, owner, created_at) VALUES (?, ?, ?)
         """, (run.session_id, owner, now))
@@ -209,6 +253,14 @@ def evidence(session_id: str, request: Request) -> dict:
     if row is None:
         raise HTTPException(404, "Saved evidence not found.")
     result = json.loads(row["result"])
+    active = None
+    for passage in result["passages"]:
+        if acquisition := passage.get("source", {}).get("acquisition"):
+            if active is None:
+                with auth.connection() as db:
+                    active = document_access.active_ids(db, request.state.user["username"])
+            if acquisition["grant_id"] not in active:
+                passage.update(url="", access_revoked=True)
     commentary = None
     if row["answered_at"] is not None:
         ids = json.loads(row["evidence_ids"])

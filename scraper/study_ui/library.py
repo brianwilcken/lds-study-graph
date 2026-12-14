@@ -1,4 +1,4 @@
-"""Owner-only source acquisition and status for the shared import controller."""
+"""Personal document acquisition, status, and read-only sharing."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from scraper.corpus_queue import requeue_stage, stage_progress, stage_status
 from scraper.import_store import FORMATS, clean_title, import_root
 from scraper.library_store import processing_state, root
 from scraper.pipeline_control import PAUSED_FILE
-from scraper.study_ui import auth, imports_api
+from scraper.study_ui import auth, document_access, imports_api
 from scraper.study_ui.imports_api import SourceTitle, WebImport, download_source, receive_file, source_response
 
 router = APIRouter(prefix="/api/library")
@@ -55,6 +56,7 @@ def initialize() -> None:
             db.execute(f"INSERT INTO library_documents ({fields}) SELECT {fields} FROM library_files")
             db.execute("DROP TABLE library_files")
         db.execute("CREATE INDEX IF NOT EXISTS library_by_owner ON library_documents(owner, created_at DESC)")
+        document_access.initialize(db)
 
 
 def _graph_status(directory: Path, record: dict) -> str:
@@ -120,8 +122,7 @@ def searchable(owner: str, identifiers: list[str] | None = None) -> dict[str, di
     documents = {}
     if root().is_dir():
         with auth.connection() as db:
-            rows = db.execute("""SELECT id, name, title, sha256 FROM library_documents
-                                 WHERE owner=? ORDER BY created_at DESC, id""", (owner,)).fetchall()
+            rows = document_access.readable(db, owner)
         for row in rows:
             identifier = row["id"]
             if wanted is not None and identifier not in wanted:
@@ -134,6 +135,10 @@ def searchable(owner: str, identifiers: list[str] | None = None) -> dict[str, di
                 documents[identifier] = {"title": row["title"] or record.get("page_title") or row["name"],
                                          "revision": row["sha256"],
                                          "graph_ready": _graph_status(directory, record) == "ready"}
+                if row["grant_id"]:
+                    documents[identifier]["grant"] = {
+                        "owner": row["shared_by"], "grant_id": row["grant_id"], "granted_at": row["granted_at"],
+                    }
     if wanted is not None and wanted != documents.keys():
         raise HTTPException(404, "A selected library document is unavailable. Refresh the source list.")
     return documents
@@ -148,12 +153,79 @@ def _owned(identifier: str, request: Request) -> dict:
     return dict(row)
 
 
+def _display(row):
+    fields = _FIELDS.split(", ")
+    if row["grant_id"]:
+        fields.extend(("shared_by", "grant_id", "granted_at"))
+    return {key: row[key] for key in fields}
+
+
+def _readable(identifier: str, request: Request) -> dict:
+    with auth.connection() as db:
+        rows = document_access.readable(db, request.state.user["username"], identifier)
+    if not rows:
+        raise HTTPException(404, "Library document not found.")
+    return _display(rows[0])
+
+
 @router.get("")
 def documents(request: Request) -> dict:
     with auth.connection() as db:
-        rows = db.execute(f"SELECT {_FIELDS} FROM library_documents WHERE owner=? ORDER BY created_at DESC, id",
-                          (request.state.user["username"],)).fetchall()
-    return {"documents": [_status(row) for row in rows]}
+        rows = document_access.readable(db, request.state.user["username"])
+    return {"documents": [_status(_display(row)) for row in rows]}
+
+
+class Share(BaseModel):
+    recipient: str
+
+
+def _require_owner(db, identifier, request):
+    owner = request.state.user["username"]
+    if not db.execute("SELECT 1 FROM library_documents WHERE id=? AND owner=?", (identifier, owner)).fetchone():
+        raise HTTPException(404, "Library document not found.")
+    return owner
+
+
+@router.get("/{identifier}/grants")
+def grants(identifier: str, request: Request) -> dict:
+    with auth.connection() as db:
+        owner = _require_owner(db, identifier, request)
+        rows = db.execute("""SELECT grant_id, recipient, granted_at FROM document_grants
+                             WHERE document_id=? AND owner=? AND revoked_at IS NULL ORDER BY recipient""",
+                          (identifier, owner))
+        return {"grants": [dict(row) for row in rows]}
+
+
+@router.post("/{identifier}/grants")
+def share(identifier: str, update: Share, request: Request) -> dict:
+    recipient = update.recipient.strip().lower()
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        owner = _require_owner(db, identifier, request)
+        if recipient == owner or not auth.USERNAME.fullmatch(recipient):
+            raise HTTPException(422, "Enter another researcher's username.")
+        if not db.execute("SELECT 1 FROM users WHERE username=?", (recipient,)).fetchone():
+            raise HTTPException(404, "No account found with that username.")
+        db.execute("""INSERT INTO document_grants (grant_id, document_id, owner, recipient, granted_at)
+                      VALUES (?, ?, ?, ?, ?) ON CONFLICT(recipient, document_id) WHERE revoked_at IS NULL
+                      DO NOTHING""", (uuid4().hex, identifier, owner, recipient, datetime.now(timezone.utc).isoformat()))
+        return dict(db.execute("""SELECT grant_id, recipient, granted_at FROM document_grants
+                                  WHERE document_id=? AND recipient=? AND revoked_at IS NULL""",
+                               (identifier, recipient)).fetchone())
+
+
+@router.post("/{identifier}/grants/{grant_id}/revoke")
+def revoke(identifier: str, grant_id: str, request: Request) -> dict:
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        owner = _require_owner(db, identifier, request)
+        row = db.execute("""UPDATE document_grants SET revoked_at=?
+                            WHERE document_id=? AND owner=? AND grant_id=? AND revoked_at IS NULL
+                            RETURNING recipient, revoked_at""",
+                         (datetime.now(timezone.utc).isoformat(), identifier, owner, grant_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Active grant not found.")
+        return dict(row)
 
 
 def _enqueue(request: Request, temporary: Path, name: str, digest: str, *,
@@ -215,7 +287,7 @@ def import_url(request: Request, update: WebImport) -> dict:
 
 @router.get("/{identifier}")
 def status(identifier: str, request: Request) -> dict:
-    return _status(_owned(identifier, request))
+    return _status(_readable(identifier, request))
 
 
 @router.post("/{identifier}/retry", status_code=202)
@@ -238,7 +310,7 @@ def retry(identifier: str, request: Request) -> dict:
 
 @router.get("/{identifier}/source")
 def original(identifier: str, request: Request) -> FileResponse:
-    row = _owned(identifier, request)
+    row = _readable(identifier, request)
     response = source_response(root() / row["id"] / "original", row["name"], row["kind"])
     if row["kind"] == "text" and re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", row["encoding"] or ""):
         response.headers["Content-Type"] = "text/plain; charset=" + row["encoding"]

@@ -54,9 +54,9 @@ rankings with reciprocal rank fusion. The workspace displays those matches
 before looking up connections in Neo4j.
 
 Under **Search sources**, select individual searchable documents from
-**My library** to include them alongside central sources. Personal documents
-start unchecked. To search only your own documents, select **Clear** beside
-**Central sources**. A single ranking covers all selected sources. A selected
+**My library** or **Shared with me** to include them alongside central sources.
+Both groups start unchecked. To search only your own documents, clear the
+other groups and select the documents under **My library**. A single ranking covers all selected sources. A selected
 document can fall outside the top eight matches. Private documents can
 contribute graph connections once **My library** shows **Graph ready**.
 
@@ -67,10 +67,10 @@ These limits cover graph exploration after Qdrant. The search may finish
 early. With **Follow connections into other sources** off, graph paths
 stay within the checked collections and documents. Turning it on lets the
 graph bring in evidence from other published collections available to your
-account and other graph-ready documents in your library, even when unchecked.
-The initial search always uses just the checked sources. An elevated account
-can also explore central **Imported files**. It cannot explore another
-account's library.
+account and other graph-ready documents you own or have been granted access
+to, even when unchecked. The initial search always uses just the checked
+sources. An elevated account can also explore central **Imported files**.
+The same document permissions apply to both account roles.
 
 Ask shows the current hop, completed batches, active workers and new evidence.
 Select a connection to inspect its supporting passages with an elevated account.
@@ -295,7 +295,7 @@ To save a public webpage or file, paste an HTTP or HTTPS address and select
 **Import URL**. The server fetches a single resource up to 12 MiB, without
 your browser cookies or JavaScript. For larger files or pages that require a
 login, save a local copy and upload it. The website receives a request from
-the server. The saved copy and its title stay in your account.
+the server. The saved copy and its title are private by default.
 
 Select the title to open the saved copy. HTML downloads as an attachment.
 **Open original** visits the final address after redirects. Reimporting
@@ -322,17 +322,37 @@ Personal and central files use [one import pipeline](../operations/pipelines.md#
 Cluster workers receive the content needed for HTML review, OCR, audio
 transcription, embeddings, graph extraction and commentary. Originals and checkpoints stay
 in private storage. Qdrant holds the passages and vectors. Ask checks ownership
-before searching, and opening a citation checks access to the saved copy again.
+and active grants before searching, and opening a citation checks access to the saved copy again.
 Personal and central documents use one Neo4j database. Personal documents
 stay out of central **Imports**.
 
 Back up the account database (`LDS_STUDY_AUTH_DB`) and the
 adjacent directory with `.library` appended to its name, by default
-`data/study-auth.sqlite3.library/`. The database holds titles and ownership.
+`data/study-auth.sqlite3.library/`. The database holds titles, ownership and grants.
 The directory holds originals, progress, and prepared passages. The import
 controller resumes interrupted preparation at startup. Removing a user detaches
 their documents without erasing them. Recreating that username starts an empty
 library.
+
+### Share a document
+
+In **My library**, select **Share** beside a document, enter an existing
+username and select **Grant read-only access**. Open **Share** again to see
+who has access and when it began. Each grant covers just that document.
+Research sessions and History remain private.
+
+The recipient can open or download the copy in **My library**. The row
+shows the owner's username and the date access began. Only the owner can
+rename, retry or share the document. In **Ask**, the recipient can select
+indexed copies under **Shared with me**. Refresh the page to see new grants.
+
+Select **Revoke** beside a username to end access. This stops new searches,
+graph lookups and access through earlier links. A search that includes the
+withdrawn grant in its search or graph scope stops and discards pending
+results. The recipient can run a fresh search with the remaining sources.
+In **History**, citations still lead to the saved text, source details and
+commentary. The excerpt is marked **Access withdrawn**. Revocation cannot
+recall files already downloaded or restrict access to a public website.
 
 ### Verify D006
 
@@ -403,6 +423,35 @@ library.
 5. Alternate between the two accounts and repeat to check isolation when
    the central catalog is cached. An earlier graph keeps the evidence
    saved at the time of that search.
+
+### Verify D009
+
+1. Use two accounts in separate browser profiles. As the owner, upload three
+   short fictional manuscripts named A, B and C. Give each a distinct name
+   in the text, for example “Paanchi taught Elmworth the art of negotiation.”
+   Substitute Riversedge and Greyton in B and C. Wait for **Graph ready**.
+2. Use **Share** on A and B to grant the other account read-only access.
+   As the recipient, refresh **My library**. Open both titles and keep A's
+   address. Check that C is absent and there are no Rename, Retry or Share
+   buttons on either shared row.
+3. In **Ask**, clear **Central sources** and select both **Shared with me**
+   documents. Enable **Follow graph connections** and ask “Whom did Paanchi
+   teach?” Check the passages, connections and citations. In **History**,
+   expand **Source details** to see the grant and excerpt times. The owner
+   should have no entry for this search.
+4. As the owner, select **Share** on A and **Revoke** for the recipient.
+   As the recipient, reopen A's address in a new tab. Expect a missing
+   document. Refresh and search B with exploration into other sources on.
+   A and C should supply no passages or paths. B should still open.
+5. Reopen the original **History** entry. Check A's saved text, locator
+   and commentary. A should be marked **Access withdrawn** with no link
+   to the copy. B's link still works.
+6. Run the automated tests for withdrawal during retrieval, graph expansion
+   and commentary, including immediate re-grants.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_library.py
+```
 
 ## Load sources
 

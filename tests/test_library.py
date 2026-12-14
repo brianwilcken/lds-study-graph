@@ -773,3 +773,178 @@ def test_shared_entity_is_scoped_before_expansion_ranking_and_history(workspace,
                 if cross:
                     assert result["passages"][1]["url"] == f'{BASE}/{mine["id"]}/source'
                     assert result["graph"]["edges"][1]["paths"]
+
+
+def shared_fixture(client, names):
+    """Publish a deterministic passage per test document without live workers."""
+    points = {}
+    sign_in(client, "reader")
+    for name in names:
+        text = name + " manuscript"
+        identifier = upload(client, name + ".txt", text.encode()).json()["id"]
+        completed(client, identifier)
+        directory = library.root() / identifier
+        state = json.loads((directory / "state.json").read_text())
+        for stage in corpus_queue.STAGES:
+            (directory / f"{stage}.done").touch()
+        import_store.save_json(directory / "state.json", state | {"neo4j": "done"})
+        points[identifier] = {"id": name, "payload": {
+            "id": name, "collection": "personal", "kind": "document", "title": name, "text": text,
+            "document_id": identifier, "chunk_id": name, "source_revision": state["sha256"],
+            "reference": name + ", section 1", "start": 0, "end": len(text),
+        }}
+    return points
+
+
+def test_read_only_document_grants_and_retained_citations(workspace, monkeypatch):
+    from scraper.study_ui import commentary, graph
+
+    prompts = []
+
+    def answer(result, **options):
+        prompts.append(commentary._prompt(result))
+        return {"model": "gemma4:12b", "explanation": [{"text": "A and B.", "citations": ["A", "B"]}], "notice": ""}
+
+    monkeypatch.setattr(commentary, "answer", answer)
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "ABC")
+        a, b, c = points
+        url = f"{BASE}/{a}"
+        grants = url + "/grants"
+        sign_in(recipient, "admin")
+        assert recipient.get(url).status_code == 404
+        assert owner.post(grants, headers=WRITE, json={"recipient": "reader"}).status_code == 422
+        assert owner.post(grants, headers=WRITE, json={"recipient": "missing"}).status_code == 404
+        grant = owner.post(grants, headers=WRITE, json={"recipient": " Admin "}).json()
+        assert owner.post(grants, headers=WRITE, json={"recipient": "admin"}).json() == grant
+        assert owner.get(grants).json()["grants"] == [grant]
+        owner.post(f"{BASE}/{b}/grants", headers=WRITE, json={"recipient": "admin"}).raise_for_status()
+        revoke = grants + "/" + grant["grant_id"] + "/revoke"
+        assert recipient.get(url).json()["shared_by"] == "reader"
+        assert recipient.get(grants).status_code == 404
+        for path, body in [(grants, {"recipient": "reader"}), (url + "/retry", {}),
+                           (url + "/title", {"title": "Changed"}), (revoke, {})]:
+            assert recipient.post(path, headers=WRITE, json=body).status_code == 404
+        assert recipient.get(f"{BASE}/{c}/source").status_code == 404
+        assert {d["id"] for d in recipient.get(BASE).json()["documents"]} == {a, b}
+        assert recipient.get("/api/workspace").json()["shared_documents"] == {a: "reader", b: "reader"}
+
+        lookup = Mock(return_value=list(points.values()))
+        monkeypatch.setattr(retrieval, "_retrieve", lookup)
+        body = {"question": "Compare", "collections": [], "document_ids": [a, b], "expand": False}
+        response = recipient.post("/api/search/stream", headers=WRITE, json=body)
+        events = [json.loads(line) for line in response.iter_lines()]
+        assert events[-1]["type"] == "commentary"
+        assert set(lookup.call_args.args[-1]) == {a, b}
+        assert "C manuscript" not in response.text + json.dumps(prompts)
+        first, second = events[0]["result"]["passages"]
+        for passage in (first, second):
+            assert recipient.get(passage["url"]).text == passage["quote"]
+        evidence = "/api/research/" + events[0]["session_id"] + "/evidence"
+        assert owner.get(evidence).status_code == 404
+
+        # Warm the same graph path before withdrawal. Return all neighbors,
+        # including C, to exercise filtering at the application boundary.
+        key = library.root().parent / "test-auth"
+        key.write_text("neo4j/test")
+        monkeypatch.setenv("LDS_STUDY_NEO4J_AUTH_FILE", str(key))
+        entity = {"id": "shared", "name": "Abish", "type": "person"}
+        scopes = []
+
+        def read(self, statement, **params):
+            scopes.append(set(params["revisions"]))
+            if statement == graph._SEEDS:
+                return [{"passage_id": "B", "entities": [entity | {"mention": {"text": "Abish", "start": 0}}]}]
+            return [{"source": entity, "target": entity | {"id": key}, "predicate": "taught",
+                     "relationship_id": key, "direct_id": None, "extra": points[key]["payload"]} for key in (a, c)]
+
+        monkeypatch.setattr(graph.PassageGraph, "_read", read)
+        cross = body | {"document_ids": [b], "expand": True, "follow_other_sources": True}
+        before = recipient.post("/api/search", headers=WRITE, json=cross)
+        assert scopes == [{a, b}, {a, b}] and "C manuscript" not in before.text
+        edges = before.json()["graph"]["edges"]
+        assert edges[0]["spans"][0]["passage_id"] == "B"
+        assert edges[1]["spans"][0]["source"]["acquisition"]["grant_id"] == grant["grant_id"]
+        extra = before.json()["passages"][1]
+        assert extra["quote"] == "A manuscript" and extra["source"]["acquisition"]["grant_id"] == grant["grant_id"]
+        revoked = owner.post(revoke, headers=WRITE, json={}).json()
+        assert owner.get(grants).json() == {"grants": []}
+        assert recipient.get(first["url"], headers={"Range": "bytes=0-2"}).status_code == 404
+        assert recipient.get(url).status_code == 404
+        assert recipient.get(second["url"]).status_code == 200
+        assert recipient.get("/api/workspace").json()["shared_documents"] == {b: "reader"}
+        for endpoint in ["/api/search", "/api/search/stream"]:
+            assert recipient.post(endpoint, headers=WRITE, json=body).status_code == 404
+        scopes.clear()
+        after = recipient.post("/api/search", headers=WRITE, json=cross)
+        assert scopes == [{b}, {b}] and "A manuscript" not in after.text and "B manuscript" in after.text
+
+    with browser() as recipient:
+        sign_in(recipient, "admin")
+        saved = recipient.get(evidence).json()
+        one, two = saved["result"]["passages"]
+        assert one["access_revoked"] and not one["url"] and two == second
+        assert one["quote"] == first["quote"] and one["source"] == first["source"]
+        acquired = one["source"]["acquisition"]
+        assert acquired["recipient"] == "admin" and acquired["revision_id"] == saved["revision_id"]
+        assert acquired["grant_id"] == grant["grant_id"]
+        assert grant["granted_at"] <= acquired["acquired_at"] <= revoked["revoked_at"]
+        assert saved["commentary"]["paragraphs"] == [{"text": "A and B.", "citations": ["A", "B"]}]
+        assert not saved["commentary"]["unresolved"]
+        with auth.connection() as db:
+            db.execute("DELETE FROM users WHERE username='admin'")
+            db.execute("INSERT INTO users VALUES ('admin', 'normal', X'', X'')")
+        sign_in(recipient, "admin")
+        assert recipient.get(BASE).json() == {"documents": []}
+        assert recipient.get(evidence).status_code == 404
+
+
+@pytest.mark.parametrize("stage", ["lookup", "graph", "commentary"])
+def test_revocation_discards_pending_work_even_after_regrant(workspace, monkeypatch, stage):
+    from scraper.study_ui import commentary
+
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "A")
+        identifier, = points
+        with auth.connection() as db:
+            db.execute("INSERT INTO users VALUES ('guest','normal',X'',X'')")
+        sign_in(recipient, "guest")
+        path = f"{BASE}/{identifier}/grants"
+        share = {"recipient": "guest"}
+        initial = owner.post(path, headers=WRITE, json=share).json()
+        revoke = path + "/" + initial["grant_id"] + "/revoke"
+
+        def replace_grant():
+            owner.post(revoke, headers=WRITE, json={}).raise_for_status()
+            new = owner.post(path, headers=WRITE, json=share).json()
+            assert new["grant_id"] != initial["grant_id"]
+
+        def lookup(*args):
+            if stage == "lookup":
+                replace_grant()
+            return list(points.values())
+
+        def expand(result, *args):
+            replace_grant()
+            return result | {"passages": result["passages"] + [{"id": "late", "quote": "Pending neighbor"}]}
+
+        def answer(result, **options):
+            if stage == "commentary":
+                replace_grant()
+            return {"model": "gemma4:12b", "explanation": [{"text": "Pending answer", "citations": ["A"]}]}
+
+        monkeypatch.setattr(retrieval, "_retrieve", lookup)
+        monkeypatch.setattr(retrieval, "expand_low", expand)
+        monkeypatch.setattr(commentary, "answer", answer)
+        response = recipient.post("/api/search/stream", headers=WRITE, json={
+            "question": "Compare", "collections": [], "document_ids": [identifier], "expand": stage == "graph"})
+        session, = recipient.get("/api/research").json()["sessions"]
+        assert session["status"] == "interrupted"
+        if stage == "lookup":
+            assert response.status_code == 409 and not session["has_evidence"] and "A manuscript" not in response.text
+        else:
+            assert json.loads(response.text.splitlines()[-1])["type"] == "access_changed"
+            saved = recipient.get("/api/research/" + session["session_id"] + "/evidence")
+            assert "A manuscript" in saved.text and "Pending" not in response.text + saved.text
+        assert owner.post(revoke, headers=WRITE, json={}).status_code == 404
+        assert recipient.get(f"{BASE}/{identifier}/source").status_code == 200

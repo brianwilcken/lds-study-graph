@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from scraper.study_ui import audit, auth, commentary, imports_api, library, research, retrieval
+from scraper.study_ui import audit, auth, commentary, document_access, imports_api, library, research, retrieval
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
@@ -145,6 +145,7 @@ def workspace_data(request: Request, catalog: bool = True) -> dict:
     documents = library.searchable(user["username"]) if catalog else {}
     return {"mode": "live", "collections": collections, "collections_notice": notice,
             "documents": {key: doc["title"] for key, doc in documents.items()},
+            "shared_documents": {key: doc["grant"]["owner"] for key, doc in documents.items() if "grant" in doc},
             "models": commentary.MODEL_OPTIONS, "default_model": commentary.default_model(), "example": None,
             "imports": elevated, "user": user}
 
@@ -204,7 +205,7 @@ def _explore(request: SearchRequest, result: dict, hits: list, allowed: list[str
     exploration = Exploration(result, hits, allowed, request.effort, model, asyncio.Event(), report,
                               documents=graph_documents,
                               checkpoint=lambda snapshot: run.checkpoint(result=snapshot))
-    with audit.capture(report):
+    with document_access.watch(run.access), audit.capture(report):
         return asyncio.run(exploration.run())
 
 
@@ -236,20 +237,28 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
                 return result
         else:
             run = begin(selected, allowed)
-            with audit.capture(lambda event: audit.observe(run.record, event)):
+            with document_access.watch(run.access), audit.capture(lambda event: audit.observe(run.record, event)):
                 options = {"documents": documents} if documents else {}
                 result, hits = retrieval.lookup(request.question, selected, request.expand, **options)
+            run.access.check()
             if not stream:
                 result = _explore(request, result, hits, allowed, run, graph_documents)
                 run.checkpoint(result=result, status=_status(result))
                 return result | {"session_id": run.session_id}
         return _SearchStream(result, saved=run, model=request.model, hits=hits, collections=allowed,
                              effort=request.effort, owner=owner, graph_documents=graph_documents)
+    except document_access.AccessChanged:
+        if run:
+            run.interrupt()
+        return JSONResponse({"detail": document_access.NOTICE}, status_code=409)
     except retrieval.RetrievalUnavailable as exc:
         _LOG.warning("Live passage search failed", exc_info=True)
         if run is None:
             # The catalog itself was unavailable after request and role validation.
-            run = begin(_requested_sources(request, user), [])
+            try:
+                run = begin(_requested_sources(request, user), [])
+            except document_access.AccessChanged:
+                return JSONResponse({"detail": document_access.NOTICE}, status_code=409)
         run.finish("failed")
         return JSONResponse({"detail": str(exc), "session_id": run.session_id}, status_code=503)
     except Exception:
@@ -296,12 +305,15 @@ def _write_answer(result, model, cancelled, send):
         send({"type": "commentary_paragraph", "paragraph": paragraph, "model": model_name})
 
     try:
+        document_access.check()
         with audit.capture(send):
             explanation = commentary.answer(
                 result, model=model, cancelled=cancelled,
                 report=lambda message: send({"type": "status", "message": message}),
                 emit=publish,
             )
+    except document_access.AccessChanged:
+        raise
     except AskWorkerUnavailable as exc:
         explanation = {"explanation": [], "model": "", "notice": f"{exc} The retrieved passages are ready to read."}
     except Exception as exc:
@@ -336,7 +348,10 @@ class _SearchStream(StreamingResponse):
                 if self.saved:
                     # If the generator never started, there was no finally block.
                     # Its own terminal write takes precedence if it did run.
-                    await run_in_threadpool(self.saved.checkpoint, result=self.result, status="interrupted")
+                    try:
+                        await run_in_threadpool(self.saved.checkpoint, result=self.result, status="interrupted")
+                    except document_access.AccessChanged:
+                        await run_in_threadpool(self.saved.interrupt)
             raise
 
 
@@ -360,6 +375,10 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
     ready = asyncio.Event()
 
     async def produce():
+        with document_access.watch(saved.access if saved else None):
+            await explore_and_write()
+
+    async def explore_and_write():
         nonlocal frozen
         if explore:
             run = Exploration(result, hits, collections, effort, model, stop, pending.put_nowait,
@@ -437,6 +456,9 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
             except TimeoutError:
                 event = {"type": "heartbeat" if search_id in _active else "commentary_heartbeat",
                          "elapsed_seconds": int(monotonic() - started)}
+            # A result may have waited in the queue behind a slow client.
+            if saved and saved.access.grants:
+                await run_in_threadpool(saved.access.check)
             if event is None:
                 recorder.result()
                 producer.result()
@@ -447,6 +469,13 @@ async def _search_events(result: dict, model=None, *, hits=None, collections=Non
             yield line(event)
             if finished:
                 break
+    except document_access.AccessChanged:
+        stop.set()
+        cancelled.set()
+        with CancelScope(shield=True):
+            await run_in_threadpool(saved.interrupt)
+        finished = True
+        yield line({"type": "access_changed", "notice": document_access.NOTICE})
     finally:
         _active.pop(search_id, None)
         stop.set()

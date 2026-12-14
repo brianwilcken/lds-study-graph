@@ -18,7 +18,7 @@ from scraper.index_qdrant import (
     _validate_collection_config,
 )
 from scraper.study_ui.graph import PassageGraph
-from scraper.study_ui import ask_workers, audit, source_catalog
+from scraper.study_ui import ask_workers, audit, document_access, source_catalog
 from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints
 
 
@@ -158,6 +158,7 @@ def _retrieve(session: requests.Session, question: str, collections: list[str],
         "prefetch_limit": query["prefetch"][0]["limit"] if "prefetch" in query else None,
     })
     try:
+        document_access.check()
         response = session.post(f"{index}/points/query", json=query, timeout=_TIMEOUT)
         response.raise_for_status()
         return response.json()["result"]["points"]

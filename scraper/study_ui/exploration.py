@@ -10,7 +10,7 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 import requests
 
-from scraper.study_ui import ask_workers, audit, commentary, ranking, retrieval
+from scraper.study_ui import ask_workers, audit, commentary, document_access, ranking, retrieval
 
 _LOG = logging.getLogger(__name__)
 Effort = Literal["low", "medium", "high"]
@@ -334,6 +334,8 @@ class Exploration:
                 workflow.add_conditional_edges("merge", self.route)
                 await workflow.compile().ainvoke({"hop": 0, "frontier": {}})
                 result = self.graph.snapshot()
+        except document_access.AccessChanged:
+            raise
         except Exception:
             _LOG.warning("Graph exploration failed", exc_info=True)
             self.reason = "error"

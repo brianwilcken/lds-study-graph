@@ -157,8 +157,8 @@ async def authorize(request: Request, call_next):
                     else JSONResponse({"detail": "Sign in to continue."}, status_code=401))
     elif user and user["role"] != "elevated" and not (
         path in NORMAL_PATHS or path.startswith("/assets/") or login_page or login_api
-        or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/source)?)?", path))
-        or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry))?", path))
+        or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/(?:source|grants))?)?", path))
+        or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry|grants(?:/[0-9a-f]{32}/revoke)?))?", path))
         or (read and re.fullmatch(r"/api/research(?:/[0-9a-f]{32}(?:/(?:evidence|record))?)?", path))
     ):
         response = JSONResponse({"detail": "This feature requires elevated access."}, status_code=403)
