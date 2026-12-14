@@ -392,6 +392,27 @@ Originals go into `data/retrieval/imports/originals/` by type. Duplicate copies
 and unsupported files are kept in their own archive locations. The UI accepts
 up to 512 MiB per upload. Use the folder for larger local files.
 
+D011 adds [section metadata](../guides/workspace.md#verify-d011) to new
+central and personal imports. Restart the idle controller and web server
+when upgrading. Prepared snapshots retain the source revision, original
+title and one-based passage order within each document. The importers
+split at recognized boundaries before wrapping long passages. Each
+`section_id` is derived from the document ID, revision, heading hierarchy
+and the occurrence of each heading among its siblings. The fields
+`heading_path`, `heading_occurrences`, `section_label`, `section_type` and
+`boundary_evidence` describe the result.
+
+The parsers use scripture chapter and section records, speech or discourse
+entries, HTML and Markdown headings, standalone numbered headings, and
+PDF outline or Docling headings that match extracted text. Page breaks,
+recording timestamps and chunk limits alone leave the current section
+unchanged. Passages without a reliable boundary keep their position and
+locators with an unknown section type and no section ID. Line numbers
+refer to the input text or the extracted text on an individual page.
+HTML review retains heading occurrences and numbers the kept passages
+in reading order. Pre-chunked JSON submissions keep the metadata supplied
+by their producer. D012 covers model recovery and D013 covers backfill.
+
 The drop box extracts text and headings from saved `.html` and `.htm` files.
 **Import URL** fetches one public HTML page, archives the response, and uses the
 final webpage address for citations. Linked pages and other resources stay outside

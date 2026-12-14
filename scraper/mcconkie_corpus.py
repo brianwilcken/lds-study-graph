@@ -12,6 +12,7 @@ import re
 
 from scraper.build_corpus import _CHUNK_CHARS, _document, _prose_passages
 from scraper.corpus_queue import DEFAULT_QUEUE, enqueue
+from scraper.sections import Structure, revision
 
 DEFAULT_MANIFEST = Path("data/retrieval/sources/bruce-r-mcconkie/manifest.json")
 
@@ -62,6 +63,7 @@ def book_corpus(root: Path, book: dict) -> dict:
     doc = _document("Mormon Doctrine (1966)", "mormon-doctrine-1966", "commentary",
                     book["catalog_url"], book["url"])
     doc.update(author=book["author"], edition=book["edition"], date=str(book["year"]))
+    structure = Structure(doc, book["sha256"])
     chapters = list(_book_entries(pdf))
     if not chapters or chapters[0][0] != "Aaron" or chapters[-1][0] != "Zoramites":
         raise ValueError("The PDF did not yield the expected first and last entries")
@@ -77,7 +79,9 @@ def book_corpus(root: Path, book: dict) -> dict:
         text = " ".join(line for _, line in body)
         reference = f"Mormon Doctrine (1966), {heading}"
         previous_end = 0
-        for chunk in _prose_passages(doc, reference, book["url"], text, identity=f"entry-{entry_number}"):
+        structure.start(heading, "entry", "pdf:repeated-entry-title")
+        for chunk in _prose_passages(doc, reference, book["url"], text, identity=f"entry-{entry_number}",
+                                      structure=structure):
             begin = text.index(chunk["text"], previous_end)
             previous_end = begin + len(chunk["text"])
             first = body[bisect_right(starts, begin) - 1][0]
@@ -102,7 +106,9 @@ def byu_corpus(root: Path, speeches: list[dict]) -> dict:
         text = _verified_path(root, speech["transcript"]).read_text(encoding="utf-8")
         doc = _speech_document(speech, speech["url"])
         docs.append(doc)
-        for chunk in _prose_passages(doc, doc["title"], doc["url"], text):
+        structure = Structure(doc, speech["transcript"]["sha256"])
+        structure.start(doc["title"], "speech", "speech:transcript")
+        for chunk in _prose_passages(doc, doc["title"], doc["url"], text, structure=structure):
             chunk["speaker"] = doc["author"]
             chunks.append(chunk)
     return {"documents": docs, "chunks": chunks}
@@ -130,13 +136,15 @@ def speech_corpus(artifacts: Path) -> dict:
     source = json.loads((artifacts / "source.json").read_text(encoding="utf-8"))
     transcription = json.loads((artifacts / "document.json").read_text(encoding="utf-8"))
     doc = _speech_document(source, source["audio"]["url"])
+    structure = Structure(doc, source["audio"].get("sha256") or revision(artifacts / "document.json"))
+    structure.start(doc["title"], "speech", "speech:recording")
     passages = []
     for number, group in enumerate(_timed_groups(transcription["texts"]), 1):
         start, end = min(item[1] for item in group), max(item[2] for item in group)
         minute, second = divmod(int(start), 60)
         reference = f"{doc['title']} at {minute}:{second:02}"
         for chunk in _prose_passages(doc, reference, doc["url"], " ".join(item[0] for item in group),
-                                      identity=f"timed-group-{number}"):
+                                      identity=f"timed-group-{number}", structure=structure):
             chunk.update(speaker=doc["author"], time_start=start, time_end=end,
                          audio_url=f"{doc['source_url']}#t={start:.3f},{end:.3f}")
             passages.append(chunk)

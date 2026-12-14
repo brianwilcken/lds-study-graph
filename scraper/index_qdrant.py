@@ -26,6 +26,7 @@ from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
+from scraper.sections import SECTION_FIELDS
 from scraper.study_ui import ask_workers
 from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints, worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
@@ -59,7 +60,8 @@ def _conference_passages(path: Path) -> Iterator[tuple[str, dict]]:
             "talk_id": talk["id"], "text": chunk.text, "title": talk["title"],
             "author": talk["author"] or authors.get(talk["url"], ""), "url": talk["url"],
             "conference": talk["conference"], "session": talk["session"],
-            "start": chunk.start, "end": chunk.start + len(chunk.text),
+            "start": chunk.start, "end": chunk.start + len(chunk.text), "passage_order": chunk.passage_order,
+            **{key: talk[key] for key in SECTION_FIELDS},
         }
 
 

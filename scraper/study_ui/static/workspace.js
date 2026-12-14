@@ -226,6 +226,10 @@ function passageCard(passage, number, saved = false) {
     const source = passage.source || {};
     const details = element("details", "", "full-passage");
     details.append(element("summary", "Source details"));
+    const path = source.heading_path?.map((label, index) => {
+      const occurrence = source.heading_occurrences?.[index];
+      return occurrence > 1 ? label + " (" + occurrence + ")" : label;
+    }).join(" › ");
     for (const [label, value] of [
       ["Collection", passage.collection],
       ["Grant", acquisition?.grant_id],
@@ -233,6 +237,10 @@ function passageCard(passage, number, saved = false) {
       ["Excerpt saved", acquisition && new Date(acquisition.acquired_at).toLocaleString()],
       ["Reference", source.reference], ["Edition", source.edition], ["Date", source.date],
       ["Document", source.document_id || source.talk_id], ["Chunk", source.chunk_id],
+      ["Original title", source.original_title], ["Heading path", path],
+      ["Section type", source.section_type], ["Section ID", source.section_id],
+      ["Boundary evidence", source.boundary_evidence], ["Passage order", source.passage_order],
+      ["Lines", source.line_start && [source.line_start, source.line_end].join("–")],
       ["Source revision", source.source_revision],
       ["Passage", passage.id], ["Text SHA-256", source.text_sha256],
     ]) {

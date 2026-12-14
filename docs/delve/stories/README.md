@@ -72,7 +72,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - [x] [D008 Follow graph connections without exposing private material](sources.md#d008-follow-graph-connections-without-exposing-private-material) · [Test it](../../guides/workspace.md#verify-d008)
 - [x] [D009 Grant and withdraw document access](sources.md#d009-grant-and-withdraw-document-access) · [Test it](../../guides/workspace.md#verify-d009)
 - [x] [D010 Delete a private manuscript while retaining citations](sources.md#d010-delete-a-private-manuscript-while-retaining-citations) · [Test it](../../guides/workspace.md#verify-d010)
-- [ ] [D011 Identify sections and passage order at import](sources.md#d011-identify-sections-and-passage-order-at-import)
+- [x] [D011 Identify sections and passage order at import](sources.md#d011-identify-sections-and-passage-order-at-import) · [Test it](../../guides/workspace.md#verify-d011)
 - [ ] [D012 Recover unclear structure automatically](sources.md#d012-recover-unclear-structure-automatically)
 - [ ] [D013 Resolve the same section from search and graph hits](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits)
 - [ ] [D014 Read an excerpt in context](sources.md#d014-read-an-excerpt-in-context)

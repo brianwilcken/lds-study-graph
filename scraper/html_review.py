@@ -89,4 +89,8 @@ def review_html(corpus: dict, directory: Path, endpoint: str, report) -> tuple[d
     save_json(directory / "html-review.json", summary)
     if not kept:
         raise ValueError("HTML review found no passages suitable for indexing.")
+    # Reading order covers the published passages. Heading occurrences are
+    # fixed before review so excluding an earlier sibling cannot rename one.
+    for order, passage in enumerate(kept, 1):
+        passage["passage_order"] = order
     return corpus | {"chunks": kept}, summary

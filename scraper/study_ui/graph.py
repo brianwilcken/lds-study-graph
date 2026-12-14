@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 import requests
 
+from scraper.sections import PASSAGE_FIELDS, SECTION_FIELDS
 from scraper.study_ui import document_access
 
 
@@ -42,6 +43,10 @@ ORDER BY first_mention.start, label.id
 RETURN hit.id AS passage_id, collect(label{.*, mention: first_mention})[..3] AS entities
 """
 
+# The same fields travel with newly prepared search and graph excerpts.
+_TALK_FIELDS = ", ".join(f"{key}: talk.{key}" for key in SECTION_FIELDS)
+_CHUNK_FIELDS = ", ".join(f"{key}: chunk.{key}" for key in PASSAGE_FIELDS if key != "source_revision")
+
 _EVIDENCE = """
 UNWIND $seed_ids AS seed_id
 MATCH (seed:ConferenceEntity {id: seed_id})
@@ -53,7 +58,8 @@ CALL (seed) {
         WHERE 'general-conference' IN $collections
         RETURN evidence{.id, .text, .chunk_id, .start, .end, talk_id: talk.id,
             .relationship_id, kind: 'conference_talk', collection: 'general-conference',
-            title: talk.title, url: talk.url, author: talk.author, conference: talk.conference} AS passage
+            title: talk.title, url: talk.url, author: talk.author, conference: talk.conference,
+            """ + _TALK_FIELDS + """} AS passage
         UNION ALL
         MATCH (evidence:CorpusEvidence)-[:FROM_CORPUS_CHUNK]->(chunk:CorpusChunk)
               <-[:HAS_CHUNK]-(document:CorpusDocument)
@@ -65,7 +71,8 @@ CALL (seed) {
             reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker,
             part: chunk.part, chapter: chunk.chapter, verse_start: chunk.verse_start, verse_end: chunk.verse_end,
             page_start: chunk.page_start, page_end: chunk.page_end, volume: chunk.volume, discourse: chunk.discourse,
-            time_start: chunk.time_start, time_end: chunk.time_end} AS passage
+            time_start: chunk.time_start, time_end: chunk.time_end,
+            """ + _CHUNK_FIELDS + """} AS passage
     }
     MATCH (source:ConferenceEntity)<-[:EVIDENCE_SUBJECT]-(evidence)
           -[:EVIDENCE_OBJECT]->(target:ConferenceEntity)

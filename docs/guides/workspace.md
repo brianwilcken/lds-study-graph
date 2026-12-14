@@ -500,6 +500,40 @@ previous downloads or erase separate backups.
 .venv/bin/python -m pytest -q tests/test_library.py tests/test_import_dropbox.py tests/test_corpus_queue.py
 ```
 
+### Verify D011
+
+1. Save the following as `Letters.md` and upload it in **My library**. Use
+   a new file so the workspace prepares it with section metadata.
+
+   ```markdown
+   Collected notes.
+
+   # Faith
+   Paanchi wrote a letter to Elmworth about the judgment seat.
+
+   # Faith
+   Paanchi wrote a letter to Riversedge about faith and hope.
+   ```
+
+2. Once the document is **Searchable**, open **Ask**, clear **Central
+   sources** and select only `Letters.md`. Ask “Who received letters from
+   Paanchi?” Open the resulting entry in **History**.
+3. Expand **Source details** under each search match. The introduction has
+   passage order 1 and an unknown section. The next two passages show
+   **Faith** and **Faith (2)** with different section IDs and the same
+   source revision. Reading order stays fixed even when relevance ranking
+   puts the passages in a different order.
+4. Rename the document in **My library** and ask again. Check that the
+   original title, revision and section IDs are unchanged. Existing imports
+   prepared before D011 will gain this information through the D013 backfill.
+
+For automatic checks of chapters, speeches, repeated headings, PDFs,
+unstructured passages and the central and personal import paths, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_sections.py tests/test_build_corpus.py
+```
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant

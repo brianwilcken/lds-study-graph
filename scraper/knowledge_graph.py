@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 import requests
 
 from scraper.parser import conference_navigation_ends
+from scraper.sections import Structure
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
 from scraper.reconcile_entities import entity_id
@@ -115,6 +116,7 @@ class Chunk:
     talk: dict
     start: int
     text: str
+    passage_order: int = 1
 
     @property
     def title(self) -> str:
@@ -186,6 +188,10 @@ def _load_chunks(
             for field in ("title", "author", "conference", "session", "url")
         }
         source["id"] = _digest([source, body])
+        structure = Structure(source, source["id"])
+        structure.start(source["title"], "speech", "conference:talk")
+        source.update(structure.fields)
+        order = 0
         start = navigation_ends.get(source["conference"], 0)
         while start < len(body):
             end = min(start + chunk_chars, len(body))
@@ -202,7 +208,8 @@ def _load_chunks(
             if text:
                 offset = start + len(raw) - len(raw.lstrip())
                 chunk_id = _digest([source["id"], offset, text])
-                chunks[chunk_id] = Chunk(chunk_id, source, offset, text)
+                order += 1
+                chunks[chunk_id] = Chunk(chunk_id, source, offset, text, order)
             if end == len(body):
                 break
             start = end - overlap_chars

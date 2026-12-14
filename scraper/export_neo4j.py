@@ -14,6 +14,7 @@ from typing import TextIO
 from scraper.corpus_queue import validate_library_corpus
 from scraper.parser import conference_navigation_ends, extract_author_from_body
 from scraper.reconcile_entities import reconcile_entities
+from scraper.sections import PASSAGE_FIELDS, SECTION_FIELDS
 
 
 _SCHEMA = """\
@@ -38,7 +39,8 @@ MERGE (talk:ConferenceTalk {id: row.id})
 SET talk.title = row.title,
     talk.author = CASE WHEN trim(row.author) <> '' THEN row.author ELSE coalesce(talk.author, '') END,
     talk.conference = row.conference,
-    talk.session = row.session, talk.url = row.url"""
+    talk.session = row.session, talk.url = row.url
+SET talk += row{""" + ", ".join("." + key for key in SECTION_FIELDS) + "}"
 _RELATIONSHIPS = """\
 MATCH (source:ConferenceEntity {id: row.source}), (target:ConferenceEntity {id: row.target})
 MERGE (source)-[relation:CONFERENCE_RELATES_TO {id: row.id}]->(target)
@@ -180,7 +182,10 @@ def write_batches(file: TextIO, query: str, rows: Iterable[dict], batch_size: in
         for row in batch:
             fields = []
             for key, value in row.items():
-                if type(value) not in (str, int, float, type(None)):
+                path = (key == "heading_path" and isinstance(value, list) and all(type(v) is str for v in value))
+                occurrences = (key == "heading_occurrences" and isinstance(value, list)
+                               and all(type(v) is int for v in value))
+                if not path and not occurrences and type(value) not in (str, int, float, type(None)):
                     raise ValueError(f"Unsupported Neo4j property type for {key}: {type(value).__name__}")
                 # JSON escaping keeps strings and finite numbers inside Cypher literals.
                 fields.append(f"{key}: {json.dumps(value, ensure_ascii=False, allow_nan=False)}")
@@ -197,11 +202,12 @@ def write_corpus_nodes(
 ) -> dict[str, int]:
     """Write the shared corpus document and passage schema and upserts."""
     document_fields = ("id", "title", "collection", "kind", "url", "source_url", "language",
-                       "volume", "edition", "compiler", "author", "date", "source_revision")
+                       "volume", "edition", "compiler", "author", "date", "source_revision", "original_title")
     chunk_fields = (
         "id", "document_id", "collection", "kind", "reference", "url", "text",
         "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
         "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url", "source_url",
+        *PASSAGE_FIELDS,
     )
     # A colliding private ID must fail a uniqueness constraint, never
     # relabel an existing public document or attach to someone else's chunk.
@@ -285,6 +291,7 @@ def export_neo4j(
     talk_rows = []
     for talk in talks.values():
         row = {field: talk.get(field, "") for field in ("id", "title", "author", "conference", "session", "url")}
+        row.update({key: talk[key] for key in SECTION_FIELDS if key in talk})
         if not (row["author"] or "").strip():
             row["author"] = authors_by_url.get(row["url"], "")
         talk_rows.append(row)

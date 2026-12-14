@@ -34,3 +34,19 @@ def test_publisher_html_uses_section_uris_even_with_repeated_headings(tmp_path):
     assert passages[0]["reference"] == passages[1]["reference"] == "Study Guide, Introduction"
     assert passages[0]["text"] == "First paragraph. Second paragraph."
     assert passages[2]["text"] == "Appendix See also: Faith."
+    assert [p["section_occurrence"] for p in passages] == [1, 2, 1]
+    assert passages[0]["section_id"] != passages[1]["section_id"]
+
+
+def test_publisher_subheadings_split_within_chapter(tmp_path):
+    path = tmp_path / "guide.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("guide.html", """<html><head><title>Guide</title></head><body>
+            <div data-uri="/guide/a"><header><h1>Chapter 1</h1></header>
+            <div class="body-block"><p>Before</p><section><header><h2>Faith</h2></header>
+            <p>First.</p></section><h2>Faith</h2><p>Second.</p></div></div></body></html>""")
+    _, rows = _publisher_html_corpus(path, "test", "manual", "/guide")
+    assert [r["text"] for r in rows] == ["Before", "Faith First.", "Faith Second."]
+    assert rows[-1]["heading_path"] == ["Chapter 1", "Faith"]
+    assert rows[-1]["heading_occurrences"] == [1, 2]
+    assert len({r["section_id"] for r in rows}) == 3

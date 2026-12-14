@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 import sqlite3
 
-from scraper.build_corpus import _document, _prose_passages
+from scraper.build_corpus import _document, structured_prose
+from scraper.sections import Structure, layout_headings
 from scraper.conference_vision_queue import DEFAULT_DB, connect, queue_recipe
 from scraper.transcribe_conference_reports import REPORTS
 
@@ -29,6 +30,7 @@ def build(database: Path, manifest: Path, output: Path) -> tuple[int, int, int, 
         raise ValueError("The scan manifest contains no saved reports")
     labels = set(DocItemLabel) - {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
     documents = {}
+    structures = {}
     chunks = []
     seen_pages = defaultdict(set)
     text_pages = 0
@@ -59,6 +61,7 @@ def build(database: Path, manifest: Path, output: Path) -> tuple[int, int, int, 
                 document = _document(title, COLLECTION, "book", spec["catalog_url"], spec["scan_url"])
                 document.update(conference=spec["conference"], scan_sha1=spec["sha1"], transcription=recipe)
                 documents[report] = document
+                structures[report] = Structure(document, spec["sha1"])
             document = documents[report]
             for page in sorted(pages):
                 text = transcription.export_to_text(page_no=page, labels=labels)
@@ -67,8 +70,9 @@ def build(database: Path, manifest: Path, output: Path) -> tuple[int, int, int, 
                 text_pages += 1
                 reference = f"{document['title']}, PDF page {page}"
                 url = f"{spec['scan_url']}#page={page}"
-                for passage in _prose_passages(document, reference, url, text,
-                                                identity=f"pdf-page-{page}", chunk_chars=4800):
+                for passage in structured_prose(structures[report], reference, url, text,
+                                                identity=f"pdf-page-{page}", chunk_chars=4800,
+                                                headings=layout_headings(transcription, page)):
                     passage.update(conference=spec["conference"], page_start=page, page_end=page)
                     chunks.append(passage)
 

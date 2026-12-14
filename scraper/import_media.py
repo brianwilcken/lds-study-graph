@@ -14,9 +14,10 @@ import wave
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
-from scraper.build_corpus import _CHUNK_CHARS, _HTML_BLOCKS, _document, _prose_passages
+from scraper.build_corpus import _CHUNK_CHARS, _HTML_BLOCKS, _document, _prose_passages, structured_prose
 from scraper.conference_vision_queue import RECIPE
 from scraper.import_store import MAX_TITLE, save_json
+from scraper.sections import Structure, heading_kind, layout_headings
 from scraper.transcribe_conference_reports import make_converter
 from scraper.transcribe_speeches import converter_for
 
@@ -37,7 +38,7 @@ def _read_text(path: Path, encoding: str | None = None) -> str:
 
 def _html_parts(node: Tag):
     if node.name in _HTML_HEADINGS:
-        yield True, " ".join(node.get_text().split())
+        yield int(node.name[1]), " ".join(node.get_text().split())
         return
     block = node.name in _HTML_TEXT_BLOCKS
     if block:
@@ -53,10 +54,13 @@ def _html_parts(node: Tag):
 
 def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
     soup = BeautifulSoup(path.read_bytes(), "lxml", from_encoding=encoding)
-    if document["collection"] == "personal" and document["source_url"] != document["url"] and soup.title:
-        title = " ".join(soup.title.get_text().split())[:MAX_TITLE].strip()
+    if soup.title:
+        title = " ".join(soup.title.get_text().split())
         if title and all(ord(char) >= 32 for char in title):
-            document["title"] = title
+            document["original_title"] = title
+            if document["collection"] == "personal" and document["source_url"] != document["url"]:
+                document["title"] = title[:MAX_TITLE].strip()
+    structure = Structure(document, document["source_revision"])
     canonical = soup.select_one('head link[rel~="canonical"][href]')
     if canonical and document["collection"] != "personal" and document["source_url"] == document["url"]:
         url = canonical["href"].strip()
@@ -66,6 +70,11 @@ def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
             parsed = None
         if parsed and parsed.scheme in {"https", "http"} and parsed.hostname and "@" not in parsed.netloc:
             document["source_url"] = url
+    # In an HTML fragment with no explicit body, lxml can place main
+    # inside head after a title. Preserve that content before removing head.
+    if soup.head and not soup.body:
+        for region in soup.head.find_all(["main", "article"], recursive=False):
+            soup.head.insert_before(region.extract())
     for tag in soup.select('head, script, style, template, noscript, iframe, object, embed, svg, canvas, '
                            'nav, aside, footer, form, button, [role="navigation"], [role="banner"], '
                            '[role="contentinfo"], [hidden], [aria-hidden="true"]'):
@@ -81,14 +90,15 @@ def _html_passages(path: Path, document: dict, *, encoding: str | None = None):
             reference = f"{title}, section {heading}" if heading else title
             text = f"{heading} {body_text}" if heading else body_text
             yield from _prose_passages(document, reference, document["url"], text,
-                                       identity=f"html-section-{number}")
+                                       identity=f"html-section-{number}", structure=structure)
 
     number, heading, parts = 1, "", []
-    for is_heading, value in _html_parts(body):
-        if is_heading and value:
+    for level, value in _html_parts(body):
+        if level and value:
             yield from section(number, heading, parts)
+            structure.start(value, heading_kind(value), f"html:h{level}", level)
             number, heading, parts = number + 1, value, []
-        elif not is_heading:
+        elif not level:
             parts.append(value)
     yield from section(number, heading, parts)
 
@@ -100,7 +110,13 @@ def inspect_original(path: Path, kind: str, directory: Path, *, encoding: str | 
 
         pages = {}
         needs_vision = []
+        outlines = {}
         with closing(PdfDocument(path)) as pdf:
+            for bookmark in pdf.get_toc():
+                destination = bookmark.get_dest()
+                if destination and (index := destination.get_index()) is not None and index >= 0:
+                    label = " ".join(bookmark.get_title().split())
+                    outlines.setdefault(str(index + 1), {})[label] = (bookmark.level + 1, "pdf:outline")
             for number in range(1, len(pdf) + 1):
                 with closing(pdf[number - 1]) as page, closing(page.get_textpage()) as textpage:
                     text = textpage.get_text_bounded().strip()
@@ -111,7 +127,7 @@ def inspect_original(path: Path, kind: str, directory: Path, *, encoding: str | 
                     pages[str(number)] = text
         if not pages:
             raise ValueError("PDF has no pages")
-        save_json(directory / "pages.json", {"native": pages, "vision": needs_vision})
+        save_json(directory / "pages.json", {"native": pages, "vision": needs_vision, "outlines": outlines})
         return "vision" if needs_vision else "pdf"
     if kind == "text":
         _read_text(path, encoding)
@@ -138,8 +154,9 @@ def _ocr_pages(path: Path, directory: Path, pages: list[int], endpoint: str, rep
             if result.status != ConversionStatus.SUCCESS or page_number not in result.document.pages:
                 detail = " ".join(item.error_message for item in result.errors)
                 raise RuntimeError(f"Vision failed for page {page_number}. {detail}")
-            save_json(checkpoint, {"text": result.document.export_to_text(page_no=page_number, labels=labels)})
-        output[str(page_number)] = json.loads(checkpoint.read_text(encoding="utf-8"))["text"]
+            save_json(checkpoint, {"text": result.document.export_to_text(page_no=page_number, labels=labels),
+                                   "headings": layout_headings(result.document, page_number)})
+        output[str(page_number)] = json.loads(checkpoint.read_text(encoding="utf-8"))
         report(f"{index}/{len(pages)} vision pages")
     return output
 
@@ -185,6 +202,7 @@ def _speech_segments(path: Path, directory: Path, endpoint: str, report):
 
 
 def _timed_passages(document: dict, segments):
+    structure = Structure(document, document["source_revision"])
     group = []
     length = 0
 
@@ -194,7 +212,7 @@ def _timed_passages(document: dict, segments):
         reference = f"{document['title']} at {minutes}:{seconds:02}"
         url = f"{document['url']}#t={start:.3f},{end:.3f}"
         for chunk in _prose_passages(document, reference, url, " ".join(item[0] for item in group),
-                                      identity=f"time-{number}"):
+                                      identity=f"time-{number}", structure=structure):
             chunk.update(time_start=start, time_end=end, audio_url=url)
             yield chunk
 
@@ -225,11 +243,14 @@ def prepare(record: dict, root: Path, directory: Path, endpoint: str | None, rep
     document = _document(title, "personal" if personal else COLLECTION,
                          "speech" if mode == "speech" else "document", source,
                          record.get("source_url") or source)
+    document["source_revision"] = record["sha256"]
     if personal:
-        document.update(id=record["id"], source_revision=record["sha256"])
+        document["id"] = record["id"]
     if mode == "text":
         text = _read_text(path, record.get("encoding"))
-        passages = list(_prose_passages(document, title, source, text))
+        markdown = Path(record["name"]).suffix.casefold() in {".md", ".markdown"}
+        passages = list(structured_prose(Structure(document, record["sha256"]), title, source, text,
+                                         markdown=markdown))
     elif mode == "html":
         passages = list(_html_passages(path, document, encoding=record.get("encoding")))
         if not passages:
@@ -239,11 +260,17 @@ def prepare(record: dict, root: Path, directory: Path, endpoint: str | None, rep
         pages = analysis["native"]
         if mode == "vision":
             pages.update(_ocr_pages(path, directory, analysis["vision"], endpoint, report))
+        structure = Structure(document, record["sha256"])
         passages = []
-        for number, text in pages.items():
+        for number in sorted(pages, key=int):
+            page = pages[number]
+            text = page["text"] if isinstance(page, dict) else page
+            headings = page.get("headings", {}) if isinstance(page, dict) else {}
+            headings.update(analysis.get("outlines", {}).get(number, {}))
             url = f"{source}#page={number}"
             reference = f"{title}, PDF page {number}"
-            for chunk in _prose_passages(document, reference, url, text, identity=f"pdf-page-{number}"):
+            for chunk in structured_prose(structure, reference, url, text, identity=f"pdf-page-{number}",
+                                           headings=headings):
                 chunk.update(page_start=int(number), page_end=int(number))
                 passages.append(chunk)
     else:

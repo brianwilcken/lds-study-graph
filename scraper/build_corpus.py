@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
+from hashlib import sha256
 import json
 import re
 import textwrap
@@ -16,6 +18,7 @@ from bs4 import BeautifulSoup
 from lxml import html
 
 from scraper.export_neo4j import write_corpus_nodes
+from scraper.sections import Structure, heading_kind, revision, text_blocks
 
 
 _VOLUMES = (
@@ -79,9 +82,45 @@ def _passage(
 
 
 def _prose_passages(document: dict, reference: str, url: str, text: str, *,
-                    chapter=None, identity=None, chunk_chars: int = _CHUNK_CHARS):
+                    chapter=None, identity=None, chunk_chars: int = _CHUNK_CHARS, structure: Structure | None = None):
     for part, excerpt in enumerate(textwrap.wrap(" ".join(text.split()), chunk_chars), 1):
-        yield _passage(document, reference, url, excerpt, part=part, chapter=chapter, identity=identity)
+        row = _passage(document, reference, url, excerpt, part=part, chapter=chapter, identity=identity)
+        yield structure.stamp(row) if structure else row
+
+
+def structured_prose(structure: Structure, reference: str, url: str, text: str, *,
+                     identity=None, markdown=False, headings=None, chunk_chars=_CHUNK_CHARS):
+    """Split on explicit boundaries first, retaining line locators within the input or page."""
+    for first, heading, lines in text_blocks(text, markdown=markdown, headings=headings):
+        if heading:
+            # A scan may repeat its numbered divider at the top of the
+            # following page. A repeat within the page still starts a section.
+            repeated = (first == 1 and heading[2] == "numbered-heading"
+                        and structure.fields["boundary_evidence"] == heading[2]
+                        and structure.fields["section_label"] == heading[0])
+            if not repeated:
+                structure.start(*heading)
+        offsets, numbers, content = [], [], []
+        offset = 0
+        for number, raw in enumerate(lines, first):
+            line = " ".join(raw.split())
+            if line:
+                offsets.append(offset)
+                numbers.append(number)
+                content.append(line)
+                offset += len(line) + 1
+        if not content:
+            continue
+        body = " ".join(content)
+        key = f"{identity or reference}:line-{first}" if heading else identity
+        end = 0
+        for row in _prose_passages(structure.document, reference, url, body, identity=key,
+                                   chunk_chars=chunk_chars, structure=structure):
+            begin = body.index(row["text"], end)
+            end = begin + len(row["text"])
+            row.update(line_start=numbers[bisect_right(offsets, begin) - 1],
+                       line_end=numbers[bisect_right(offsets, end - 1) - 1])
+            yield row
 
 
 def _verse_groups(verses: list[dict]):
@@ -108,8 +147,9 @@ def _verse_groups(verses: list[dict]):
 def _scripture_corpus(sources: Path):
     for volume in _VOLUMES:
         filename = f"{volume}.json"
-        with (sources / filename).open(encoding="utf-8") as file:
-            data = json.load(file)
+        raw = (sources / filename).read_bytes()
+        source_revision = sha256(raw).hexdigest()
+        data = json.loads(raw)
         volume_url = f'{_SCRIPTURES}/{data["lds_slug"]}'
         source_url = f"{_SCRIPTURE_SOURCE}/{filename}"
 
@@ -125,40 +165,51 @@ def _scripture_corpus(sources: Path):
             ))
         if extras:
             document = _document(data["title"], volume, "scripture", volume_url, source_url)
-            yield document, [
-                chunk for reference, text, slug in extras
-                for chunk in _prose_passages(document, reference, f"{volume_url}/{slug}?lang=eng", text)
-            ]
+            structure = Structure(document, source_revision)
+            chunks = []
+            for reference, text, slug in extras:
+                structure.start(reference, "section", "scripture:" + slug)
+                chunks.extend(_prose_passages(document, reference, f"{volume_url}/{slug}?lang=eng", text,
+                                              structure=structure))
+            yield document, chunks
 
         for book in data.get("books", [data]):
             book_url = f'{volume_url}/{book["lds_slug"]}' if book is not data else volume_url
             title = book.get("book") or data["title"]
             document = _document(title, volume, "scripture", book_url, source_url)
+            structure = Structure(document, source_revision)
             chunks = []
             if heading := book.get("heading"):
-                chunks.extend(_prose_passages(document, f"{title} heading", book_url, heading))
+                structure.start(f"{title} heading", "section", "scripture:book-heading")
+                chunks.extend(_prose_passages(document, f"{title} heading", book_url, heading, structure=structure))
             for chapter in book.get("chapters") or book["sections"]:
                 number = chapter.get("chapter") or chapter["section"]
                 reference = chapter["reference"]
+                kind = "chapter" if "chapter" in chapter else "section"
+                structure.start(reference, kind, "scripture:" + kind)
                 url = f"{book_url}/{number}?lang=eng"
                 if heading := chapter.get("heading"):
-                    chunks.extend(_prose_passages(document, f"{reference} heading", url, heading, chapter=number))
+                    chunks.extend(_prose_passages(document, f"{reference} heading", url, heading,
+                                                  chapter=number, structure=structure))
                 for group in _verse_groups(chapter["verses"]):
                     first, last = group[0][0], group[-1][0]
                     verse_range = str(first) if first == last else f"{first}–{last}"
-                    chunks.append(_passage(
+                    chunks.append(structure.stamp(_passage(
                         document, f"{reference}:{verse_range}", f"{url}#p{first}",
                         "\n".join(line for _, line in group),
                         chapter=number, verse_start=first, verse_end=last,
-                    ))
+                    )))
                 if supplement := chapter.get("signature") or chapter.get("note"):
-                    chunks.extend(_prose_passages(document, f"{reference} note", url, supplement, chapter=number))
+                    chunks.extend(_prose_passages(document, f"{reference} note", url, supplement,
+                                                  chapter=number, structure=structure))
             if note := book.get("note"):
-                chunks.extend(_prose_passages(document, f"{title} note", book_url, note))
+                structure.start(f"{title} note", "section", "scripture:book-note")
+                chunks.extend(_prose_passages(document, f"{title} note", book_url, note, structure=structure))
             for facsimile in book.get("facsimiles", []):
                 text = "\n".join([*facsimile["explanations"], facsimile.get("note", "")])
                 url = f'{volume_url}/{facsimile["lds_slug"]}?lang=eng'
-                chunks.extend(_prose_passages(document, facsimile["title"], url, text))
+                structure.start(facsimile["title"], "section", "scripture:facsimile")
+                chunks.extend(_prose_passages(document, facsimile["title"], url, text, structure=structure))
             yield document, chunks
 
     for number in (1, 2):
@@ -167,7 +218,10 @@ def _scripture_corpus(sources: Path):
             title = f"Official Declaration {number}"
             url = f"{_SCRIPTURES}/dc-testament/od/{number}?lang=eng"
             document = _document(title, "doctrine-and-covenants", "scripture", url, url)
-            yield document, list(_prose_passages(document, title, url, path.read_text(encoding="utf-8-sig")))
+            structure = Structure(document, revision(path))
+            structure.start(title, "section", "scripture:declaration")
+            yield document, list(_prose_passages(document, title, url, path.read_text(encoding="utf-8-sig"),
+                                                structure=structure))
 
 
 def title_page_text(page: dict) -> str:
@@ -187,6 +241,7 @@ def _talmage_corpus(path: Path):
         pagination.decompose()
     document = _document("Jesus the Christ", "jesus-the-christ", "book", _TALMAGE_SOURCE, _TALMAGE_TEXT)
     chunks = []
+    structure = Structure(document, revision(path))
     chapter_numbers = []
     for heading in soup.find_all("h2"):
         label = heading.get_text(" ", strip=True)
@@ -205,7 +260,9 @@ def _talmage_corpus(path: Path):
             if sibling.name == "h2" or (sibling.get("id") or "").startswith("pg-"):
                 break
             blocks.append(sibling.get_text(" ", strip=True))
-        chunks.extend(_prose_passages(document, reference, url, "\n\n".join(blocks), chapter=number))
+        structure.start(label, "chapter" if number is not None else "section", "html:h2")
+        chunks.extend(_prose_passages(document, reference, url, "\n\n".join(blocks), chapter=number,
+                                      structure=structure))
     if chapter_numbers != list(range(1, 43)):
         raise ValueError("Expected all 42 chapters of Jesus the Christ in Gutenberg order")
     return document, chunks
@@ -256,7 +313,9 @@ def _discourse_volumes(directory: Path):
         document["volume"] = volume
         index = _discourse_index(directory / f"volume-{volume:02}-index.html", volume_url)
         chunks = []
-        with ZipFile(directory / f"volume-{volume:02}.epub") as archive:
+        epub = directory / f"volume-{volume:02}.epub"
+        structure = Structure(document, revision(epub))
+        with ZipFile(epub) as archive:
             container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
             package_path = PurePosixPath(container.find(".//{*}rootfile").attrib["full-path"])
             package = ElementTree.fromstring(archive.read(package_path.as_posix()))
@@ -275,7 +334,8 @@ def _discourse_volumes(directory: Path):
                 citation = _discourse_metadata(index, heading, speaker)
                 url = citation.get("url", volume_url)
                 reference = f"{title}, {number}. {heading}"
-                for chunk in _prose_passages(document, reference, url, text):
+                structure.start(heading, "speech", "epub:spine-h1")
+                for chunk in _prose_passages(document, reference, url, text, structure=structure):
                     chunk.update(citation, volume=volume, discourse=number, speaker=speaker)
                     chunks.append(chunk)
         if not chunks:
@@ -309,15 +369,50 @@ def _teachings_corpus(directory: Path):
         raise ValueError(f"Teachings scan is missing pages {sorted(expected - pages.keys())}")
 
     chunks = []
+    structure = Structure(document, revision(directory / "ocr.xml"))
     for number, text in sorted(pages.items()):
         if number == 6:  # The digitization notice occupies a blank in the printed edition.
             continue
         reference = f"Teachings of the Prophet Joseph Smith, p. {number}"
         url = _TEACHINGS_SCAN + ("/page/n6/mode/1up" if number == 3 else f"/page/{number}/mode/1up")
-        for chunk in _prose_passages(document, reference, url, text):
+        for chunk in structured_prose(structure, reference, url, text):
             chunk.update(page_start=number, page_end=number)
             chunks.append(chunk)
     return document, chunks
+
+
+def _publisher_blocks(bodies, titles):
+    """Keep nested headings inside the publisher's top-level URI boundary."""
+    def parts(element):
+        if element.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and element not in titles:
+            label = " ".join(element.text_content().split())
+            if label:
+                yield (label, heading_kind(label), "html:" + element.tag, int(element.tag[1]) + 1)
+                yield " " + label + " "
+            return
+        if element.text:
+            yield element.text
+        for child in element:
+            if isinstance(child.tag, str):
+                yield from parts(child)
+            if child.tail:
+                yield child.tail
+
+    heading, text = None, []
+    for body in bodies:
+        for marker in body.xpath(".//sup[@class='marker']"):
+            marker.drop_tree()
+        for element in body.iterdescendants():
+            if element.tag in _HTML_BLOCKS:
+                element.tail = " " + (element.tail or "")
+        for part in parts(body):
+            if isinstance(part, tuple):
+                yield heading, "".join(text)
+                heading, text = part, []
+            else:
+                text.append(part)
+        text.append(" ")
+    yield heading, "".join(text)
 
 
 def _publisher_html_corpus(path: Path, collection: str, kind: str, work_path: str):
@@ -326,13 +421,15 @@ def _publisher_html_corpus(path: Path, collection: str, kind: str, work_path: st
                    if name.endswith(".html") and not name.startswith("__MACOSX/")]
         if len(members) != 1:
             raise ValueError(f"Expected one publisher HTML document in {path}")
-        root = html.fromstring(archive.read(members[0]), parser=html.HTMLParser(encoding="utf-8"))
+        raw = archive.read(members[0])
+        root = html.fromstring(raw, parser=html.HTMLParser(encoding="utf-8"))
     title = " ".join(root.findtext("head/title", "").split())
     if not title:
         raise ValueError(f"Missing publication title in {path}")
     work_url = f"{_CHURCH_STUDY}{work_path}?lang=eng"
     document = _document(title, collection, kind, work_url, work_url)
     chunks = []
+    structure = Structure(document, sha256(raw).hexdigest())
     for section in root.xpath("/html/body/*[div[@class='body-block']]"):
         uri = section.get("data-uri") or section.get("newuri") or section.get("id", "")
         if not uri.startswith(work_path + "/"):
@@ -342,16 +439,14 @@ def _publisher_html_corpus(path: Path, collection: str, kind: str, work_path: st
             headings = section.xpath("(.//header/*[self::h1 or self::h2 or self::h3 or @class='title'])[1]")
         label = ", ".join(" ".join(heading.text_content().split()) for heading in headings)
         reference = f"{title}, {label}" if label and label != title else title
-        text = []
-        for body in section.xpath("./div[@class='body-block']"):
-            for marker in body.xpath(".//sup[@class='marker']"):
-                marker.drop_tree()
-            for element in body.iterdescendants():
-                if element.tag in _HTML_BLOCKS:
-                    element.tail = " " + (element.tail or "")
-            text.append(body.text_content())
         url = f"{_CHURCH_STUDY}{uri}?lang=eng"
-        chunks.extend(_prose_passages(document, reference, url, " ".join(text), identity=uri))
+        structure.start(label or uri, heading_kind(label), "publisher:uri")
+        bodies = section.xpath("./div[@class='body-block']")
+        for index, (heading, text) in enumerate(_publisher_blocks(bodies, headings)):
+            if heading:
+                structure.start(*heading)
+            key = f"{uri}#heading-{index}" if index else uri
+            chunks.extend(_prose_passages(document, reference, url, text, identity=key, structure=structure))
     if not chunks:
         raise ValueError(f"No publisher text found in {path}")
     return document, chunks
