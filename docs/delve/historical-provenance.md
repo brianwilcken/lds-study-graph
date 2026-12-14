@@ -1,12 +1,14 @@
 # Historical Provenance and Ecclesiastical Authority
 
+[Documentation](../README.md#delve)
+
 **December 14, 2026 · Policy interview complete · Delve Question 22.1**
 
 This project is a prerequisite for [Delve’s authority-aware evidence
-evaluation](DELVE.md#doctrinal-authority-over-time). Saving research,
+evaluation](design.md#doctrinal-authority-over-time). Saving research,
 exploring branches, and reviewing citations can proceed independently.
-The [metadata audit](DELVE-RESEARCH-LEDGER.md#entry-007) establishes the
-starting point. The design below and the [implementation plan](HISTORICAL-PROVENANCE-PLAN.md)
+The [metadata audit](research-ledger.md#entry-007) establishes the
+starting point. The design below and the [implementation plan](historical-provenance-plan.md)
 are proposals except where a decision is marked as agreed.
 
 ## What a reader should be able to verify
@@ -300,8 +302,8 @@ Do not infer institutional adoption from a citation alone.
 
 ## Policy status
 
-The [policy interview](DELVE-RESEARCH-LEDGER.md#entry-074) concluded on
+The [policy interview](research-ledger.md#entry-074) concluded on
 December 14, 2026. The 16 decisions cover presiding authority, institutional
 authorization, historical evidence, and leadership verification. The
-[implementation plan](HISTORICAL-PROVENANCE-PLAN.md) describes how to
+[implementation plan](historical-provenance-plan.md) describes how to
 build and test these rules before Delve uses them to weigh evidence.

@@ -1,10 +1,12 @@
 # Delve research ledger
 
+[Documentation](../README.md#delve)
+
 **Opened December 13, 2026 · Entry 001 · Prior work and evidence revision**
 
 This ledger records what the literature and product documentation establish, which
 design decisions came from the researcher, and which questions remain open.
-The [Delve design](DELVE.md) consolidates the original interview and follow-up decisions.
+The [Delve design](design.md) consolidates the original interview and follow-up decisions.
 The [running bibliography](#running-bibliography) and [BibTeX file](delve.bib)
 use the same citation keys. The sources cover research methods, software,
 and the historical provenance design. Each publication needs its own
@@ -68,7 +70,7 @@ describe the researcher's preferences and have not been evaluated in a user stud
 | 17 | **Resolved in [Entry 002](#entry-002).** Preserve branch snapshots and let the researcher choose which changes to apply. |
 | 18–20 | **Resolved in [Entry 003](#entry-003).** Synthesize selected branches, annotate and pin evidence, and choose what to publish. |
 | 21 | **Resolved in [Entry 005](#entry-005).** Explore context and interpretations within the faith tradition by default. Require an explicit request for a deliberate counterargument search. |
-| 22 | **Requirements in [Entry 006](#entry-006).** Account for leadership membership over time and the First Presidency’s interpretation of scripture. The [provenance project](HISTORICAL-PROVENANCE.md#policy-status) records the follow-up decisions. |
+| 22 | **Requirements in [Entry 006](#entry-006).** Account for leadership membership over time and the First Presidency’s interpretation of scripture. The [provenance project](historical-provenance.md#policy-status) records the follow-up decisions. |
 | 22.1 | **Resolved in [Entry 008](#entry-008).** Establish a separate provenance and authority project before authority-aware evaluation. |
 | 22.2 | **Resolved in [Entry 009](#entry-009).** Use the office and speaking capacity at the time of each statement. |
 | 22.3 | **Resolved in [Entry 010](#entry-010).** Give collective statements greater doctrinal weight than individual expressions, subject to Question 22.4. |
@@ -170,9 +172,9 @@ reviewable publication while retaining control over sources and authorship.
 | 19 · Researcher contributions | Attach notes to passages, nodes, relationships and branches. Keep private notes out of model prompts unless explicitly supplied. Preserve attribution. Guarantee consideration of pinned passages in synthesis without requiring agreement with the researcher's interpretation. |
 | 20 · Export | Let the researcher select opening material, findings, quotations, citations, annotations, graph illustrations, competing interpretations, unresolved questions, bibliography and optional audit or inference history. Distinguish source material, human contributions and AI analysis. Proposed formats are Word, PDF, Markdown and BibTeX. |
 
-The [design document](DELVE.md) separates the agreed behavior from
-[implementation recommendations](DELVE.md#implementation-recommendations)
-and [remaining work](DELVE.md#remaining-work). These interview decisions introduce
+The [design document](design.md) separates the agreed behavior from
+[implementation recommendations](design.md#implementation-recommendations)
+and [remaining work](design.md#remaining-work). These interview decisions introduce
 no new external sources. The bibliography below concerns Delve's design.
 Each exported research publication will have its own bibliography.
 
@@ -180,7 +182,7 @@ Each exported research publication will have its own bibliography.
 
 **December 13, 2026 · Religious bias, omission and scripture citation research**
 
-The [partnership notes](DELVE-RESEARCH-PARTNERS.md) propose a reader study.
+The [partnership notes](research-partners.md) propose a reader study.
 The works below inform its design. No study participants or collaborators
 have been recruited.
 
@@ -199,7 +201,7 @@ context, complementary teachings, qualifications, and alternative readings
 within the faith tradition. A deliberate search for counterarguments or
 challenges to foundational beliefs requires an explicit request. Relevant
 evidence encountered during ordinary retrieval remains available for review.
-This [design decision](DELVE.md#default-scope-of-inquiry) reflects the
+This [design decision](design.md#default-scope-of-inquiry) reflects the
 researcher’s preference. Its effect on trust and bias remains untested.
 
 ## Entry 006
@@ -209,7 +211,7 @@ researcher’s preference. Its effect on trust and bias remains untested.
 The researcher specified that Delve needs current and historical leadership
 information to weigh doctrinal interpretations. The researcher also identified
 the authority of canonized scripture under interpretation by the First
-Presidency. These are [design requirements](DELVE.md#doctrinal-authority-over-time).
+Presidency. These are [design requirements](design.md#doctrinal-authority-over-time).
 The interview has yet to establish how changes in office affect prior
 statements or how to weigh individual and collective statements.
 
@@ -227,14 +229,14 @@ accuracy, complete coverage of any period, or a rule for weighing authority.
 | C15 | All 4,305 conference talks had a URL and conference month from April 1971 through October 2026. Of these, 373 lacked an author and all lacked a populated session field. | Counted nonblank properties on `ConferenceTalk`. A conference month cannot resolve a change of office within that month. |
 | C16 | Excluding the imported collection, 15 of 144 corpus documents had structured dates. Fourteen were McConkie speeches and one was a book edition. | Checked `CorpusDocument.date` by collection. A book date cannot date individual quotations. Documents vary in size from a speech to a whole volume. |
 | C17 | Of 1,452 Journal of Discourses entries, 1,427 had speaker text. No passage had a date field. A full English month, day, and 1800s year appeared in the first 300 characters of 1,183 opening passages. | Grouped by volume and discourse. Scanned `part = 1` for date candidates. An incidental date can match and an abbreviated date can be missed. Volume 1, entry 5 gives an example of a delivery date in the text. |
-| C18 | The local historical conference file contained 147 reports spanning April 1880 to October 1970 and 21,232 page-linked passages. The graph had no documents in this collection. | Inspected `data/retrieval/historical-conference-reports.json`. The [builder](scraper/build_conference_corpus.py) records conference month and scan provenance. The [Neo4j exporter](scraper/export_neo4j.py) omits the corpus fields `conference`, `scan_sha1`, and `transcription` from its field lists. |
+| C18 | The local historical conference file contained 147 reports spanning April 1880 to October 1970 and 21,232 page-linked passages. The graph had no documents in this collection. | Inspected `data/retrieval/historical-conference-reports.json`. The [builder](../../scraper/build_conference_corpus.py) records conference month and scan provenance. The [Neo4j exporter](../../scraper/export_neo4j.py) omits the corpus fields `conference`, `scan_sha1`, and `transcription` from its field lists. |
 
 **Design implication.** Keep the date of a statement separate from its
 publication, compilation, and later quotation. Record date precision and
 supporting sources. The graph has no dedicated record of dated leadership
 terms or of the capacity in which someone spoke. A byline alone cannot
 establish that a statement was issued on behalf of a governing body.
-The [graph reader](scraper/study_ui/graph.py) and [passage formatter](scraper/study_ui/retrieval.py)
+The [graph reader](../../scraper/study_ui/graph.py) and [passage formatter](../../scraper/study_ui/retrieval.py)
 also omit the corpus document date from the evidence displayed by Ask.
 
 ## Entry 008
@@ -243,7 +245,7 @@ also omit the corpus document date from the evidence displayed by Ask.
 
 The researcher approved establishing Historical Provenance and Ecclesiastical
 Authority as a separate project before Delve evaluates evidence by authority.
-The [design](HISTORICAL-PROVENANCE.md) and [implementation plan](HISTORICAL-PROVENANCE-PLAN.md)
+The [design](historical-provenance.md) and [implementation plan](historical-provenance-plan.md)
 are drafts. The earlier question about changes in a speaker’s office remains
 open as Question 22.2.
 
@@ -253,14 +255,14 @@ open as Question 22.2.
 
 The researcher answered Yes. A later calling leaves the original statement’s
 authority unchanged. Treat a subsequent reaffirmation as separate evidence
-with its own authority. The [agreed rule](HISTORICAL-PROVENANCE.md#authority-at-the-time-of-a-statement)
+with its own authority. The [agreed rule](historical-provenance.md#authority-at-the-time-of-a-statement)
 settles the question left open in Entry 008.
 
 ## Entry 010
 
 **December 13, 2026 · Question 22.3 · Collective authority**
 
-The researcher answered Yes. Under [Delve’s design](HISTORICAL-PROVENANCE.md#collective-authority),
+The researcher answered Yes. Under [Delve’s design](historical-provenance.md#collective-authority),
 both collective statements in the example carry greater doctrinal weight
 than the Apostle’s individual address. The decision leaves their relative
 weight and the President of the Church’s individual authority open.
@@ -271,7 +273,7 @@ weight and the President of the Church’s individual authority open.
 
 The researcher specified that Delve should assign ultimate doctrinal
 authority to an official statement by the sitting President of the Church,
-regardless of his counselors’ involvement. This [design rule](HISTORICAL-PROVENANCE.md#official-statements-by-the-president-of-the-church)
+regardless of his counselors’ involvement. This [design rule](historical-provenance.md#official-statements-by-the-president-of-the-church)
 takes precedence over the general preference for collective statements.
 How to identify an official statement remains open.
 
@@ -279,7 +281,7 @@ How to identify an official statement remains open.
 
 **December 13, 2026 · Question 22.5 · Presidential teaching at General Conference**
 
-The researcher approved a [presumption of official prophetic teaching](HISTORICAL-PROVENANCE.md#general-conference)
+The researcher approved a [presumption of official prophetic teaching](historical-provenance.md#general-conference)
 for doctrinal instruction by the sitting President at General Conference.
 Explicit qualifications of personal opinion, speculation, or uncertainty
 remove that presumption for the affected teaching. The decision leaves
@@ -290,7 +292,7 @@ other settings open.
 **December 13, 2026 · Question 22.6 · Presidential teaching at other gatherings**
 
 The researcher approved extending the General Conference presumption and
-its exceptions to [other officially sponsored Church gatherings](HISTORICAL-PROVENANCE.md#other-officially-sponsored-church-gatherings)
+its exceptions to [other officially sponsored Church gatherings](historical-provenance.md#other-officially-sponsored-church-gatherings)
 when the sitting President acts in his official ecclesiastical capacity.
 The decision covers spoken instruction. Written works remain open.
 
@@ -299,7 +301,7 @@ The decision covers spoken instruction. Written works remain open.
 **December 13, 2026 · Question 22.7 · Personally authored books**
 
 The researcher answered No to requiring additional evidence of official
-prophetic intent. The [agreed rule](HISTORICAL-PROVENANCE.md#doctrinal-teachings-in-any-format)
+prophetic intent. The [agreed rule](historical-provenance.md#doctrinal-teachings-in-any-format)
 extends to doctrinal teachings by the sitting President in any format.
 This resolves the written works question left open in Entry 013.
 
@@ -307,7 +309,7 @@ This resolves the written works question left open in Entry 013.
 
 **December 13, 2026 · Question 22.8 · Teachings of successive Presidents**
 
-The researcher specified that [the later prophet’s teaching takes precedence](HISTORICAL-PROVENANCE.md#teachings-of-successive-presidents)
+The researcher specified that [the later prophet’s teaching takes precedence](historical-provenance.md#teachings-of-successive-presidents)
 when answering a current doctrinal question where the teachings conflict.
 Delve preserves the earlier teaching and explains the difference even if
 the later President did not explicitly repudiate it. This decision leaves
@@ -317,7 +319,7 @@ open how to treat a teaching that successors have not addressed.
 
 **December 13, 2026 · Question 22.9 · Silence of subsequent Presidents**
 
-The researcher answered Yes. Under [Delve’s rule](HISTORICAL-PROVENANCE.md#teachings-of-successive-presidents),
+The researcher answered Yes. Under [Delve’s rule](historical-provenance.md#teachings-of-successive-presidents),
 the earlier teaching retains its original authority indefinitely unless
 a successor clarifies, modifies, or corrects it. Silence supplies no
 reaffirmation. How to report incomplete search coverage remains open.
@@ -328,7 +330,7 @@ reaffirmation. How to report incomplete search coverage remains open.
 
 The researcher would continue to apply an earlier teaching when semantic
 search finds no later prophetic guidance and proposed [a warning after
-50 years](HISTORICAL-PROVENANCE.md#age-warning-for-current-doctrine).
+50 years](historical-provenance.md#age-warning-for-current-doctrine).
 This threshold is a design preference. We have no measured estimate of
 how often later teachings supersede earlier ones. Whether Delve should
 automatically run a separate targeted search remains open.
@@ -339,7 +341,7 @@ automatically run a separate targeted search remains open.
 
 The researcher answered Yes to the revised question in [Entry 017](#entry-017).
 When the most recent relevant prophetic teaching retrieved is more than
-50 years old, Delve [automatically searches for later guidance](HISTORICAL-PROVENANCE.md#age-warning-for-current-doctrine)
+50 years old, Delve [automatically searches for later guidance](historical-provenance.md#age-warning-for-current-doctrine)
 before issuing a warning. If no later guidance is found, the teaching
 retains its authority. The scope of that search remains open.
 
@@ -349,7 +351,7 @@ retains its authority. The scope of that search remains open.
 
 The researcher rejected automatic expansion into excluded collections.
 Experienced researchers may deliberately limit an inquiry to historical
-archives. The [scope rule](HISTORICAL-PROVENANCE.md#researcher-control-of-source-selection)
+archives. The [scope rule](historical-provenance.md#researcher-control-of-source-selection)
 applies even when the question asks about current doctrine. It limits
 the automatic search agreed in Entry 018.
 
@@ -359,7 +361,7 @@ the automatic search agreed in Entry 018.
 
 The researcher prioritized a historical treatise covering 90% of the
 intended question over a modern excerpt covering 25%. These percentages
-illustrate relative coverage. The [ranking decision](HISTORICAL-PROVENANCE.md#relevance-and-authority)
+illustrate relative coverage. The [ranking decision](historical-provenance.md#relevance-and-authority)
 sets no numeric scoring formula. A modern clarification can still govern
 the specific point it addresses in an answer about current doctrine.
 
@@ -368,9 +370,9 @@ the specific point it addresses in an answer about current doctrine.
 **December 13, 2026 · Question 23 · Search within the originating document**
 
 The researcher approved an automatic [semantic search within the originating
-document](DELVE.md#search-within-the-originating-section) when starting
+document](design.md#search-within-the-originating-section) when starting
 from a passage. Keep adjacent context, broader retrieval, and graph traversal.
-The [corpus builder](scraper/build_corpus.py) stores each Journal of Discourses
+The [corpus builder](../../scraper/build_corpus.py) stores each Journal of Discourses
 volume as one document and identifies individual discourses on its passages.
 The boundary for the dedicated search remains open.
 
@@ -378,7 +380,7 @@ The boundary for the dedicated search remains open.
 
 **December 13, 2026 · Question 23.1 · Boundaries across collections**
 
-The researcher defined the [dedicated search scope](DELVE.md#search-within-the-originating-section)
+The researcher defined the [dedicated search scope](design.md#search-within-the-originating-section)
 as the section, chapter, or speech containing the selected passage. This
 refines Entry 021. The rule must work across hundreds of new sources
 without configuring each title.
@@ -390,18 +392,18 @@ a `section_id`. The remaining 52,308 points may have boundaries recoverable
 from other metadata or source files. Counts include all indexed points,
 regardless of publication status. Field presence does not verify accuracy.
 
-The [indexer](scraper/index_qdrant.py) embeds passage text and carries
-metadata separately. The [importer](scraper/import_media.py) uses HTML
+The [indexer](../../scraper/index_qdrant.py) embeds passage text and carries
+metadata separately. The [importer](../../scraper/import_media.py) uses HTML
 headings, PDF pages, plain text chunks, or timed media segments. The
-[retriever](scraper/study_ui/retrieval.py) filters by collection. The
-[proposed ingestion design](DELVE.md#preserve-section-boundaries-during-import)
+[retriever](../../scraper/study_ui/retrieval.py) filters by collection. The
+[proposed ingestion design](design.md#preserve-section-boundaries-during-import)
 would make section identities available to retrieval across formats.
 
 ## Entry 023
 
 **December 13, 2026 · Question 23.2 · Recovering document structure**
 
-The researcher approved [model-assisted structure recovery](DELVE.md#recovering-document-structure)
+The researcher approved [model-assisted structure recovery](design.md#recovering-document-structure)
 before embedding and graph extraction when conventional parsing falls short.
 The resulting structure is reusable across searches. The fallback for
 passages whose boundaries remain uncertain is still open.
@@ -410,7 +412,7 @@ passages whose boundaries remain uncertain is still open.
 
 **December 13, 2026 · Question 23.3 · Unresolved section boundaries**
 
-The researcher approved a [configurable passage window](DELVE.md#recovering-document-structure)
+The researcher approved a [configurable passage window](design.md#recovering-document-structure)
 when both conventional parsing and model-assisted recovery fail. Ingestion
 continues without manual intervention. Only the local search uses the
 window. The default number of passages remains open.
@@ -419,7 +421,7 @@ window. The default number of passages remains open.
 
 **December 13, 2026 · Question 24 · Researcher-selected excerpt**
 
-The researcher approved [guaranteed inclusion in branch commentary](DELVE.md#evidence-review-and-commentary)
+The researcher approved [guaranteed inclusion in branch commentary](design.md#evidence-review-and-commentary)
 for the passage that starts a Delve, regardless of its relevance score.
 The model remains free to question its applicability or interpretation.
 The researcher may later exclude the passage.
@@ -428,7 +430,7 @@ The researcher may later exclude the passage.
 
 **December 13, 2026 · Question 24.1 · Explicit discussion of the starting excerpt**
 
-The researcher approved [explicit discussion](DELVE.md#evidence-review-and-commentary)
+The researcher approved [explicit discussion](design.md#evidence-review-and-commentary)
 of the starting excerpt while it remains included. If the model finds no
 connection to the research question, it must explain that judgment.
 
@@ -436,7 +438,7 @@ connection to the research question, it must explain that judgment.
 
 **December 13, 2026 · Question 24.2 · Manually restored evidence**
 
-The researcher approved [explicit discussion of every restored passage](DELVE.md#evidence-review-and-commentary)
+The researcher approved [explicit discussion of every restored passage](design.md#evidence-review-and-commentary)
 while it remains included. Commentary may group related passages when it
 accounts for each selection. Restoration still waits for the researcher
 to request a revision before generating new commentary.
@@ -445,7 +447,7 @@ to request a revision before generating new commentary.
 
 **December 13, 2026 · Question 24.3 · Evidence coverage checklist**
 
-The researcher approved an [evidence coverage checklist](DELVE.md#evidence-review-and-commentary)
+The researcher approved an [evidence coverage checklist](design.md#evidence-review-and-commentary)
 showing how the commentary treated each selected passage and where readers
 can inspect that discussion. Missing coverage is flagged for review.
 The researcher decides whether to request further inference.
@@ -455,7 +457,7 @@ The researcher decides whether to request further inference.
 **December 13, 2026 · Question 24.4 · Revision scope**
 
 The researcher declined targeted rewrites to address overlooked evidence.
-The [coverage checklist](DELVE.md#evidence-review-and-commentary) still
+The [coverage checklist](design.md#evidence-review-and-commentary) still
 flags omissions. The researcher can request a full commentary revision
 under Question 17.5.
 
@@ -463,7 +465,7 @@ under Question 17.5.
 
 **December 13, 2026 · Question 25 · Session-wide pins**
 
-The researcher approved [session-wide pins](DELVE.md#synthesis-annotations-and-pins).
+The researcher approved [session-wide pins](design.md#synthesis-annotations-and-pins).
 Each synthesis considers pinned passages by default even when the
 originating branch is unselected. A researcher may omit a pin from one
 synthesis without unpinning it for the session.
@@ -472,7 +474,7 @@ synthesis without unpinning it for the session.
 
 **December 13, 2026 · Question 25.1 · Branch exclusions and session pins**
 
-The researcher confirmed that [excluding a pinned passage in a branch](DELVE.md#synthesis-annotations-and-pins)
+The researcher confirmed that [excluding a pinned passage in a branch](design.md#synthesis-annotations-and-pins)
 affects only that branch. Future syntheses continue to consider the pin
 by default. Removing its session-wide status requires an explicit **Unpin**.
 
@@ -480,7 +482,7 @@ by default. Removing its session-wide status requires an explicit **Unpin**.
 
 **December 13, 2026 · Question 25.2 · Pins from pruned branches**
 
-The researcher confirmed that [pinned evidence](DELVE.md#synthesis-annotations-and-pins)
+The researcher confirmed that [pinned evidence](design.md#synthesis-annotations-and-pins)
 remains available in a dedicated session collection when its originating
 branch moves to the Recycle Bin. Preserve the original discovery path.
 This decision covers recoverable pruning. Permanent deletion remains open.
@@ -489,7 +491,7 @@ This decision covers recoverable pruning. Permanent deletion remains open.
 
 **December 13, 2026 · Question 25.3 · Pins after permanent branch deletion**
 
-The researcher approved keeping [pinned passages](DELVE.md#synthesis-annotations-and-pins)
+The researcher approved keeping [pinned passages](design.md#synthesis-annotations-and-pins)
 in the session after permanently deleting their originating branch. Keep
 the citation and a minimal record of when and where the passage was found.
 The pin does not retain the deleted branch’s questions, commentary, or
@@ -499,7 +501,7 @@ other branch-specific research data.
 
 **December 13, 2026 · Question 26 · Completed syntheses after branch deletion**
 
-The researcher confirmed that [completed synthesis versions](DELVE.md#synthesis-annotations-and-pins)
+The researcher confirmed that [completed synthesis versions](design.md#synthesis-annotations-and-pins)
 survive permanent deletion of their originating branches. Each version
 keeps its commentary, citations, and supporting evidence, including unpinned
 passages. New syntheses use selected active branches and session pins.
@@ -508,7 +510,7 @@ passages. New syntheses use selected active branches and session pins.
 
 **December 13, 2026 · Question 27 · Source revisions**
 
-The researcher approved [preserving the exact source text used in research](DELVE.md#source-revisions).
+The researcher approved [preserving the exact source text used in research](design.md#source-revisions).
 When a newer revision is available, Delve notifies the researcher and
 offers a comparison. The researcher decides whether to revisit conclusions.
 Earlier citations retain their original targets.
@@ -517,7 +519,7 @@ Earlier citations retain their original targets.
 
 **December 13, 2026 · Question 28 · Revoked invitations and existing forks**
 
-The researcher confirmed that [existing forks](DELVE.md#sessions-and-ownership)
+The researcher confirmed that [existing forks](design.md#sessions-and-ownership)
 remain independently accessible and editable after the owner revokes a
 session invitation. Forks retain inherited research and permanent attribution.
 The recipient loses access to the original session and subsequent changes.
@@ -528,7 +530,7 @@ Source permissions remain independent.
 **December 13, 2026 · Question 29 · Private research libraries**
 
 The researcher answered Yes to the revised question. Individual researchers
-will be able to import and maintain [private libraries](DELVE.md#private-research-libraries)
+will be able to import and maintain [private libraries](design.md#private-research-libraries)
 separate from the central collection. This decision leaves individual
 source grants and revocation rules open.
 
@@ -536,7 +538,7 @@ source grants and revocation rules open.
 
 **December 13, 2026 · Question 29.1 · Selective source sharing**
 
-The researcher approved [individual document grants](DELVE.md#private-research-libraries).
+The researcher approved [individual document grants](design.md#private-research-libraries).
 Recipients can read, search, Delve into, and cite shared documents. Each
 grant can be revoked separately. How revocation affects previously saved
 evidence remains open.
@@ -546,7 +548,7 @@ evidence remains open.
 **December 13, 2026 · Question 29.2 · Retaining evidence after revocation**
 
 The researcher approved [retaining excerpts, citations, commentary, and
-syntheses](DELVE.md#private-research-libraries) acquired under an active
+syntheses](design.md#private-research-libraries) acquired under an active
 document grant. Once revoked, the recipient cannot reopen the source,
 search it, or retrieve more passages. Sharing saved excerpts with third
 parties remains open.
@@ -556,7 +558,7 @@ parties remains open.
 **December 13, 2026 · Question 29.3 · Sharing research that quotes private sources**
 
 The researcher approved [sharing quoted excerpts, citations, and associated
-commentary](DELVE.md#private-research-libraries) with readers who lack
+commentary](design.md#private-research-libraries) with readers who lack
 access to the underlying document. The invitation gives those readers
 access only to the material included in the shared research. Retrieving
 additional passages requires a separate document grant.
@@ -565,7 +567,7 @@ additional passages requires a separate document grant.
 
 **December 13, 2026 · Question 29.4 · Permanent source deletion**
 
-The researcher confirmed that [permanent deletion of a private source](DELVE.md#private-research-libraries)
+The researcher confirmed that [permanent deletion of a private source](design.md#private-research-libraries)
 leaves excerpts and citations saved under authorized access available
 indefinitely. Delve marks the original document as unavailable.
 
@@ -575,7 +577,7 @@ indefinitely. Delve marks the original document as unavailable.
 
 **Superseded by [Entry 043](#entry-043).**
 
-The researcher confirmed that [invited readers](DELVE.md#sessions-and-ownership)
+The researcher confirmed that [invited readers](design.md#sessions-and-ownership)
 automatically see later changes in the original session while access
 remains active. Each fork preserves the version visible when it was
 created and evolves independently.
@@ -584,7 +586,7 @@ created and evolves independently.
 
 **December 13, 2026 · Question 30 · Correction to Entry 042**
 
-The researcher changed the answer to **No**. [Session invitations](DELVE.md#sessions-and-ownership)
+The researcher changed the answer to **No**. [Session invitations](design.md#sessions-and-ownership)
 grant read-only access to the explicitly shared version. Subsequent work
 remains private until the owner shares an update. Existing forks remain
 independent.
@@ -593,7 +595,7 @@ independent.
 
 **December 13, 2026 · Question 30.1 · Selective sharing**
 
-The researcher approved [selecting branches and syntheses](DELVE.md#sessions-and-ownership)
+The researcher approved [selecting branches and syntheses](design.md#sessions-and-ownership)
 for both the first shared snapshot and subsequent updates. Readers can
 view and fork the selected material. Withheld work stays private.
 
@@ -601,7 +603,7 @@ view and fork the selected material. Withheld work stays private.
 
 **December 13, 2026 · Question 30.2 · Merging updates into a fork**
 
-The researcher approved [three-way comparison and selective merging](DELVE.md#merging-updates-into-a-fork).
+The researcher approved [three-way comparison and selective merging](design.md#merging-updates-into-a-fork).
 The fork owner compares the original shared snapshot, a newly shared
 version, and their current fork. They resolve conflicts and choose which
 changes to accept. Preserve attribution and prior versions. An omitted
@@ -611,7 +613,7 @@ branch never implies deletion.
 
 **December 13, 2026 · Question 30.3 · Contributing to the original research**
 
-The researcher approved [contribution proposals](DELVE.md#contributing-to-the-original-research)
+The researcher approved [contribution proposals](design.md#contributing-to-the-original-research)
 from forks. The original researcher can accept or decline individual
 changes. Accepted contributions retain their authorship and history.
 Both researchers retain exclusive control over edits to their own work.
@@ -620,7 +622,7 @@ Both researchers retain exclusive control over edits to their own work.
 
 **December 13, 2026 · Question 30.4 · Scholarly peer review**
 
-The researcher approved [review comments and revision requests](DELVE.md#contributing-to-the-original-research)
+The researcher approved [review comments and revision requests](design.md#contributing-to-the-original-research)
 on individual passages, claims, relationships, and commentary paragraphs.
 Contributors can respond with additional evidence and submit revisions.
 Delve preserves prior submissions and the discussion around them.
@@ -630,14 +632,14 @@ Delve preserves prior submissions and the discussion around them.
 **December 13, 2026 · Question 31 · Manuscript editing**
 
 The researcher declined an integrated manuscript editor. The [publication
-workflow](DELVE.md#publication-and-export) retains the selection, preview,
+workflow](design.md#publication-and-export) retains the selection, preview,
 and export capabilities agreed in Question 20.
 
 ## Entry 049
 
 **December 13, 2026 · Question 32 · Primary export format**
 
-The researcher selected [Microsoft Word (.docx)](DELVE.md#publication-and-export)
+The researcher selected [Microsoft Word (.docx)](design.md#publication-and-export)
 as the primary export. Include native numbered footnotes, formatted
 bibliographies, embedded graph illustrations, hierarchical headings, a
 table of contents, and source links where available. Keep quotations,
@@ -648,7 +650,7 @@ Markdown, and BibTeX as additional options.
 
 **December 13, 2026 · Question 33 · Academic citation standards**
 
-The researcher selected [Chicago Notes and Bibliography](DELVE.md#publication-and-export)
+The researcher selected [Chicago Notes and Bibliography](design.md#publication-and-export)
 as the default for scholarly exports. Use full first notes, shortened
 subsequent notes, and an alphabetized bibliography. Preserve source-specific
 locators and publication details independently of the formatting style.
@@ -658,14 +660,14 @@ locators and publication details independently of the formatting style.
 **December 13, 2026 · Question 34 · Bibliographic corrections**
 
 The researcher declined an integrated metadata correction feature.
-Consistent with Question 31, the [export workflow](DELVE.md#publication-and-export)
+Consistent with Question 31, the [export workflow](design.md#publication-and-export)
 leaves manual citation corrections to the researcher after export.
 
 ## Entry 052
 
 **December 13, 2026 · Question 35 · Graph illustrations**
 
-The researcher approved [publication figures](DELVE.md#publication-and-export)
+The researcher approved [publication figures](design.md#publication-and-export)
 made from selected nodes and relationships. Preserve labels, relationships,
 and supporting evidence references in Word and PDF figures and standalone
 high-resolution PNG and scalable SVG exports.
@@ -674,7 +676,7 @@ high-resolution PNG and scalable SVG exports.
 
 **December 13, 2026 · Question 36 · Delve retrieval effort**
 
-The researcher approved [model-assisted relevance scoring](DELVE.md#retrieval-effort)
+The researcher approved [model-assisted relevance scoring](design.md#retrieval-effort)
 at Low, Medium, and High effort. Candidate limits and graph depth vary by
 effort. This decision applies to Delve and leaves ordinary Ask unchanged.
 
@@ -682,7 +684,7 @@ effort. This decision applies to Delve and leaves ordinary Ask unchanged.
 
 **December 13, 2026 · Question 37 · Advanced retrieval controls**
 
-The researcher approved [optional overrides](DELVE.md#retrieval-effort)
+The researcher approved [optional overrides](design.md#retrieval-effort)
 for semantic search depth, graph hops, candidate count, neighboring
 context, relevance threshold, and exploration time. Keep the three
 standard presets and record the values used for each operation.
@@ -691,7 +693,7 @@ standard presets and record the values used for each operation.
 
 **December 13, 2026 · Question 38 · Inheriting retrieval settings**
 
-The researcher approved [automatic inheritance](DELVE.md#retrieval-effort)
+The researcher approved [automatic inheritance](design.md#retrieval-effort)
 of the immediate parent’s model, source scope, effort preset, and custom
 retrieval settings. Each branch retains its own configuration. Overrides
 apply to that branch and become defaults for its future children.
@@ -700,10 +702,10 @@ apply to that branch and become defaults for its future children.
 
 **December 13, 2026 · Question 39 · Timing of retrieval evaluation**
 
-The researcher approved [provisional, configurable defaults](DELVE.md#retrieval-effort).
+The researcher approved [provisional, configurable defaults](design.md#retrieval-effort).
 Development includes functional verification. Reserve formal evaluation of
 research quality for a future academic collaboration and calibrate performance
-on the eventual production infrastructure. The [existing Ask pilot](RETRIEVAL-EVALUATION.md)
+on the eventual production infrastructure. The [existing Ask pilot](../retrieval/evaluation.md)
 covered five questions on the local cluster. It cannot establish production
 performance or optimal settings for Delve.
 
@@ -711,11 +713,11 @@ performance or optimal settings for Delve.
 
 **December 13, 2026 · Question 40 · Portable Markdown archives**
 
-The researcher approved a [self-contained ZIP export](DELVE.md#portable-markdown-archives)
+The researcher approved a [self-contained ZIP export](design.md#portable-markdown-archives)
 with a Markdown document, selected figures in both SVG and PNG, a BibTeX
 bibliography, and an optional JSON evidence audit. Relative links keep the
 included files connected after extraction. This completes the main Delve
-interview. The [historical provenance project](HISTORICAL-PROVENANCE.md#policy-status)
+interview. The [historical provenance project](historical-provenance.md#policy-status)
 tracks its policy decisions separately.
 
 ## Entry 058
@@ -723,7 +725,7 @@ tracks its policy decisions separately.
 **December 13, 2026 · HP-1 · Presiding authority and joint statements**
 
 The researcher identified section 107 as a starting point for
-[HP-1](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements).
+[HP-1](historical-provenance.md#hp-1--presiding-authority-and-joint-statements).
 No decision on the relative weight of joint statements has been recorded.
 
 | ID | Finding | Source and locator | Limit on interpretation |
@@ -735,7 +737,7 @@ No decision on the relative weight of joint statements has been recorded.
 
 **December 13, 2026 · HP-1.1 · Presiding authority between presidencies**
 
-The researcher approved the [succession rule](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements)
+The researcher approved the [succession rule](historical-provenance.md#hp-1--presiding-authority-and-joint-statements)
 informed by [C20 and C21](#entry-058). Delve recognizes the Twelve acting
 collectively as the highest presiding body during the interval between
 dissolution and reorganization of the First Presidency. The First Presidency
@@ -746,7 +748,7 @@ proclamation remains a separate decision.
 
 **December 13, 2026 · HP-1.2 · Joint proclamations**
 
-The researcher approved [equal doctrinal weight](HISTORICAL-PROVENANCE.md#hp-1--presiding-authority-and-joint-statements)
+The researcher approved [equal doctrinal weight](historical-provenance.md#hp-1--presiding-authority-and-joint-statements)
 for a First Presidency statement and a joint proclamation with the Quorum
 of the Twelve affirming the same teaching. Delve records the broader
 concurrence as evidence of institutional unanimity. This resolves the
@@ -757,7 +759,7 @@ design question left open in [Entry 059](#entry-059).
 **December 13, 2026 · HP-2.1 · Explicitly delegated instruction**
 
 The researcher approved [attributing a specific instruction to the First
-Presidency](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+Presidency](historical-provenance.md#hp-2--institutional-authorization)
 when an Apostle explicitly states that the Presidency asked him to convey
 it. Preserve the Apostle’s identity as speaker. The delegation covers
 only the identified instruction.
@@ -766,7 +768,7 @@ only the identified instruction.
 
 **December 13, 2026 · HP-2.2 · Assignment of a subject**
 
-The researcher confirmed that [assigning a speaking topic](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+The researcher confirmed that [assigning a speaking topic](historical-provenance.md#hp-2--institutional-authorization)
 leaves the Apostle’s teachings under his individual authority. Attribution
 to the First Presidency requires additional evidence covering the specific
 teaching.
@@ -775,7 +777,7 @@ teaching.
 
 **December 13, 2026 · HP-2.3 · Official Church publications**
 
-The researcher answered No to the [proposed intermediate rank](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+The researcher answered No to the [proposed intermediate rank](historical-provenance.md#hp-2--institutional-authorization)
 for official Church publications. The answer leaves open whether publication
 alone establishes institutional endorsement of an unsigned teaching.
 
@@ -784,7 +786,7 @@ alone establishes institutional endorsement of an unsigned teaching.
 **December 13, 2026 · HP-2.4 · Institutional endorsement through publication**
 
 The researcher approved [official publication through an authorized Church
-channel](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization) as
+channel](historical-provenance.md#hp-2--institutional-authorization) as
 sufficient evidence of institutional endorsement of doctrinal instruction,
 even when the author and approving authorities are unidentified. The
 decision establishes no particular doctrinal rank.
@@ -795,14 +797,14 @@ decision establishes no particular doctrinal rank.
 
 The researcher declined to give an unsigned teaching in a current Church
 manual the same authority as a formal First Presidency statement on the
-basis of publication alone. The [institutional endorsement](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+basis of publication alone. The [institutional endorsement](historical-provenance.md#hp-2--institutional-authorization)
 recorded under HP-2.4 still applies. No alternative rank was selected.
 
 ## Entry 066
 
 **December 14, 2026 · HP-2.6 · Supporting evidence in official publications**
 
-The researcher approved treating [unsigned doctrinal instruction](HISTORICAL-PROVENANCE.md#hp-2--institutional-authorization)
+The researcher approved treating [unsigned doctrinal instruction](historical-provenance.md#hp-2--institutional-authorization)
 in official Church publications as institutionally endorsed supporting
 evidence without a fixed ecclesiastical rank. Trace cited scripture and
 identifiable prophetic teachings to their original sources and evaluate
@@ -813,7 +815,7 @@ their authority separately from the publication’s interpretation.
 **December 14, 2026 · HP-3.1 · Historical boundaries**
 
 The researcher approved [evaluating historical questions in their own
-time](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation).
+time](historical-provenance.md#hp-3--historical-doctrinal-interpretation).
 Delve uses teachings, revelations, and ecclesiastical authority available
 at the requested date. Subsequent doctrinal developments do not govern
 the interpretation of that period.
@@ -822,7 +824,7 @@ the interpretation of that period.
 
 **December 14, 2026 · HP-3.2 · Historical teachings in later publications**
 
-The researcher confirmed that [a contemporaneously recorded teaching](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+The researcher confirmed that [a contemporaneously recorded teaching](historical-provenance.md#hp-3--historical-doctrinal-interpretation)
 retains its original date for historical eligibility when republished.
 Preserve the publication date, compiler, edition, and transcription history.
 Editorial commentary retains its own date and attribution.
@@ -831,7 +833,7 @@ Editorial commentary retains its own date and attribution.
 
 **December 14, 2026 · HP-3.3 · Retrospective eyewitness accounts**
 
-The researcher approved [including later eyewitness recollections](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+The researcher approved [including later eyewitness recollections](historical-provenance.md#hp-3--historical-doctrinal-interpretation)
 as evidence about an earlier event even when no contemporary record survives.
 Delve identifies the account as retrospective and shows the event date,
 the first recording date, and the elapsed time. Relative weight remains open.
@@ -840,7 +842,7 @@ the first recording date, and the elapsed time. Relative weight remains open.
 
 **December 14, 2026 · HP-3.4 · Conflicting eyewitness accounts**
 
-The researcher approved [giving greater weight to a contemporaneous account](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation)
+The researcher approved [giving greater weight to a contemporaneous account](historical-provenance.md#hp-3--historical-doctrinal-interpretation)
 when conflicting eyewitness accounts are otherwise comparably credible.
 Delve preserves both accounts and explains the specific discrepancies.
 
@@ -849,7 +851,7 @@ Delve preserves both accounts and explains the specific discrepancies.
 **December 14, 2026 · HP-4.1 · Leadership records**
 
 The researcher approved [giving official Church-maintained records
-precedence](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification)
+precedence](historical-provenance.md#hp-4--historical-leadership-verification)
 for appointments and terms of service when third-party accounts conflict.
 Keep the conflicting records available for scholarly review.
 
@@ -857,7 +859,7 @@ Keep the conflicting records available for scholarly review.
 
 **December 14, 2026 · HP-4.2 · Effective dates of service**
 
-The researcher approved [recording appointment milestones separately](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification).
+The researcher approved [recording appointment milestones separately](historical-provenance.md#hp-4--historical-leadership-verification).
 Use the officially established effective dates to resolve offices and
 memberships at the time of a statement. This includes releases and
 reassignments.
@@ -866,7 +868,7 @@ reassignments.
 
 **December 14, 2026 · HP-4.3 · Incomplete service dates**
 
-The researcher approved [preserving documented date precision](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification).
+The researcher approved [preserving documented date precision](historical-provenance.md#hp-4--historical-leadership-verification).
 When the available dates leave the speaker’s office uncertain at the
 time of a statement, Delve identifies the uncertainty and its cause.
 
@@ -874,7 +876,7 @@ time of a statement, Delve identifies the uncertainty and its cause.
 
 **December 14, 2026 · HP-4.4 · Conflicting official records**
 
-The researcher approved [preserving both official records](HISTORICAL-PROVENANCE.md#hp-4--historical-leadership-verification)
+The researcher approved [preserving both official records](historical-provenance.md#hp-4--historical-leadership-verification)
 and flagging unresolved conflicts over effective dates for human review.
 Only statements for which the disputed date could change the speaker’s
 office receive an uncertainty warning about that conflict. This concludes

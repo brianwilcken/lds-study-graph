@@ -17,6 +17,7 @@ from scraper.study_ui.graph import PassageGraph
 from scripts.worker_pools import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
+DESIGN = ROOT / "docs" / "retrieval" / "agentic-retrieval.md"
 HOSTS = {ask_workers.worker_name(url): url for url in ask_workers.BIG_FOUR}
 
 
@@ -122,7 +123,7 @@ def main():
     os.environ["LDS_STUDY_COMMENTARY_URL"] = ask_workers.BIG_FOUR[0]
     if any(args.model not in ask_workers._installed_models(url) for url in ask_workers.BIG_FOUR):
         parser.error("Every pilot host must have the selected model online.")
-    questions = re.split(r"^### \d+\. .*\n", (ROOT / "AGENTIC-RETRIEVAL.md").read_text(), flags=re.M)[1:]
+    questions = re.split(r"^### \d+\. .*\n", DESIGN.read_text(encoding="utf-8"), flags=re.M)[1:]
     args.output.mkdir(parents=True, exist_ok=True)
     corpus = inventory()
     for n in args.questions:

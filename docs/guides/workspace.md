@@ -1,0 +1,126 @@
+# Local research workspace
+
+[Documentation](../README.md#guides)
+
+## Start live search
+
+Complete the [Python setup](../../README.md#setup). For a first local
+deployment, [create the Neo4j password file](neo4j.md) before starting
+Docker Compose. Check the [service addresses](#service-configuration) and
+[commentary models](#commentary-workers) for your deployment.
+
+If you already created an account for [sample mode](../../README.md#try-the-workspace),
+you can use it here with the same account database. Otherwise, create the
+first account with a password of 15 to 256 characters.
+
+```bash
+.venv/bin/python -m scraper.study_ui.auth create your-username elevated
+```
+
+Stop the sample server if it is still running, then start the live workspace.
+
+```bash
+docker compose up -d --wait neo4j qdrant
+.venv/bin/python -m uvicorn scraper.study_ui.app:app --host 127.0.0.1 --port 8080
+```
+
+## Search and follow connections
+
+Open [the study workspace](http://127.0.0.1:8080), sign in, choose your sources,
+and ask a question. The workspace uses [NEPTUNE](../operations/embeddings.md#serve-embeddings-on-neptune) for
+dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
+if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
+digest as the Qdrant index. Qdrant combines the two
+rankings with reciprocal rank fusion. The workspace displays those matches
+before looking up their entities in Neo4j.
+
+With **Follow graph connections** enabled, choose **Effort** independently
+of **Model**. Low follows one relationship using the fast path. Medium scores
+up to three hops in 45 seconds and High scores up to five in 120 seconds.
+These limits cover graph exploration after Qdrant. The search may finish
+early. **Follow connections into other sources** lets the graph bring in
+passages from other published collections available to your account.
+The initial search always uses just the checked sources.
+
+Ask shows the current hop, completed batches, active workers and new evidence.
+Select a connection to inspect its supporting passages with an elevated account.
+**Stop exploration** keeps the results so far, including completed batches in
+the current hop, and starts the cited answer. The same Gemma model ranks the
+connections and writes commentary. Each paragraph appears after its citation
+numbers resolve to displayed passages. Read the linked excerpts to check the
+claims. If commentary fails, the passages and graph remain available.
+
+See the [design and evaluation questions](../retrieval/agentic-retrieval.md) and the
+[pilot results and reproduction commands](../retrieval/evaluation.md).
+
+## Load sources
+
+The source picker lists collections after their passages are indexed in Qdrant
+and their extraction is published in Neo4j. Check the **Imports** page for
+queued material. Use the [indexing command](qdrant.md)
+to populate Qdrant and the [graph import](neo4j.md) to load Neo4j.
+Live results display source text, relationship evidence, and links to the
+original publications. The live graph inspector is read-only.
+
+Use the workspace’s **Imports** page with an elevated account to drop files and track text
+preparation, graph extraction, Qdrant, and Neo4j. The desktop drop folder
+feeds the same pipeline. See the [import runbook](../operations/pipelines.md#import-files-from-the-drop-folder).
+On Ceres, run `bash scripts/start_import_pipeline.sh` to start the pipeline.
+The historical conference reports resume through this queue.
+
+## Accounts and roles
+
+| Role | Access |
+| --- | --- |
+| `normal` | Ask, including graph-assisted answers and Connections within Ask. |
+| `elevated` | Ask, the Graph inspector, Imports, and Ask access to the Imported files collection. |
+
+Manage accounts on the machine hosting the workspace. Run these commands as
+the same OS user as the web service. Use the same `LDS_STUDY_AUTH_DB` path if
+the service overrides the default `data/study-auth.sqlite3`.
+
+```bash
+.venv/bin/python -m scraper.study_ui.auth create reader normal
+.venv/bin/python -m scraper.study_ui.auth list
+.venv/bin/python -m scraper.study_ui.auth set-password reader
+.venv/bin/python -m scraper.study_ui.auth set-role reader elevated
+.venv/bin/python -m scraper.study_ui.auth remove reader
+```
+
+Accounts are provisioned through the command line. Sessions last up to 24 hours.
+Changing a password or role, or removing an account, revokes its sessions.
+Restart Uvicorn after updating the checkout so the API and browser UI use the same version.
+For Jupiter, keep Uvicorn bound to `127.0.0.1` and use HTTPS at Cloudflare.
+Create the first elevated account on Jupiter using the same command above.
+
+## Service configuration
+
+| Environment variable | Default |
+| --- | --- |
+| `LDS_STUDY_OLLAMA_URL` | `http://192.168.68.59:11434` |
+| `LDS_STUDY_OLLAMA_FALLBACK_URL` | Cluster fallback order |
+| `LDS_STUDY_FASTEMBED_URL` | `http://192.168.68.59:8001` |
+| `LDS_STUDY_COMMENTARY_URL` | `http://192.168.68.70:11434` |
+| `LDS_STUDY_COMMENTARY_MODEL` | `gemma4:e4b` |
+| `LDS_STUDY_ASK_WAIT_SECONDS` | `180` |
+| `LDS_STUDY_QDRANT_URL` | `http://127.0.0.1:6333` |
+| `LDS_STUDY_QDRANT_COLLECTION` | `lds_passages` |
+| `LDS_STUDY_NEO4J_URL` | `http://127.0.0.1:7474` |
+| `LDS_STUDY_NEO4J_DATABASE` | `neo4j` |
+| `LDS_STUDY_NEO4J_AUTH_FILE` | `data/neo4j/auth.txt` in the repository |
+| `LDS_STUDY_AUTH_DB` | `data/study-auth.sqlite3` in the repository |
+
+Dense and sparse query encoding default to Neptune, Callisto, Saturn, Jupiter,
+Venus, then Pluto. Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to override the dense
+fallback or to an empty value to use only the primary Ollama endpoint.
+To open the sample session with its removal preview without connecting to any
+services, start Uvicorn with `LDS_STUDY_MODE=sample`.
+
+## Commentary workers
+
+Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
+`ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. The workspace requests
+16,384 tokens of context on E4B and 12B and 8,192 on 26B. It shares an
+excerpt budget across the displayed passages, with up to 2,600 characters each.
+Run `ollama ps` on the worker shown in Ask to check its loaded models.
+[Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)

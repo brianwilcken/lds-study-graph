@@ -1,5 +1,7 @@
 # Delve
 
+[Documentation](../README.md#delve)
+
 **Research workspace design · December 13, 2026 · Main interview complete through Question 40**
 
 Delve lets a researcher select a passage, entity, or claim and investigate it
@@ -8,7 +10,7 @@ lines of inquiry, change their mind about the evidence, and publish a synthesis
 that readers can trace back to the sources.
 
 This document records agreed behavior. The [implementation recommendations](#implementation-recommendations)
-are proposals. The [research ledger](DELVE-RESEARCH-LEDGER.md#delve-design-record)
+are proposals. The [research ledger](research-ledger.md#delve-design-record)
 records the decisions and prior work. Its [BibTeX bibliography](delve.bib)
 covers research methods, software, and historical provenance, separate from the sources a researcher
 will cite in a Delve publication.
@@ -236,7 +238,7 @@ cluster. Extensive benchmarking can wait.
 Defer formal evaluation of evidence coverage, interpretive accuracy, bias,
 and diminishing returns to a future academic collaboration. Tune latency,
 concurrency, timeouts, and costs on the eventual production infrastructure.
-The [Ask pilot](RETRIEVAL-EVALUATION.md) provides development observations
+The [Ask pilot](../retrieval/evaluation.md) provides development observations
 only. It does not establish optimal Delve settings.
 
 ### Search within the originating section
@@ -302,41 +304,41 @@ First Presidency. Distinguish the scriptural text, the First Presidency’s
 interpretation, and Delve’s analysis so readers can inspect each source.
 
 **Question 22.1 · Agreed prerequisite.** Complete [Historical Provenance
-and Ecclesiastical Authority](HISTORICAL-PROVENANCE.md) before enabling
-authority-aware evidence evaluation. The [implementation plan](HISTORICAL-PROVENANCE-PLAN.md)
+and Ecclesiastical Authority](historical-provenance.md) before enabling
+authority-aware evidence evaluation. The [implementation plan](historical-provenance-plan.md)
 proposes how to recover dates, document leadership terms, and verify
 attributions.
 
 **Question 22.2 · Agreed.** Weigh each statement according to the speaker’s
 office and capacity when it was made. Later callings leave that assessment
-unchanged. A later reaffirmation is [separate, linked evidence](HISTORICAL-PROVENANCE.md#authority-at-the-time-of-a-statement)
+unchanged. A later reaffirmation is [separate, linked evidence](historical-provenance.md#authority-at-the-time-of-a-statement)
 with its own authority.
 
-**Question 22.3 · Agreed.** Give [collective statements](HISTORICAL-PROVENANCE.md#collective-authority)
+**Question 22.3 · Agreed.** Give [collective statements](historical-provenance.md#collective-authority)
 greater doctrinal weight than individual expressions of the same teaching
 by members of the issuing body, subject to Question 22.4.
 
 **Question 22.4 · Agreed.** In Delve, an [official statement by the sitting
-President of the Church](HISTORICAL-PROVENANCE.md#official-statements-by-the-president-of-the-church)
+President of the Church](historical-provenance.md#official-statements-by-the-president-of-the-church)
 carries ultimate doctrinal authority regardless of his counselors’ involvement.
 
-**Question 22.5 · Agreed.** At [General Conference](HISTORICAL-PROVENANCE.md#general-conference),
+**Question 22.5 · Agreed.** At [General Conference](historical-provenance.md#general-conference),
 presume that doctrinal instruction by the sitting President is official
 prophetic teaching unless he explicitly qualifies it as personal opinion,
 speculation, or uncertainty. Assess each teaching in context.
 
 **Question 22.6 · Agreed.** Extend the same presumption and exceptions to
-[other officially sponsored Church gatherings](HISTORICAL-PROVENANCE.md#other-officially-sponsored-church-gatherings)
+[other officially sponsored Church gatherings](historical-provenance.md#other-officially-sponsored-church-gatherings)
 when the sitting President speaks in his official ecclesiastical capacity.
 
 **Question 22.7 · Agreed.** The sitting President’s [doctrinal teachings
-carry ultimate authority in any format](HISTORICAL-PROVENANCE.md#doctrinal-teachings-in-any-format),
+carry ultimate authority in any format](historical-provenance.md#doctrinal-teachings-in-any-format),
 including personally authored commercial books. Delve requires no separate
 evidence of official intent. The date of the teaching and explicit
 qualifications still matter.
 
 **Question 22.8 · Agreed.** For current doctrine, the [later President’s
-teaching](HISTORICAL-PROVENANCE.md#teachings-of-successive-presidents)
+teaching](historical-provenance.md#teachings-of-successive-presidents)
 overrides a conflicting teaching of a deceased predecessor on the same
 point, even without explicit repudiation. Cite both teachings and explain
 the difference in historical context.
@@ -349,7 +351,7 @@ modifies, or corrects it. Silence neither diminishes nor reaffirms it.
 prophetic teaching retrieved is more than 50 years old, automatically
 search within the researcher’s chosen scope for subsequent prophetic
 guidance. If none is found, continue to
-apply the teaching and show an [age warning](HISTORICAL-PROVENANCE.md#age-warning-for-current-doctrine)
+apply the teaching and show an [age warning](historical-provenance.md#age-warning-for-current-doctrine)
 that explains the limits of the search.
 
 **Question 22.11 · Agreed.** The researcher controls the scope of inquiry.
@@ -358,12 +360,12 @@ question asks about current doctrine. If the researcher selects only
 historical archives, answer from those archives. Keep conclusions tied
 to the sources examined. For historical questions, skip the current
 doctrine check and age warning. For an explicit historical date, apply
-the [historical interpretation rule](HISTORICAL-PROVENANCE.md#hp-3--historical-doctrinal-interpretation).
+the [historical interpretation rule](historical-provenance.md#hp-3--historical-doctrinal-interpretation).
 
 **Question 22.12 · Agreed.** Rank evidence by how directly and fully it
 addresses the researcher's question. A historical treatise that covers
 most of the question ranks above a recent presidential address that
-touches on just one part. Apply [doctrinal authority](HISTORICAL-PROVENANCE.md#relevance-and-authority)
+touches on just one part. Apply [doctrinal authority](historical-provenance.md#relevance-and-authority)
 when interpreting the specific claims each source addresses.
 
 ## Evidence review and commentary
@@ -687,7 +689,7 @@ ingestion so retrieval can use the same filter for every source.
 
 ### Integrate with Ask
 
-- Reuse [Ask's retrieval workflow](AGENTIC-RETRIEVAL.md), live progress,
+- Reuse [Ask's retrieval workflow](../retrieval/agentic-retrieval.md), live progress,
   worker reservations, model checks, and stop behavior. Keep the research
   tree independent of the hop budget for an individual search.
 - Show the inherited settings before starting a Delve. Apply collection
@@ -784,11 +786,11 @@ can explain earlier decisions.
 ## Remaining work
 
 The main design interview and the [historical provenance policy
-interview](HISTORICAL-PROVENANCE.md#policy-status) are complete. Authority-aware
-evaluation depends on implementing and testing the [provenance rules](HISTORICAL-PROVENANCE-PLAN.md).
+interview](historical-provenance.md#policy-status) are complete. Authority-aware
+evaluation depends on implementing and testing the [provenance rules](historical-provenance-plan.md).
 Session history and branching can proceed independently.
 
-The [prior-work review](DELVE-RESEARCH-LEDGER.md#evidence-by-claim) gives
-the rationale for evaluating this design. The [Ask pilot](RETRIEVAL-EVALUATION.md)
+The [prior-work review](research-ledger.md#evidence-by-claim) gives
+the rationale for evaluating this design. The [Ask pilot](../retrieval/evaluation.md)
 provides a baseline for retrieval. Delve still needs separate testing of
 dependency warnings, evidence coverage, researcher control, and export fidelity.

@@ -1,5 +1,7 @@
 # Move Scripture Study Graph from Ceres to Jupiter
 
+[Documentation](../README.md#operations)
+
 Ceres runs from `~/lds-conference-scraper`. Jupiter runs from
 `~/lds-study-graph`, with its own rootless Docker engine and loopback-only
 Neo4j, Qdrant, and Uvicorn. The matching database images are Neo4j `5.26.34`
@@ -8,7 +10,7 @@ and Qdrant `v1.20.3`. Jupiter's private staging directory is
 
 ## Quiesce Ceres and record the baseline
 
-Pause the imports queue. Use [the operations runbook](OPERATIONS.md) to
+Pause the imports queue. Use [the operations runbook](pipelines.md) to
 drain and stop the workers and coordinators, including standalone extraction,
 embeddings, historical Docling workers, and the three drop-box runners. Stop
 the Ceres web service before copying state so uploads and account changes
@@ -123,7 +125,7 @@ Imports shows the saved checkpoint counts and pause states.
 
 After acceptance, start drop-box runners on Jupiter with
 `DOCKER_HOST="unix://${XDG_RUNTIME_DIR%/}/lds-study-graph-docker.sock" bash scripts/start_import_pipeline.sh --workers-only`.
-Use the [Docling start commands](OPERATIONS.md#docling) if continuing the
+Use the [Docling start commands](pipelines.md#docling) if continuing the
 historical page queue. Bring workers back as needed once Jupiter is the sole
 coordinator. Route the chosen Cloudflare hostname to Jupiter's loopback
 web service only after the authenticated smoke test succeeds.

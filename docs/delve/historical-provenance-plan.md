@@ -1,10 +1,12 @@
 # Historical Provenance and Ecclesiastical Authority implementation plan
 
-**December 14, 2026 · Proposed sequence · [Design](HISTORICAL-PROVENANCE.md)**
+[Documentation](../README.md#delve)
+
+**December 14, 2026 · Proposed sequence · [Design](historical-provenance.md)**
 
 ## 1. Preserve and measure source metadata
 
-Reproduce the [audit](DELVE-RESEARCH-LEDGER.md#entry-007) by collection.
+Reproduce the [audit](research-ledger.md#entry-007) by collection.
 Trace a sample through corpus creation, Neo4j export, Qdrant indexing,
 retrieval, and the displayed citation. Preserve conference month, page,
 scan checksum, and transcription version for historical reports. Carry

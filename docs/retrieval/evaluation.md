@@ -1,6 +1,8 @@
 # Retrieval pilot, December 13, 2026
 
-The [five design questions](AGENTIC-RETRIEVAL.md#evaluation) ran against
+[Documentation](../README.md#retrieval)
+
+The [five design questions](agentic-retrieval.md#evaluation) ran against
 19 published collections, excluding private imports. The inventory remained
 at 95,783 Qdrant points, 462,151 Neo4j nodes and 1,807,549 relationships.
 Extraction stayed idle. Saturn served BGE-M3 and SPLADE++ because the two

@@ -1,6 +1,11 @@
 # Start and stop pipeline jobs
 
-See [the Jupiter migration runbook](JUPITER-MIGRATION.md) for the host cutover.
+[Documentation](../README.md#operations)
+
+See [the Jupiter migration runbook](jupiter-migration.md) for the host cutover.
+For initial setup, see [Pluto SSH access](pluto-ssh.txt),
+[historical scan transcription](historical-scans.md), and
+[embedding services](embeddings.md).
 
 Run these commands in Bash from the repository root on Ceres. Paste these two
 functions once per shell. Start commands run in the background and reuse the
@@ -153,7 +158,7 @@ stop_job 'scraper\.conference_vision_queue serve( |$)'
 
 **Start the coordinator and the three workers.** If a GPU host's existing
 vLLM container is stopped, run `docker compose -f compose.vllm.yaml start vllm`
-from that host's checkout first. See [Jupiter's runbook](JUPITER-VLLM.md) if its
+from that host's checkout first. See [Jupiter's runbook](jupiter-vllm.md) if its
 container needs to be recreated.
 
 ```bash

@@ -1,0 +1,58 @@
+# Scripture Study Graph documentation
+
+Start with [installation and sample mode](../README.md#setup). Run commands
+from the repository root unless a guide specifies another location.
+
+## Guides
+
+| Task | Guide |
+| --- | --- |
+| Ask questions, inspect citations, or manage accounts | [Local research workspace](guides/workspace.md) |
+| Download general conference talks as JSON | [Collect talks](guides/conference-talks.md) |
+| Compare themes across conferences | [Topic modeling](guides/topic-modeling.md) |
+| Extract entities and relationships from talks and books | [Build the knowledge graph](guides/knowledge-graph.md) |
+| Load a graph snapshot or update an existing database | [Import into Neo4j](guides/neo4j.md) |
+| Make passages searchable | [Index text and embeddings in Qdrant](guides/qdrant.md) |
+
+For a new collection to appear in the workspace, publish its graph in
+Neo4j and index its passages in Qdrant. The [import pipeline](operations/pipelines.md#import-files-from-the-drop-folder)
+handles both steps for uploaded files.
+
+## Operations
+
+- [Start and stop pipeline jobs](operations/pipelines.md) covers workers,
+  imports, transcription, graph extraction, and indexing.
+- [Transcribe historical scans](operations/historical-scans.md) covers
+  Docling, the multi-GPU queue, and vLLM deployment.
+- [Serve embeddings](operations/embeddings.md) covers local FastEmbed,
+  NEPTUNE, and Saturn.
+- [Set up SSH access to Pluto](operations/pluto-ssh.txt) from Ceres.
+- [Migrate from Ceres to Jupiter](operations/jupiter-migration.md) covers
+  backup, restoration, and cutover.
+
+For historical context, see the [December 2026 cluster snapshot](operations/cluster-status-2026-12.md)
+and [Jupiter vLLM diagnosis](operations/jupiter-vllm.md).
+
+## Retrieval
+
+The [Ask design](retrieval/agentic-retrieval.md) describes search controls,
+graph traversal, worker scoring, and cited commentary. Its [five evaluation
+questions](retrieval/agentic-retrieval.md#evaluation) are the inputs to the
+[evaluation script](../scripts/evaluate_retrieval.py). The [pilot report](retrieval/evaluation.md)
+includes results, limitations, and [reproduction commands](retrieval/evaluation.md#reproduce).
+
+## Delve
+
+Delve is a proposed research workspace for saving investigations, branching
+from evidence, and sharing findings. Start with the [design](delve/design.md)
+for the workflow and acceptance scenarios.
+
+- The [research ledger](delve/research-ledger.md) records prior work and
+  design decisions. Its [running bibliography](delve/research-ledger.md#running-bibliography)
+  shares citation keys with the [BibTeX file](delve/delve.bib).
+- The [historical provenance policy](delve/historical-provenance.md)
+  covers attribution, dates, and ecclesiastical authority. The
+  [implementation plan](delve/historical-provenance-plan.md) describes
+  the proposed work and regression scenarios.
+- [Potential research partners](delve/research-partners.md) includes a
+  draft introduction and a proposed pilot.

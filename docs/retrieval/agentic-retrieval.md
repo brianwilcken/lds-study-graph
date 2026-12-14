@@ -1,5 +1,7 @@
 # Agentic retrieval design
 
+[Documentation](../README.md#retrieval)
+
 Start the Gemma 4 26B pilot on Pluto at `http://192.168.68.58:11434`.
 Run the E4B and 12B pilots on workers with those models installed. Keep
 background node and edge extraction idle during the initial measurements.

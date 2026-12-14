@@ -1,5 +1,7 @@
 # Jupiter vLLM diagnosis — 2026-12-11
 
+[Documentation](../README.md#operations)
+
 Ceres API base: `http://192.168.68.70:8002/v1`.
 Model ID: `ibm-granite/granite-docling-v2-2b@1188de9c73d1944d15bbd03ea8691fffe9d1ac09`.
 

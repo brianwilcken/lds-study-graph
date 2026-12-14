@@ -1,5 +1,7 @@
 # Potential research partners for Delve
 
+[Documentation](../README.md#delve)
+
 **December 13, 2026 · BYU–Provo · No outreach sent**
 
 ## First contact
@@ -41,8 +43,8 @@ Best,
 
 ## Proposed pilot for the conversation
 
-Use a few cases from the [Ask evaluation](RETRIEVAL-EVALUATION.md),
-including the eternal-law example. The [Delve workflow](DELVE.md) is
+Use a few cases from the [Ask evaluation](../retrieval/evaluation.md),
+including the eternal-law example. The [Delve workflow](design.md) is
 designed. A first study could use prepared examples before building the
 full interface.
 
@@ -75,5 +77,5 @@ listed in the [repository record](https://scholarsarchive.byu.edu/facpub/9613/).
 Her current student status is unverified. Ask Fulda who is working on
 these questions now.
 
-See [research ledger entry 004](DELVE-RESEARCH-LEDGER.md#entry-004) for
+See [research ledger entry 004](research-ledger.md#entry-004) for
 the scope of the published evidence.
