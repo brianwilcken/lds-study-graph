@@ -1132,9 +1132,11 @@ decisions, launch versions and result differences.
    version never triggers generation. While drafting a new answer, PONDER
    can ask once for further analysis if a substantial question received only
    a short treatment or if direct scripture matches or selected 5/5 passages
-   went unexplained. The model uses the same evidence. Any gaps left after
-   that attempt remain visible. An explicit request for a brief answer
-   bypasses the length check.
+   went unexplained. The model uses the same evidence. When only coverage
+   is incomplete, PONDER asks about the outstanding excerpts. Each added
+   paragraph must cite and discuss at least one of them that is still
+   outstanding. Any gaps left after that attempt remain visible. An explicit
+   request for a brief answer bypasses the length check.
 
 ### Verify D029
 

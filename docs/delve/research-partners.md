@@ -2,7 +2,7 @@
 
 [Documentation](../README.md#delve)
 
-**December 13, 2026 · BYU–Provo · No outreach sent**
+**December 15, 2026 · BYU–Provo · No outreach sent**
 
 ## First contact
 
@@ -17,36 +17,43 @@ The invitation is public. Her availability for Delve is unknown.
 
 ## Draft email
 
-**Subject** — Could a BYU student help study evidence selection in AI-assisted scripture research?
+**Subject** — Could we study how readers evaluate AI-generated claims about scripture?
 
 Dear Professor Fulda,
 
-Your work on religious omissions in AI answers made me wonder what gets
-left out *after* a model has already found relevant religious sources.
+I’m a BYU physics graduate (2009) and a research data scientist at Idaho
+National Laboratory. At INL, I designed and built the core software for
+MIRACLE, a document analysis platform that won a 2022 R&D 100 Award.
+My recent research examines how faithfully language models represent
+their sources.
 
-I’ve built a search tool for Latter-day Saint scripture and historical
-texts. In one test, it cited a John Taylor passage about God operating
-under eternal law, then inferred that God established those laws. The
-passage left that question open.
+Your paper on omissive bias prompted a question I’d like to explore with
+you. When AI summarizes religious texts, does seeing the passages it left
+out help readers spot claims that go beyond the evidence?
 
-I’m designing Delve so readers can inspect excluded passages, restore
-evidence, and revisit conclusions that depended on it. I’d like to test
-whether that helps readers catch unsupported inferences. Independent
-readers would assess the evidence.
+Outside my work at INL, I built PONDER Restoration Studies, a research
+platform for Latter-day Saint scripture and Church history. In an early
+test, the model cited John Taylor describing how God operates according
+to eternal laws. It went on to say that God established those laws.
+Taylor’s passage leaves their origin open.
 
-Would you have 20 minutes to discuss whether this could fit your lab or
-a graduate student’s research? I can demonstrate the search tool and
-walk through the proposed study.
+I’d like to design a small study with your lab. Both groups would review
+the same answers and citations. One group could also use PONDER to
+inspect and restore passages the system excluded. We’d measure whether
+readers catch more unsupported claims without discarding well-supported ones.
 
-Best,  
-[Your name]
+Would you have 20 minutes for a demonstration and a conversation about
+whether this might fit your lab’s work or a graduate student’s research?
+
+Best,\
+Brian M. Wilcken\
+[PONDER Restoration Studies](https://ponder-research.org)
 
 ## Proposed pilot for the conversation
 
 Use a few cases from the [Ask evaluation](../retrieval/evaluation.md),
-including the eternal-law example. The [Delve workflow](design.md) is
-designed. A first study could use prepared examples before building the
-full interface.
+including the eternal-law example. Use the [evidence review controls](../guides/workspace.md#verify-d025)
+with prepared cases so that participants start with the same answers.
 
 1. Have two independent readers examine each claim in its source context.
    Distinguish direct support, plausible inference, insufficient support,

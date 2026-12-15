@@ -116,6 +116,76 @@ def test_bare_citations_are_not_discussion_and_retry_is_bounded(monkeypatch):
     assert "unaddressed" in answer["notice"]
 
 
+@pytest.mark.parametrize("finish", ["stop", "length"])
+def test_coverage_pass_cannot_append_a_second_chapter_summary(monkeypatch, finish):
+    result = draft("Carefully decompose this")
+    result["delve"]["original_question"] = "Give me a synopsis of Alma 32."
+    first = BODY | {"text": "Alma describes how poverty humbled his listeners.",
+                    "citations": [2], "discussed": [2]}
+    recap = first | {"text": "Poverty taught Alma's listeners to be humble."}
+    missing = BODY | {"text": "The later address applies this principle to caring for others.",
+                      "citations": [2, 3], "discussed": [3]}
+    sent, streamed = [], []
+
+    async def receive(url, payload, consume, cancelled, received):
+        received()
+        sent.append(payload)
+        if len(sent) == 1:
+            consume(json.dumps({"paragraphs": [first], "starting_excerpt": ASSESSMENT}))
+            return {"done_reason": "stop"}
+        # Simulate a worker ignoring the schema, including a bare citation
+        # to the remaining passage and a paraphrase after the useful addition.
+        consume('{"paragraphs":[' + json.dumps(recap))
+        consume("," + json.dumps(recap | {"citations": [2, 3]}))
+        if finish == "stop":
+            consume("," + json.dumps(missing))
+            consume("," + json.dumps(missing | {"text": "A later talk also applies this principle."}) + "]}")
+        return {"done_reason": finish}
+
+    monkeypatch.setattr(commentary, "_receive", receive)
+    answer = commentary.generate(result, emit=lambda p, m: streamed.append(p))
+    original, supplement = sent
+    before, after = [json.loads(p["messages"][1]["content"]) for p in sent]
+    assert before["must_discuss"] == [2, 3] and after["must_discuss"] == [3]
+    assert after["excerpts"] == before["excerpts"]
+    assert "starting_excerpt" in original["format"]["properties"]
+    assert "starting_excerpt" not in supplement["format"]["properties"]
+    assert supplement["format"]["properties"]["paragraphs"]["maxItems"] == 1
+    assert "trace its progression" not in supplement["messages"][0]["content"]
+    assert answer["explanation"][1:] == streamed
+    assert [p["text"] for p in streamed] == [first["text"]] + ([missing["text"]] if finish == "stop" else [])
+    assert ("unaddressed" in answer["notice"]) == (finish == "length")
+
+
+def test_revision_uses_excerpt_ids_and_does_not_restart_on_coverage_pass(monkeypatch):
+    result = draft()
+    result.pop("delve")
+    result["revision"] = {"must_discuss": [2, 3]}
+    result["passages"][1]["quote"] = "42 The fruit is sweet."
+    invalid = BODY | {"text": "This uses a verse as a citation.", "citations": [2, 42], "discussed": [42]}
+    first = BODY | {"text": "The passage describes the fruit as sweet.", "citations": [2], "discussed": [2]}
+    sent = []
+
+    async def receive(url, payload, consume, cancelled, received):
+        received()
+        sent.append(payload)
+        rows = [invalid, first] if len(sent) == 1 else [BODY]
+        consume(json.dumps({"paragraphs": rows}))
+        return {"done_reason": "stop"}
+
+    monkeypatch.setattr(commentary, "_receive", receive)
+    answer = commentary.generate(result)
+    original, followup = sent
+    assert "Write a fresh full answer" in original["messages"][0]["content"]
+    assert "Write a fresh full answer" not in followup["messages"][0]["content"]
+    for request in sent:
+        fields = request["format"]["$defs"]["_ReviewParagraph"]["properties"]
+        for field in ("citations", "discussed"):
+            assert fields[field]["items"]["enum"] == [1, 2, 3]
+    assert [p["text"] for p in answer["explanation"]] == [first["text"], BODY["text"]]
+    assert not answer["notice"]
+
+
 @pytest.mark.parametrize("brief", [False, True])
 def test_ask_depth_check_respects_brevity(monkeypatch, brief):
     result = draft("Explain the chapter" + (" briefly" if brief else ""))
