@@ -1330,7 +1330,7 @@ def test_delve_revocation_during_graph_review_discards_pending_evidence(workspac
         monkeypatch.setattr(locations, "_point", Mock(return_value=anchor))
         monkeypatch.setattr(retrieval, "encode_query", Mock(return_value=([1.0], {"indices": []}, "digest")))
         monkeypatch.setattr(retrieval, "query_points", Mock(return_value=[]))
-        monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {ask_workers.BIG_FOUR[0]: "gemma4:e4b"})
+        monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {ask_workers.LLM_ENDPOINTS[0]: "gemma4:e4b"})
         monkeypatch.setattr(commentary, "answer", Mock(side_effect=AssertionError("Unexpected commentary")))
         result = recipient.post("/api/search", headers=WRITE, json={
             "question": "Find manuscript", "collections": [], "document_ids": [a],

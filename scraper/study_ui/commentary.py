@@ -22,7 +22,7 @@ MODEL_OPTIONS = {
     "gemma4:26b": "Gemma 4 26B",
 }
 _EXTRACTION_MODEL = "gemma4:26b"
-_DEFAULT_WORKER = ask_workers.BIG_FOUR[0]
+_DEFAULT_WORKER = ask_workers.LLM_ENDPOINTS[0]
 _EXCERPT_CHARS = 6000
 _TOTAL_CHARS = 48000
 _MAX_PARAGRAPHS = 16
@@ -453,7 +453,9 @@ async def _receive(url, payload, consume, cancelled, received):
 def generate(result: dict, *, url: str | None = None, model: str | None = None,
              keep_alive: str | int = "10m", emit=None, report=None, cancelled=None) -> dict:
     """Stream cited paragraphs with one truncation recovery and one evidence review."""
-    url = url or os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
+    url = url or preferred_worker()
+    if ask_workers.is_embedding_only(url):
+        raise ask_workers.AskWorkerUnavailable("This worker is reserved for embeddings.")
     model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
     prompt, options = _plan(result, model, url)
     delve = "delve" in result

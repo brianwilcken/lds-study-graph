@@ -13,7 +13,7 @@ from scripts import worker_pools as pools
 
 
 JUPITER = "http://192.168.68.70:11434"
-SATURN = "http://192.168.68.68:11434"
+VENUS = "http://192.168.68.57:11434"
 
 
 def test_remove_is_atomic_run_scoped_and_reversible(monkeypatch):
@@ -40,40 +40,40 @@ def test_remove_is_atomic_run_scoped_and_reversible(monkeypatch):
 
 
 def test_ask_drains_only_one_worker_and_releases_it_after_the_request():
-    with pools.worker_pool("Graph extraction", [JUPITER, SATURN]) as graph:
-        assert graph.start(SATURN, "chunk 42")
+    with pools.worker_pool("Graph extraction", [JUPITER, VENUS]) as graph:
+        assert graph.start(VENUS, "chunk 42")
         assert graph.start(JUPITER, "chunk 71")
-        with pools.worker_pool(pools.ASK_POOL, [SATURN, JUPITER]) as ask:
-            assert ask.reserve_for_ask("Writing commentary") == (SATURN, "chunk 42", True)
-            with pools.worker_pool(pools.ASK_POOL, [SATURN]) as other:
+        with pools.worker_pool(pools.ASK_POOL, [VENUS, JUPITER]) as ask:
+            assert ask.reserve_for_ask("Writing commentary") == (VENUS, "chunk 42", True)
+            with pools.worker_pool(pools.ASK_POOL, [VENUS]) as other:
                 assert other.reserve_for_ask("Writing commentary") is None
             ask_row = next(row for row in pools.snapshot() if row["title"] == pools.ASK_POOL)
             assert "chunk 42" in ask_row["task"]
             graph.finish(JUPITER)
             assert graph.start(JUPITER, "chunk 72")
-            graph.finish(SATURN)
-            assert not graph.start(SATURN, "chunk 43")
-            assert ask.reserve_for_ask("Writing commentary") == (SATURN, None, True)
-        assert graph.start(SATURN, "chunk 43")
+            graph.finish(VENUS)
+            assert not graph.start(VENUS, "chunk 43")
+            assert ask.reserve_for_ask("Writing commentary") == (VENUS, None, True)
+        assert graph.start(VENUS, "chunk 43")
 
 
 def test_ask_prefers_idle_worker_and_keeps_manual_removals():
-    with pools.worker_pool("Graph extraction", [JUPITER, SATURN]) as graph:
-        assert graph.start(SATURN, "chunk 42")
-        with ask_workers.reserve([SATURN, JUPITER], task="Writing commentary", deadline=monotonic() + 2) as (url, _):
+    with pools.worker_pool("Graph extraction", [JUPITER, VENUS]) as graph:
+        assert graph.start(VENUS, "chunk 42")
+        with ask_workers.reserve([VENUS, JUPITER], task="Writing commentary", deadline=monotonic() + 2) as (url, _):
             assert url == JUPITER
             assert not graph.start(JUPITER, "chunk 43")
         row = next(row for row in pools.snapshot() if row["worker"].startswith("Jupiter"))
         assert pools.toggle(row)
         stop = Event()
         with pytest.raises(ask_workers.AskWorkerUnavailable):
-            with ask_workers.reserve([JUPITER, SATURN], task="Writing commentary", deadline=monotonic() + 2,
+            with ask_workers.reserve([JUPITER, VENUS], task="Writing commentary", deadline=monotonic() + 2,
                                      report=lambda _: stop.set(), cancelled=stop):
                 pytest.fail("A removed worker was selected")
         assert all(row["title"] != pools.ASK_POOL for row in pools.snapshot())
         assert not graph.start(JUPITER, "chunk 44")
-        graph.finish(SATURN)
-        assert graph.start(SATURN, "chunk 45")
+        graph.finish(VENUS)
+        assert graph.start(VENUS, "chunk 45")
 
 
 def test_extraction_drains_one_worker_while_peer_keeps_working(monkeypatch):
@@ -92,10 +92,10 @@ def test_extraction_drains_one_worker_while_peer_keeps_working(monkeypatch):
 
     monkeypatch.setattr(knowledge_graph, "_extract", extract)
     results = list(knowledge_graph._completed_extractions(
-        None, [JUPITER, SATURN], "model", "digest", enumerate(range(1, 6), 1), 5,
+        None, [JUPITER, VENUS], "model", "digest", enumerate(range(1, 6), 1), 5,
     ))
     assert sorted(index for index, _, _ in results) == [1, 2, 3, 4, 5]
-    assert sorted(calls) == sorted([(JUPITER, 1)] + [(SATURN, i) for i in range(2, 6)])
+    assert sorted(calls) == sorted([(JUPITER, 1)] + [(VENUS, i) for i in range(2, 6)])
 
 
 def test_extraction_starts_with_offline_peer(tmp_path, monkeypatch):
@@ -108,13 +108,13 @@ def test_extraction_starts_with_offline_peer(tmp_path, monkeypatch):
         return "expected"
 
     def extract(session, url, model, chunk, timeout):
-        assert url == SATURN
+        assert url == VENUS
         assert pools.status(pools.snapshot()[0]) == "Waiting for Ollama"
         return knowledge_graph._clean_extraction({"entities": [], "relations": []}, chunk.text)
 
     monkeypatch.setattr(knowledge_graph, "_get_model_digest", digest)
     monkeypatch.setattr(knowledge_graph, "_extract", extract)
-    graph = knowledge_graph.build_knowledge_graph([source], tmp_path / "out", ollama_url=[JUPITER, SATURN])
+    graph = knowledge_graph.build_knowledge_graph([source], tmp_path / "out", ollama_url=[JUPITER, VENUS])
     assert json.loads(graph.read_text())["chunks_processed"] == 1
 
 
@@ -151,7 +151,7 @@ def test_embedding_last_worker_waits_for_restore_and_preserves_batch(monkeypatch
     assert written == ["a", "b"]
 
 
-@pytest.mark.parametrize("endpoints", [[JUPITER], [JUPITER, SATURN]])
+@pytest.mark.parametrize("endpoints", [[JUPITER], [JUPITER, VENUS]])
 def test_paused_graph_checkpoints_every_accepted_chunk(tmp_path, monkeypatch, endpoints):
     pause = tmp_path / "paused"
     output = tmp_path / "graph"

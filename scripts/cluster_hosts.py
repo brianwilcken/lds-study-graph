@@ -15,15 +15,30 @@ WORKERS = (
     ("Callisto", "192.168.68.74"),
 )
 SHUTDOWN_WORKERS = tuple(worker for worker in WORKERS if worker != COORDINATOR)
-VISION_HOSTS = (COORDINATOR[0], "Saturn", "Venus")
-SPEECH_HOSTS = (COORDINATOR[0], "Venus", "Saturn")
 SSH_DIR = Path.home() / ".ssh"
 IDENTITY = SSH_DIR / "lds_cluster"
 HOST_KEYS = SSH_DIR / "lds_cluster_known_hosts"
 _NAMES_BY_ADDRESS = {address: name for name, address in WORKERS}
 _ADDRESSES_BY_NAME = dict(WORKERS)
-EMBEDDING_PRIMARY = ("Neptune", "Callisto")
-EMBEDDING_FALLBACK = ("Saturn", "Jupiter", "Venus", "Pluto")
+
+# Roles are independent of the order of the status and shutdown menus.
+LLM_HOSTS = (COORDINATOR[0], "Venus", "Pluto")
+LLM_ENDPOINTS = tuple(f"http://{_ADDRESSES_BY_NAME[name]}:11434" for name in LLM_HOSTS)
+VISION_HOSTS = (COORDINATOR[0], "Venus")
+SPEECH_HOSTS = (COORDINATOR[0], "Venus")
+EMBEDDING_PRIMARY = ("Neptune", "Callisto", "Saturn")
+EMBEDDING_FALLBACK = LLM_HOSTS
+
+
+def cluster_host(url: str) -> str | None:
+    """Recognize configured addresses and local names, including mDNS aliases."""
+    host = (urlsplit(url).hostname or "").rstrip(".").removesuffix(".local")
+    return _NAMES_BY_ADDRESS.get(host) or next(
+        (name for name in _ADDRESSES_BY_NAME if name.casefold() == host), None)
+
+
+def is_embedding_only(url: str) -> bool:
+    return cluster_host(url) in EMBEDDING_PRIMARY
 
 
 def on_coordinator() -> bool:

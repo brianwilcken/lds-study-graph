@@ -134,7 +134,7 @@ def study(research_db, monkeypatch):
         monkeypatch.setattr(retrieval, "encode_query", Mock(return_value=([1.0], {"indices": []}, "digest")))
         monkeypatch.setattr(locations, "_point", lambda key: {"first": study.first, "second": study.second}[key])
         monkeypatch.setattr(delve_review, "evaluate", study.evaluate)
-        monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {ask_workers.BIG_FOUR[0]: model})
+        monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {ask_workers.LLM_ENDPOINTS[0]: model})
         monkeypatch.setattr(commentary, "_receive", study.receive)
         yield study
 

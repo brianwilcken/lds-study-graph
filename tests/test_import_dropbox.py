@@ -197,20 +197,20 @@ def test_partial_graph_publishes_only_on_request_and_retry_exposes_new_snapshot(
 
 
 def test_pending_vision_handoff_keeps_its_worker_when_audio_arrives(tmp_path):
-    saturn = MediaWorker("Saturn", "192.168.68.68", "speech")
-    controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", [saturn], borrow=True)
+    venus = MediaWorker("Venus", "192.168.68.57", "speech")
+    controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", [venus], borrow=True)
     record = {"id": "audio", "conversion": "speech"}
-    with worker_pools.worker_pool(worker_pools.MEDIA_POOL, [saturn.slot]) as controls:
-        assert controller._select_media_worker(tmp_path, record, controls, {"Saturn": "scan"}) is None
+    with worker_pools.worker_pool(worker_pools.MEDIA_POOL, [venus.slot]) as controls:
+        assert controller._select_media_worker(tmp_path, record, controls, {"Venus": "scan"}) is None
         assert all(row["task"] is None for row in worker_pools.snapshot())
 
 
-def test_vision_uses_venus_when_saturn_and_jupiter_are_busy(tmp_path):
+def test_vision_uses_venus_when_jupiter_is_busy(tmp_path):
     workers = workers_for("vision", [])
     controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", workers, borrow=False)
     record = {"id": "scan", "conversion": "vision"}
     with worker_pools.worker_pool(worker_pools.MEDIA_POOL, [w.slot for w in workers]) as controls:
-        for host in ("Saturn", "Jupiter", "Venus"):
+        for host in ("Jupiter", "Venus"):
             selected = controller._select_media_worker(tmp_path, record, controls, {})
             assert selected.host == host
             controller.active[host] = import_dropbox.Running(Future(), "prepare", selected)
@@ -219,17 +219,17 @@ def test_vision_uses_venus_when_saturn_and_jupiter_are_busy(tmp_path):
 
 def test_speech_uses_the_first_available_cuda_worker(tmp_path):
     workers = workers_for("speech", [])
-    assert [worker.host for worker in workers] == ["Jupiter", "Venus", "Saturn"]
+    assert [worker.host for worker in workers] == ["Jupiter", "Venus"]
     assert workers_for("speech", ["venus=http://127.0.0.1:18003/v1"])[0].endpoint == "http://127.0.0.1:18003"
-    with pytest.raises(ValueError, match="Jupiter, Venus, Saturn"):
+    with pytest.raises(ValueError, match="Jupiter, Venus"):
         workers_for("speech", ["Pluto=http://127.0.0.1:18003"])
 
     controller = import_dropbox.Controller(tmp_path, tmp_path / "queue", workers, borrow=False)
     controls = Mock()
-    controls.start.side_effect = [False, False, True]
+    controls.start.side_effect = [False, True]
     record = {"id": "audio", "conversion": "speech"}
     selected = controller._select_media_worker(tmp_path, record, controls, {})
-    assert selected.host == "Saturn"
+    assert selected.host == "Venus"
     assert [call.args[0] for call in controls.start.call_args_list] == [worker.slot for worker in workers]
 
 

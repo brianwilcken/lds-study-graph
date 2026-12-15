@@ -13,7 +13,7 @@ from scripts import worker_pools
 BOOK = "book-of-mormon"
 TALKS = "general-conference"
 MODEL = "gemma4:12b"
-A, B, C, D = ask_workers.BIG_FOUR
+A, B, *_ = ask_workers.LLM_ENDPOINTS
 
 
 def initial():

@@ -50,8 +50,13 @@ python3 -m scripts.worker_pools
 3. To restore it to that job, select its number again and confirm.
    Press Enter to refresh or `Q` to close. Use `--once` for a snapshot.
 
-**Ask** uses the same host reservations for ranking, commentary and query
-encoding. Medium and High use a LangGraph workflow in the FastAPI process.
+[Cluster roles](../../scripts/cluster_hosts.py) determine which hosts can take
+each job. Jupiter, Venus, and Pluto handle ranking, commentary, synthesis,
+graph extraction, HTML review, and section recovery. Neptune, Callisto, and
+Saturn handle embeddings only. They encode search queries and source passages.
+
+**Ask** shares host reservations with import jobs. Medium and High use a
+LangGraph workflow in the FastAPI process.
 Each hop reads up to 12 relationships per seed and ranks up to four batches
 of six candidates. A host handles one batch at a time across searches.
 Only hosts advertising the requested model receive inference requests. When
@@ -153,8 +158,7 @@ checks should all say **Ready**.
 | --- | --- |
 | SSH | TCP 22 to each peer using the pinned host keys |
 | Ollama and FastEmbed | TCP 11434 and 8001 to the six hosts in [the roster](../../scripts/cluster_hosts.py) |
-| Saturn OCR | TCP 8002 on Saturn's mirrored WSL interface, scoped to Jupiter |
-| OCR on Jupiter and Venus, speech on Jupiter, Venus, and Saturn | SSH tunnels to the loopback ports published by Docker |
+| OCR and speech on Jupiter and Venus | SSH tunnels to the loopback ports published by Docker |
 
 **On demand** describes a configured worker. The controller starts and stops
 containers as needed. **Assigned** includes startup. **OCR ready** means the
@@ -167,21 +171,6 @@ If the local FastEmbed service is reachable only in Windows, run
 in Administrator PowerShell on Jupiter. Windows sees the request from its
 own LAN address after WSL NAT. The rule permits only this source and
 destination on TCP 8001.
-
-If Saturn serves OCR inside Ubuntu but Jupiter cannot reach it, run
-[enable-saturn-vision.ps1](../../scripts/enable-saturn-vision.ps1) in
-Administrator PowerShell on Saturn. It adds a Private-profile WSL rule for
-Jupiter alone. Keep the container's binding at `192.168.68.68:8002`.
-When recreating it on Saturn, use the [current Compose file](../../compose.vllm.yaml)
-with its curl health check and the existing cache volume.
-
-```bash
-VLLM_BIND_ADDRESS=192.168.68.68 VLLM_PORT=8002 docker compose -f compose.vllm.yaml create --no-build --pull never vllm
-```
-
-Run this only while Saturn is idle. Leave the service stopped for the
-controller to start. During an OCR job, test from Jupiter with
-`curl -fsS http://192.168.68.68:8002/v1/models`.
 
 ### Restore OCR on Venus
 
@@ -201,7 +190,7 @@ vision=(docker compose --env-file compose.venus.env -f compose.vllm.yaml)
 ```
 
 Leave `vllm-vllm-1` stopped and retain the `vllm_vllm-cache` volume.
-To test with all three workers idle, upload three different image-only
+To test with both OCR workers idle, upload two different image-only
 PDFs together in **My library**. In Cluster Status on Jupiter, look for
 **OCR assigned** on Venus, then **OCR/speech on demand** once the task
 finishes. Each library entry should show **Searchable** with at least one
@@ -217,8 +206,8 @@ stop_job 'scraper\.conference_vision_queue worker( |$)'
 stop_job 'scraper\.conference_vision_queue serve( |$)'
 ```
 
-**Start a standalone backfill with three LAN-bound workers.** These commands
-assume all three endpoints are configured and reachable. The default import
+**Start a standalone backfill with two LAN-bound workers.** These commands
+assume both endpoints are configured and reachable. The default import
 controller uses a different arrangement described in [worker connections](#verify-jupiters-worker-connections). If a GPU host's existing
 vLLM container is stopped, run `docker compose -f compose.vllm.yaml start vllm`
 from that host's checkout first. See [Jupiter's runbook](jupiter-vllm.md) if its
@@ -230,7 +219,7 @@ vision=data/retrieval/vision-run
 start_job "$vision/coordinator.lock" "$vision/coordinator.log" \
   .venv/bin/python -u -m scraper.conference_vision_queue serve --host 127.0.0.1 --port 8078
 
-for target in jupiter:70 saturn:68 venus:57; do
+for target in jupiter:70 venus:57; do
   worker=${target%:*}
   start_job "$vision/$worker.lock" "$vision/$worker.log" \
     env HF_HUB_OFFLINE=1 nice -n 10 data/retrieval/docling-venv/bin/python -u \
@@ -242,7 +231,7 @@ done
 ## Transcribe the BYU recordings
 
 The speech containers use Whisper large-v3-turbo through vLLM. The drop-box
-controller checks Jupiter, Venus, and Saturn for audio work in that order.
+controller checks Jupiter and then Venus for audio work.
 For a manual run, set `speech_service=cuda` from an eligible worker's
 `~/vllm-speech` directory. The service listens on port 8003. Use
 `sudo docker` if the worker runs Docker Engine under a root-owned socket.
@@ -449,7 +438,7 @@ decisions are saved with the import and reused on retry. The source link
 downloads the archived HTML.
 
 Text and searchable PDF pages use their embedded text. For scanned pages,
-the controller checks Saturn, Jupiter, and Venus in that order. It sends
+the controller checks Jupiter and then Venus. It sends
 audio to the speech containers and retains timestamps. The controller looks
 for a free worker first. If needed, it lets one graph worker checkpoint its
 current chunk, uses that worker for the file, and returns it to extraction.
@@ -587,7 +576,7 @@ historical extractor.
 data/retrieval/docling-venv/bin/python -m scraper.build_conference_corpus
 ```
 
-**Standalone historical node and edge extraction** on Jupiter, Saturn, Venus,
+**Standalone historical node and edge extraction** on Jupiter, Venus,
 and Pluto. The migrated Ceres batch resumes with the
 [drop-box launcher](#resume-the-historical-reports-through-the-drop-box).
 Use the command below for a standalone run on a separate deployment.
@@ -598,7 +587,6 @@ start_job data/knowledge-graph/historical-conference-reports/run.lock \
   .venv/bin/python -u -m scraper.knowledge_graph \
   --corpus data/retrieval/historical-conference-reports.json --model gemma4:26b \
   --ollama-url http://192.168.68.70:11434 \
-  --ollama-url http://192.168.68.68:11434 \
   --ollama-url http://192.168.68.57:11434 \
   --ollama-url http://192.168.68.58:11434 \
   --output-dir data/knowledge-graph/historical-conference-reports
@@ -627,7 +615,7 @@ docker compose up -d --wait qdrant &&
     --cluster-workers
 ```
 
-**Resume corpus-only indexing** on Neptune and Callisto. Each available worker
+**Resume corpus-only indexing** on Neptune, Callisto, and Saturn. Each available worker
 takes one batch at a time. The indexer reuses completed points in `lds_passages`.
 Both indexing commands share the same run lock.
 
@@ -637,7 +625,7 @@ docker compose up -d --wait qdrant &&
     .venv/bin/python -u -m scraper.index_qdrant --corpus data/retrieval/corpus.json --cluster-workers
 ```
 
-**Start or resume historical conference embeddings** on Neptune and Callisto.
+**Start or resume historical conference embeddings** on Neptune, Callisto, and Saturn.
 This indexes the prepared PDF passages in `lds_passages` with the same passage
 IDs used by the historical graph extractor. The command uses the shared
 indexing lock and log.
@@ -650,9 +638,9 @@ docker compose up -d --wait qdrant &&
     --cluster-workers
 ```
 
-The import queue uses `--cluster-workers` automatically. Neptune and Callisto
-share the work. If neither can embed, the indexer reserves one of Saturn,
-Jupiter, Venus, or Pluto, in that order. The reservation waits for any active
+The import queue uses `--cluster-workers` automatically. Neptune, Callisto,
+and Saturn share the work. If none can embed, the indexer tries Jupiter,
+Venus, and Pluto, in that order. The reservation waits for any active
 graph chunk to finish. The indexer checks for the primary workers to return
 and resumes dispatching to them when ready.
 

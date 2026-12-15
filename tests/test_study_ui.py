@@ -208,18 +208,18 @@ def test_dense_search_falls_back_to_the_same_model_on_another_host(monkeypatch):
     assert [call.args[1] for call in encoder.call_args_list] == ["http://primary.test", "http://backup.test"]
 
 
-def test_sparse_query_tries_both_primary_workers_before_fallback(monkeypatch):
+def test_sparse_query_tries_three_embedding_workers_before_borrowing_an_llm_worker(monkeypatch):
     monkeypatch.delenv("LDS_STUDY_FASTEMBED_URL", raising=False)
     sparse = {"indices": [1], "values": [0.3]}
-    encode = Mock(side_effect=[ReadTimeout(), ReadTimeout(), [sparse]])
+    encode = Mock(side_effect=[ReadTimeout(), ReadTimeout(), ReadTimeout(), [sparse]])
     monkeypatch.setattr(retrieval, "_sparse_vectors", encode)
     lease = Mock(return_value=nullcontext())
     monkeypatch.setattr(retrieval.ask_workers, "reserve", lease)
 
     assert retrieval._query_sparse(Mock(), "Faith") == sparse
-    endpoints = [f"http://192.168.68.{host}:8001" for host in (59, 74, 68)]
+    endpoints = [f"http://192.168.68.{host}:8001" for host in (59, 74, 68, 70)]
     assert [call.args[1] for call in encode.call_args_list] == endpoints
-    assert lease.call_args.args == ((endpoints[-1],),)
+    assert [call.args for call in lease.call_args_list] == [((endpoints[-1],),)]
 
 
 def test_live_graph_links_direct_passages_and_neighbor_evidence(monkeypatch):
@@ -408,7 +408,7 @@ def test_explicit_commentary_model_is_never_substituted(monkeypatch, model):
 
 @pytest.mark.parametrize("primary_busy", [False, True])
 def test_ask_prefers_primary_without_naming_hosts(monkeypatch, primary_busy):
-    primary, fallback, *_ = commentary.ask_workers.BIG_FOUR
+    primary, fallback, *_ = commentary.ask_workers.LLM_ENDPOINTS
     monkeypatch.delenv("LDS_STUDY_COMMENTARY_URL", raising=False)
     monkeypatch.setattr(commentary.ask_workers, "_installed_models", lambda url: {"gemma4:e4b"})
     generate = Mock(return_value={"model": "gemma4:e4b"})
@@ -429,7 +429,7 @@ def test_commentary_window_matches_evidence_and_configured_worker_capacity():
              "passages": [{"id": "a", "title": "Title", "detail": "", "quote": "Faith."}]}
     big = short | {"passages": [short["passages"][0] | {"id": str(i), "quote": "Faith hope " * 800}
                                for i in range(8)]}
-    for worker in commentary.ask_workers.BIG_FOUR:
+    for worker in commentary.ask_workers.LLM_ENDPOINTS:
         for model in commentary.MODEL_OPTIONS:
             prompt, options = commentary._plan(big, model, worker)
             assert options["num_ctx"] == 32768
@@ -437,8 +437,7 @@ def test_commentary_window_matches_evidence_and_configured_worker_capacity():
             assert all(5900 < len(p["text"]) <= 6000 for p in prompt["excerpts"])
             assert sum(len(p["text"]) for p in prompt["excerpts"]) <= 48000
             assert commentary._plan(short, model, worker)[1]["num_ctx"] < 32768
-    embedding_host = commentary.ask_workers.WORKERS[4][0].lower()
-    for worker in (f"http://{embedding_host}:11434", "http://unmeasured"):
+    for worker in ("http://saturn:11434", "http://neptune:11434", "http://unmeasured"):
         for model, size in (("gemma4:e4b", 16384), ("gemma4:26b", 8192)):
             prompt, options = commentary._plan(big, model, worker)
             assert options["num_ctx"] == size

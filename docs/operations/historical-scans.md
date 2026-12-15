@@ -73,12 +73,11 @@ addresses assume manually started LAN services. The import controller uses
 | Worker | vLLM endpoint |
 | --- | --- |
 | `jupiter` | `http://192.168.68.70:8002` |
-| `saturn` | `http://192.168.68.68:8002` |
 | `venus` | `http://192.168.68.57:8002` |
 
 ```bash
 .venv/bin/python -m scraper.conference_vision_queue status
-tail -F data/retrieval/vision-run/{coordinator,jupiter,saturn,venus}.log
+tail -F data/retrieval/vision-run/{coordinator,jupiter,venus}.log
 ```
 
 Completed ranges live in SQLite. The export command below writes their

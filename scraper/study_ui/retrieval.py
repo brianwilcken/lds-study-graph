@@ -69,7 +69,7 @@ def _timeout(deadline, seconds=10):
 
 
 def _encoder_lease(url, task, wait, deadline, cancelled):
-    if not ask_workers.is_big_four(url):
+    if not ask_workers.is_llm_worker(url):
         return nullcontext()
     limit = monotonic() + wait
     return ask_workers.reserve((url,), task=task, cancelled=cancelled,

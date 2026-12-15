@@ -26,7 +26,7 @@ def test_notebook_and_citation_navigation(workspace, monkeypatch):
                             "pin_reviews": [{"number": 1, "disposition": "relevant", "reason": "Clear wording."}]}))
         return {"done_reason": "stop"}
 
-    monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {ask_workers.BIG_FOUR[0]: model})
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {ask_workers.LLM_ENDPOINTS[0]: model})
     monkeypatch.setattr(commentary, "_receive", receive)
     errors = []
     with sync_playwright() as pw:

@@ -37,7 +37,7 @@ many were in the selected conference or corpus.
 ## Backfill from the newest conference
 
 Run this from the repository root on the coordinator to resume or retry the backfill.
-The command lists the four configured Gemma 4 26B hosts and reuses the chunks
+The command lists the three configured Gemma 4 26B hosts and reuses the chunks
 previously extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 
 ```bash
@@ -47,7 +47,6 @@ setsid -f flock --verbose -n -F data/knowledge-graph/2026-run.lock \
     exec .venv/bin/python -u -m scraper.knowledge_graph data/all-talks.json \
       --newest-first --model gemma4:26b \
       --ollama-url http://192.168.68.70:11434 \
-      --ollama-url http://192.168.68.68:11434 \
       --ollama-url http://192.168.68.57:11434 \
       --ollama-url http://192.168.68.58:11434 \
       --reuse-checkpoint gemma4:31b 17ba34c06c801ba22f6047bab21ced9429c6d43e0e42ecf339b0f3e5a61e8d97 \
@@ -90,7 +89,7 @@ including the standard works, *Jesus the Christ*, and the additional collections
 below. The extraction uses the same passage IDs as Qdrant, keeps a separate
 checkpoint, and publishes its graph under `data/knowledge-graph/corpus` after
 each collection. The
-command retains all four Ollama endpoints so workers can rejoin when their
+command retains all three Ollama endpoints so workers can rejoin when their
 Ollama services are available again.
 
 ```bash
@@ -99,7 +98,6 @@ setsid -f flock -n -F data/knowledge-graph/corpus/run.lock \
   .venv/bin/python -u -m scraper.knowledge_graph \
     --corpus data/retrieval/corpus.json --model gemma4:26b \
     --ollama-url http://192.168.68.70:11434 \
-    --ollama-url http://192.168.68.68:11434 \
     --ollama-url http://192.168.68.57:11434 \
     --ollama-url http://192.168.68.58:11434 \
   >> data/knowledge-graph/corpus/run.log 2>&1 </dev/null

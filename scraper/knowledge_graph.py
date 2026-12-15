@@ -25,7 +25,7 @@ from scraper.sections import Structure
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
 from scraper.reconcile_entities import entity_id
-from scripts.cluster_hosts import worker_label
+from scripts.cluster_hosts import is_embedding_only, worker_label
 from scripts.worker_pools import POLL_SECONDS, worker_pool
 
 DEFAULT_MODEL = "gemma4:31b"
@@ -554,6 +554,8 @@ def build_knowledge_graph(
         base = urlsplit(url)
         if base.scheme not in ("http", "https") or not base.hostname or base.query or base.fragment:
             raise ValueError("--ollama-url must be an HTTP(S) base URL")
+        if is_embedding_only(url):
+            raise ValueError(f"{worker_label(url)} is reserved for embeddings")
     if not 0 <= overlap_chars < chunk_chars:
         raise ValueError("Chunk size must be greater than the nonnegative overlap")
     if timeout <= 0 or (limit_chunks is not None and limit_chunks < 1):

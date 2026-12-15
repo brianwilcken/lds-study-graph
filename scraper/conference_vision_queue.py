@@ -19,6 +19,7 @@ import time
 from uuid import uuid4
 
 from scraper.transcribe_conference_reports import REPORTS, _write_text, make_converter
+from scripts.cluster_hosts import is_embedding_only
 from scripts.worker_pools import worker_pool
 
 
@@ -347,6 +348,8 @@ def main() -> None:
             if args.mode == "worker":
                 if min(args.threads, args.vllm_concurrency) < 1:
                     raise ValueError("--threads and --vllm-concurrency must be positive")
+                if args.vllm_url and is_embedding_only(args.vllm_url):
+                    raise ValueError("This worker is reserved for embeddings.")
                 with worker_pool(f"Docling / {args.name}", [args.vllm_url or args.name]) as controls:
                     worker(args, token, controls)
             else:

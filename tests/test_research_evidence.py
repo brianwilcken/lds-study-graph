@@ -232,7 +232,7 @@ def test_trace_query_through_ranking_prompt_and_citation(sources, monkeypatch):
 
     _, graph = sources
     model = "gemma4:12b"
-    worker = ask_workers.BIG_FOUR[0]
+    worker = ask_workers.LLM_ENDPOINTS[0]
     monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {worker: model})
     row = graph.neighbors.return_value[0]
 
@@ -526,7 +526,7 @@ def test_commentary_recovers_cutoff_once_and_records_usage(sources, monkeypatch,
 
     from scraper.study_ui import ask_workers
 
-    worker = ask_workers.BIG_FOUR[0]
+    worker = ask_workers.LLM_ENDPOINTS[0]
     monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {worker: "gemma4:e4b"})
     first = {"text": "Alma teaches about faith.", "citations": [1]}
     cut = {"text": "The first principle leads us to", "citations": [2]}
@@ -1069,7 +1069,7 @@ def investigation(sources, monkeypatch):
     monkeypatch.setattr(locations, "_read", Mock(return_value={"points": [{"payload": neighbor}, {"payload": first}]}))
     encode = _vectors(monkeypatch)
     monkeypatch.setattr(retrieval, "query_points", Mock(return_value=[points[1]]))
-    host = ask_workers.BIG_FOUR[0]
+    host = ask_workers.LLM_ENDPOINTS[0]
     monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {host: model})
     seed = graph.seeds.return_value[0]
 

@@ -20,7 +20,7 @@ from uuid import UUID
 from scraper import library_store
 from scraper.passage_progress import read_count, save_count
 from scraper.pipeline_control import PAUSED_EXIT, PAUSED_FILE, job_paused
-from scripts.cluster_hosts import WORKERS
+from scripts.cluster_hosts import LLM_ENDPOINTS
 from scripts.worker_pools import _process_id
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,11 +173,10 @@ def stage_command(job: Path, stage: str, *, revision: str | None = None, queue: 
                    "--progress-file", str(marker(job, stage, "progress")), "--pause-file", str(queue / PAUSED_FILE),
                    "--pause-file", str(job / PAUSED_FILE)]
     if stage == "graph":
-        endpoints = [f"http://{address}:11434" for _, address in WORKERS[:4]]
         output = library_graph(job).parent if revision is not None else GRAPH_EXPORTS / job.name
         return command + ["scraper.knowledge_graph", *options, "--model", "gemma4:26b",
                           "--output-dir", str(output),
-                          *(value for url in endpoints for value in ("--ollama-url", url))]
+                          *(value for url in LLM_ENDPOINTS for value in ("--ollama-url", url))]
     return command + ["scraper.index_qdrant", *options, "--cluster-workers"]
 
 

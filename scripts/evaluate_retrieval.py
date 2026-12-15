@@ -18,7 +18,7 @@ from scripts.worker_pools import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "docs" / "retrieval" / "agentic-retrieval.md"
-HOSTS = {ask_workers.worker_name(url): url for url in ask_workers.BIG_FOUR}
+HOSTS = {ask_workers.worker_name(url): url for url in ask_workers.LLM_ENDPOINTS}
 
 
 def inventory():
@@ -78,7 +78,7 @@ async def compare_workers(question, sources, model):
     batches = run.batches(state["candidates"])
     if len(batches) < 4:
         raise RuntimeError("Choose a question with four first-hop batches.")
-    urls = ask_workers.BIG_FOUR
+    urls = ask_workers.LLM_ENDPOINTS
     budget = exploration.BUDGETS["medium"][1]
 
     async def measure(hosts, work, limit):
@@ -97,9 +97,10 @@ async def compare_workers(question, sources, model):
     warm = await asyncio.gather(*(measure([url], [batches[0]], 120) for url in urls))
     if not all(row["completed"] for row in warm):
         raise RuntimeError("A model failed to warm up.")
-    times = {1: [], 2: [], 4: []}
-    for counts in ((1, 2, 4), (2, 4, 1), (4, 1, 2)):
-        for count in counts:
+    counts = list(range(1, len(urls) + 1))
+    times = {n: [] for n in counts}
+    for shift in range(len(counts)):
+        for count in counts[shift:] + counts[:shift]:
             row = await measure(urls[:count], batches, budget)
             times[count].append(row)
             print(count, row, flush=True)
@@ -115,14 +116,14 @@ def main():
     parser.add_argument("--efforts", nargs="+", choices=exploration.BUDGETS, default=list(exploration.BUDGETS))
     parser.add_argument("--output", type=Path, default=ROOT / "data/agentic-pilot")
     parser.add_argument("--compare-workers", action="store_true",
-                        help="Replay four identical first-hop batches on one, two and four warm hosts")
+                        help="Replay four identical first-hop batches on increasing numbers of warm hosts")
     args = parser.parse_args()
-    if args.compare_workers and len(set(args.hosts)) != 4:
-        parser.error("Supply four different --hosts, starting with the baseline host.")
+    if args.compare_workers and len(set(args.hosts)) < 2:
+        parser.error("Supply at least two different --hosts, starting with the baseline host.")
     # Limit this process's model discovery, leaving cluster assignments untouched.
-    ask_workers.BIG_FOUR = tuple(HOSTS[name] for name in dict.fromkeys(args.hosts))
-    os.environ["LDS_STUDY_COMMENTARY_URL"] = ask_workers.BIG_FOUR[0]
-    if any(args.model not in ask_workers._installed_models(url) for url in ask_workers.BIG_FOUR):
+    ask_workers.LLM_ENDPOINTS = tuple(HOSTS[name] for name in dict.fromkeys(args.hosts))
+    os.environ["LDS_STUDY_COMMENTARY_URL"] = ask_workers.LLM_ENDPOINTS[0]
+    if any(args.model not in ask_workers._installed_models(url) for url in ask_workers.LLM_ENDPOINTS):
         parser.error("Every pilot host must have the selected model online.")
     questions = re.split(r"^### \d+\. .*\n", DESIGN.read_text(encoding="utf-8"), flags=re.M)[1:]
     args.output.mkdir(parents=True, exist_ok=True)

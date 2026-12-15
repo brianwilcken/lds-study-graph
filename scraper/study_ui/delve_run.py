@@ -68,7 +68,7 @@ async def investigate(snapshot, branch, user, scope, control, checkpoint, *, wri
                       "started_at": started_at, "operations": [], "context_available": True}
             models = await control.lookup(asyncio.to_thread(ask_workers.commentary_models,
                                           commentary.preferred_worker(), branch["model"], None), deadline, {})
-            review.hosts = list(models)[:4]
+            review.hosts = list(models)
             review.partial = not models
             context = await review.context(snapshot, user, record)
             await review.explore(snapshot, user, scope, ready, record)
@@ -115,7 +115,7 @@ async def _passage(snapshot, branch, user, scope, ready, control, deadline, star
         record["error"] = control.reason(deadline) or "unavailable"
     record["started_at"] = started_at
     review.semantic(record)
-    review.hosts = list(models)[:4]
+    review.hosts = list(models)
     frontier = set()
     partial = record["status"] != "complete"
     for hop in range(1, settings["graph_hops"] + 1):

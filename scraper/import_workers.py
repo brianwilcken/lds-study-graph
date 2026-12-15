@@ -15,7 +15,7 @@ import time
 
 import requests
 
-from scripts.cluster_hosts import SPEECH_HOSTS, VISION_HOSTS, WORKERS, ssh_command
+from scripts.cluster_hosts import LLM_HOSTS, SPEECH_HOSTS, VISION_HOSTS, WORKERS, is_embedding_only, ssh_command
 
 
 class WorkerUnavailable(RuntimeError):
@@ -48,9 +48,8 @@ class MediaWorker:
 
 
 def workers_for(kind: str, endpoints: list[str]) -> list[MediaWorker]:
-    roster = dict(WORKERS[:4])
-    if kind == "speech":
-        roster = {host: roster[host] for host in SPEECH_HOSTS}
+    addresses = dict(WORKERS)
+    roster = {host: addresses[host] for host in (SPEECH_HOSTS if kind == "speech" else LLM_HOSTS)}
     if not endpoints:
         names = VISION_HOSTS if kind == "vision" else tuple(roster)
         return [MediaWorker(host, roster[host], kind) for host in names]
@@ -60,6 +59,8 @@ def workers_for(kind: str, endpoints: list[str]) -> list[MediaWorker]:
         host = next((name for name in roster if name.casefold() == host.casefold()), host)
         if host not in roster or not separator or not endpoint.startswith(("http://", "https://")):
             raise ValueError(f"Use NAME=URL for {kind} with one of these workers: {', '.join(roster)}")
+        if is_embedding_only(endpoint):
+            raise ValueError("This worker is reserved for embeddings.")
         workers.append(MediaWorker(host, roster[host], kind, endpoint.rstrip("/").removesuffix("/v1")))
     return workers
 

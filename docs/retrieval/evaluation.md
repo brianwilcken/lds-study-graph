@@ -97,9 +97,10 @@ prompt may benefit from model caching. Worker hardware also differs.
 ## Reproduce
 
 Keep background extraction idle. Use the same published sources and the
-same embedding endpoints across trials. Set the shell variables `BASELINE`, `COORDINATOR`,
-`EMBEDDING`, and `OTHER` to the corresponding host names from
-`scripts/cluster_hosts.py`. The baseline ran 26B and the other host ran 12B.
+same embedding endpoints across trials. The four-worker results above predate
+the current pool. Set `BASELINE`, `COORDINATOR`, and `OTHER` to distinct names
+from `LLM_HOSTS` in `scripts/cluster_hosts.py`. The baseline ran 26B and the
+other host ran 12B. For a worker comparison, supply two or three LLM hosts.
 
 ```bash
 export LDS_STUDY_OLLAMA_URL=http://192.168.68.68:11434
@@ -107,7 +108,7 @@ export LDS_STUDY_FASTEMBED_URL=http://192.168.68.68:8001
 .venv/bin/python -m scripts.evaluate_retrieval --model gemma4:26b --hosts "$BASELINE" --questions 1 --efforts low medium
 .venv/bin/python -m scripts.evaluate_retrieval --model gemma4:12b --hosts "$OTHER" --questions 1 --efforts medium
 .venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts "$COORDINATOR"
-.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts "$BASELINE" "$COORDINATOR" "$EMBEDDING" "$OTHER" --questions 1 --compare-workers
+.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts "$BASELINE" "$COORDINATOR" "$OTHER" --questions 1 --compare-workers
 ```
 
 The script saves evidence, paragraph citations, progress and timings under

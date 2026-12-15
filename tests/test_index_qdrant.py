@@ -75,7 +75,7 @@ def test_embedding_pool_reassigns_a_failed_batch_and_preserves_reuse_count(monke
 
 
 def test_cluster_uses_fallback_until_a_primary_recovers(monkeypatch):
-    neptune, callisto = index_qdrant.embedding_endpoints(index_qdrant.EMBEDDING_PRIMARY)
+    neptune, callisto, saturn = index_qdrant.embedding_endpoints(index_qdrant.EMBEDDING_PRIMARY)
     fallbacks = index_qdrant.embedding_endpoints(index_qdrant.EMBEDDING_FALLBACK)
     clock = Mock(return_value=100)
     monkeypatch.setattr(index_qdrant.time, "monotonic", clock)
@@ -95,17 +95,17 @@ def test_cluster_uses_fallback_until_a_primary_recovers(monkeypatch):
     session.put.return_value.json.return_value = {"result": {"status": "completed"}}
     batches = iter([({"a": {}}, 0), ({"b": {}}, 0)])
 
-    assert index_qdrant._index_batches(session, "points", batches, [neptune, callisto], False, "passages",
+    assert index_qdrant._index_batches(session, "points", batches, [neptune, callisto, saturn], False, "passages",
                                       fallback_workers=fallbacks, digest="bge") == (2, 0)
     fallback_call.assert_called_once()
     primary_call.assert_called_once_with(neptune, {"b": {}}, False, cluster=True)
     assert sorted(call.kwargs["json"]["points"][0]["id"] for call in session.put.call_args_list) == ["a", "b"]
 
 
-def test_cluster_fallback_reserves_saturn_then_tries_another_worker(monkeypatch):
+def test_cluster_fallback_reserves_jupiter_then_tries_another_worker(monkeypatch):
     workers = index_qdrant.embedding_endpoints(index_qdrant.EMBEDDING_FALLBACK)
     monkeypatch.setattr(index_qdrant, "_worker_ready", lambda worker, digest: True)
-    embedded = Mock(side_effect=[RuntimeError("Saturn disconnected"), [{"id": "a"}]])
+    embedded = Mock(side_effect=[RuntimeError("Jupiter disconnected"), [{"id": "a"}]])
     monkeypatch.setattr(index_qdrant, "_embed_batch", embedded)
     leased = []
 

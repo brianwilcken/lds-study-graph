@@ -36,8 +36,8 @@ search within the selected sources.
 2. Fetch candidate relationships and supporting excerpts for the current set
    of entities in a batched Neo4j read. Give Medium and High a broader candidate
    set than the current three-relationship limit per seed.
-3. Have a LangGraph scoring step send batches to a shared pool of up to four
-   available hosts with the selected model. Each batch supplies the question, paths so far,
+3. Have a LangGraph scoring step send batches to available LLM workers
+   with the selected model. Each batch supplies the question, paths so far,
    and candidate evidence. The model returns candidate IDs to explore and
    evidence IDs to retain based on relevance, how directly the excerpts support
    the claims, and whether they add something new.
@@ -72,9 +72,8 @@ Compare Low, Medium, and High on the same corpus snapshot. Measure time to
 the first results and final answer, additional relevant evidence found, and
 whether the cited excerpts support the answer. Check that answers distinguish
 direct source claims from interpretations and inferences. Establish the
-single-worker baseline. Once the other hosts are available, compare
-one, two, and four workers under the same exploration budget to measure the
-latency benefit of parallel scoring.
+single-worker baseline. Add one available LLM worker at a time under the
+same exploration budget to measure the latency benefit of parallel scoring.
 
 ### 1. Divine sovereignty and eternal intelligence
 

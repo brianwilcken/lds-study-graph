@@ -104,6 +104,12 @@ For an existing study UI checkout, set
 
 ## Run FastEmbed on Saturn
 
+Saturn joins Neptune and Callisto for dense BGE-M3 and sparse SPLADE++
+embeddings. Keep Ollama running for BGE-M3. After a query or import uses
+Saturn, check the loaded models with
+`curl -fsS http://192.168.68.68:11434/api/ps`. The scheduler excludes these
+hosts from LLM work even if they have Gemma installed.
+
 Saturn uses the native Windows DirectML service for SPLADE++. Run this from the
 checkout in Administrator PowerShell under the account that owns the model cache.
 The installer registers the `SATURN FastEmbed Boot` task and allows Jupiter to

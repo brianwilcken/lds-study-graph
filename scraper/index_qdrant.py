@@ -310,7 +310,7 @@ def _fallback_batch(workers, pending, digest):
                 return worker, _embed_batch(worker, pending, False, cluster=True)
         except _WORKER_ERRORS as exc:
             print(f"{worker_label(worker[0])} could not embed the fallback batch. {exc}", flush=True)
-    raise RuntimeError("No compatible Big-4 embedding worker is available")
+    raise RuntimeError("No compatible fallback embedding worker is available")
 
 
 def _index_batches(session, points_url, batches, workers, via_windows, collection, *,
@@ -393,7 +393,7 @@ def _index_batches(session, points_url, batches, workers, via_windows, collectio
                         raise
                     if worker is None:
                         fallback_at = time.monotonic() + _WORKER_RECHECK
-                        label = "Big-4 fallback"
+                        label = "Embedding fallback"
                     else:
                         if cluster:
                             controls.finish(worker, offline=True)

@@ -1747,7 +1747,7 @@ services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 
 ## Commentary workers
 
-Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
+Install the models offered by Ask on each [LLM worker](../../scripts/cluster_hosts.py) with `ollama pull gemma4:e4b`,
 `ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. Ask sizes each
 commentary request against the model and worker. The inference pool
 is configured for up to 32,768 tokens on all three models.

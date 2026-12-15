@@ -32,11 +32,11 @@ from scraper.import_workers import MediaWorker, WorkerUnavailable, open_endpoint
 from scraper.pipeline_control import PAUSED_FILE, job_paused
 from scraper.section_recovery import recover_sections
 from scripts import worker_pools
-from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS
+from scripts.cluster_hosts import COORDINATOR, SPEECH_HOSTS, VISION_HOSTS
 
 POLL = 3
 PUBLICATION_ERRORS = (OSError, KeyError, TypeError, ValueError, sqlite3.Error, subprocess.SubprocessError)
-MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": "Saturn", "html": COORDINATOR[0]}
+MEDIA_PREFERENCES = {"speech": SPEECH_HOSTS[0], "vision": VISION_HOSTS[0], "html": COORDINATOR[0]}
 WAITING_MEDIA = {f"waiting_{kind}" for kind in MEDIA_PREFERENCES}
 
 

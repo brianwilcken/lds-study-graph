@@ -4,14 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Event
 from time import monotonic
-from urllib.parse import urlsplit
 
 import requests
 
-from scripts.cluster_hosts import WORKERS
+from scripts.cluster_hosts import LLM_ENDPOINTS, LLM_HOSTS, cluster_host, is_embedding_only
 from scripts.worker_pools import ASK_POOL, POLL_SECONDS, worker_pool
-
-BIG_FOUR = tuple(f"http://{ip}:11434" for _, ip in WORKERS[:4])
 
 
 class AskWorkerUnavailable(RuntimeError):
@@ -19,17 +16,16 @@ class AskWorkerUnavailable(RuntimeError):
 
 
 def worker_name(url: str) -> str:
-    host = urlsplit(url).hostname
-    return next((name for name, ip in WORKERS if host in (ip, name.casefold())), "the configured worker")
+    return cluster_host(url) or "the configured worker"
 
 
-def is_big_four(url: str) -> bool:
-    return worker_name(url) in {name for name, _ in WORKERS[:4]}
+def is_llm_worker(url: str) -> bool:
+    return cluster_host(url) in LLM_HOSTS
 
 
 def commentary_context(url: str, model: str, baseline: int) -> int:
     """Return the configured maximum context for commentary on this worker."""
-    if is_big_four(url) and model in {"gemma4:e4b", "gemma4:12b", "gemma4:26b"}:
+    if is_llm_worker(url) and model in {"gemma4:e4b", "gemma4:12b", "gemma4:26b"}:
         return 32768
     return baseline
 
@@ -46,7 +42,12 @@ def _installed_models(url: str) -> set[str]:
 
 
 def commentary_models(preferred: str, model: str, fallback: str | None) -> dict[str, str]:
-    endpoints = tuple(dict.fromkeys((preferred, *BIG_FOUR)))
+    # A stale preferred URL must not promote an embedding worker just because
+    # it still has Gemma installed. Standalone deployments can supply their own URL.
+    endpoints = tuple(dict.fromkeys(url for url in (preferred, *LLM_ENDPOINTS)
+                                   if url and not is_embedding_only(url)))
+    if not endpoints:
+        return {}
     with ThreadPoolExecutor(max_workers=len(endpoints)) as pool:
         installed = dict(zip(endpoints, pool.map(_installed_models, endpoints)))
     models = {url: model for url in endpoints if model in installed[url]}

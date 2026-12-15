@@ -298,7 +298,7 @@ def test_recover_validated_paragraph_from_stalled_worker(workspace, monkeypatch,
     lookup = Mock(return_value=(result, []))
     monkeypatch.setattr(retrieval, "lookup", lookup)
     model = "gemma4:12b"
-    monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: dict.fromkeys(ask_workers.BIG_FOUR, model))
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: dict.fromkeys(ask_workers.LLM_ENDPOINTS, model))
     release = Event()
     closed = Event()
 

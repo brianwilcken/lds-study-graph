@@ -224,7 +224,7 @@ class Exploration:
             return {"scores": []}
         if state["hop"] == 1:
             models = await self.read(ask_workers.commentary_models, commentary.preferred_worker(), self.model, None)
-            self.hosts = list(models or {})[:4]
+            self.hosts = list(models or {})
         batches = state["batches"]
         completed = 0
 
