@@ -1234,6 +1234,114 @@ the old span and every replacement. The workspace checks access to both.
 The command registers metadata only. It neither imports documents nor calls
 a model. Repeat publication of the same mapping is idempotent.
 
+## Notes, pins, and synthesis
+
+Open a saved question in **History**. Its notebook belongs to that research
+session. You can reach the same notebook from each branch. **Private notes**
+and **Pinned evidence** follow you between branches. A synthesis has its
+own saved versions.
+
+### Verify D037
+
+1. Choose **Add note** on a passage. Select an entity or relationship in
+   the saved connections and add another note. Use **Private notes** →
+   **Add branch note** to annotate the branch itself.
+2. Reopen the session. Expand a note and choose **Edit note**. Save a
+   revision. Check the author, target, and both dated versions.
+3. Select **Supply this version once** on the older version. Run Delve
+   or choose **Revise commentary**. Check the supplied author and version
+   in **Evidence review**. A re-exploration uses selected notes only on
+   the starting branch. Navigation clears unused choices.
+4. Reopen the note. Its checkbox should be clear. A note remains private
+   when you use it for commentary. The prompt test below checks the exact
+   text sent with and without permission.
+
+### Verify D038
+
+1. Choose **Pin passage** on a saved quotation. Find the same source
+   revision and span through a second branch. In **Pinned evidence**,
+   check for a single quotation with both dated paths.
+2. Exclude the passage in one branch. Move the other to the Recycle Bin.
+   The pin should remain with its pruned path marked. Restore the branch
+   and check that the quotation appears once.
+3. Choose **Unpin** and check that both local evidence selections are
+   unchanged. Pin it again for the next check.
+
+### Verify D039
+
+1. Open **Synthesize findings**. Enter a research question, select the
+   model and choose a saved version of each branch to combine. Leave one
+   branch unselected with a unique pin.
+2. Choose **Preview evidence**. Inspect the numbered quotations, source
+   revisions and paths. Only the pin should come from the unselected
+   branch. A shared quotation gets one number.
+3. Clear a pin and preview again. This omits the quotation everywhere
+   for that run. **Reset pin choices** restores all pins. A new synthesis
+   always starts with all session pins selected.
+4. Check any conflicts before confirming. For withdrawn material, omit
+   the pin or change the selected evidence. Saved quotations remain
+   readable, but new inference requires current source access.
+
+### Verify D040
+
+1. In the preview choose **Generate synthesis**. You can leave the page
+   and return to **Saved syntheses** while the request runs.
+2. Open a numbered citation. Compare the exact saved quotation with the
+   labeled finding. Inspect the selected versions, model, and pin decisions.
+   An inconclusive pin can be considered without supporting a finding.
+3. Reload the page and reopen the result. Opening or comparing saved
+   versions does not request another model answer.
+
+### Verify D041
+
+Expand **Batch record** to follow each batch back to numbered passages
+and character ranges. For a split quotation, check each part under **Pin
+review**. A failed batch leaves affected pins outstanding. An inconsistent
+assessment or failed final combination marks the synthesis incomplete.
+
+Run the controlled small-window test to force a failure between successful
+batches without changing the inference service.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_synthesis.py -k small_context
+```
+
+### Verify D042
+
+1. Change a contributing branch, accept a source correction or unpin a
+   contributing passage. Reopen **Saved syntheses** and inspect **Review
+   changes**. Check that the previous wording and citations remain intact
+   and unrelated syntheses have no new warning.
+2. Choose **Prepare successor**. Review the current versions of surviving
+   branches, adjust the choices, preview and generate. Choose **Compare
+   with predecessor** and check both sets of findings, citations and pins.
+   Changes made during a run appear against the inputs frozen at launch.
+
+### Verify D043
+
+Use disposable branches in a test session. Permanent deletion cannot be
+undone.
+
+1. Save a synthesis that includes several branches. Pin one quotation
+   and leave another unique quotation unpinned.
+2. Move their branch to the Recycle Bin. Choose **Delete permanently**.
+   Check the full list of descendants, including separately pruned ones.
+   Cancel first and verify that restoration is still available.
+3. Confirm deletion. Verify the branch and its notes are gone. Its pin
+   retains the citation, discovery date and deleted branch ID. Check that
+   independent discovery paths remain.
+4. Open the old synthesis. Both quotations should still be readable.
+   Preview a new synthesis of the surviving branches. Only the pin should
+   remain from the deleted work.
+
+Run the isolated tests for D037 through D043, including the twelve-branch
+deletion case and the authorization checks, from the repository root.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_synthesis.py
+PONDER_BROWSER_TESTS=1 .venv/bin/python -m pytest -q tests/test_synthesis_browser.py
+```
+
 ## Load sources
 
 The source picker lists central collections once all their passages are

@@ -86,6 +86,9 @@ function versionView(version, other, current) {
   box.append(element("h3", answer.question || version.question),
     element("p", [answer.model || "No commentary", version.revision_id.slice(0, 8),
       answer.prior && "Prior interpretation " + answer.prior.revision_id.slice(0, 8)].filter(Boolean).join(" · "), "count"));
+  for (const note of answer.researcher_notes || []) {
+    box.append(element("p", "Researcher note supplied · " + note.author + " · " + note.version_id, "passage-meta"));
+  }
   if (current && JSON.stringify(current) !== JSON.stringify(ids)) {
     box.append(element("p", "Evidence or order differs from the current selection.", "manual-status"));
   }
@@ -163,6 +166,7 @@ function reviewSelection(panel, session, data, passages, path, query, save) {
           element("mark", c.text.slice(c.start, c.end)), [c.text.slice(c.end), ...c.after.map(x => x.text)].join("\n"));
         detail.replaceChildren(text);
       }
+      if (!demonstration) passageTools(detail, session, result.passage);
     }
     if (!row.unavailable) {
       const inspectButton = reviewButton("Inspect", () => inspect(0));
@@ -351,7 +355,7 @@ function reviewRepeat(panel, session, data, model, save, post) {
     stop.hidden = false;
     try {
       await save("re-explore", {model: model.value, preset: preset.value || undefined, overrides,
-        prior_version: chosenPrior(), descendants: scope.firstChild.checked
+        prior_version: chosenPrior(), note_versions: chosenNotes(), descendants: scope.firstChild.checked
           ? Object.fromEntries(data.affected.map(x => [x.branch_id, x.revision_id])) : undefined});
     } finally { stop.hidden = true; }
   }, true);
@@ -408,6 +412,9 @@ async function renderRevisions(session, current) {
         reviewButton("Stop re-exploration", () => post("stop", {})),
         reviewButton("Refresh results", () => openEvidence(session.session_id)));
     }
+    for (const note of session.commentary?.researcher_notes || []) {
+      panel.append(element("p", "Researcher note supplied · " + note.author + " · " + note.version_id, "passage-meta"));
+    }
     if (session.commentary?.prior) {
       panel.append(element("p", "Prior interpretation supplied · " + session.commentary.prior.revision_id, "passage-meta"));
     }
@@ -440,7 +447,7 @@ async function renderRevisions(session, current) {
     model.replaceChildren(...Array.from(byId("ask-model").options, opt => opt.cloneNode(true)));
     model.value = session.model;
     const revise = reviewButton("Revise commentary", () => save("revise",
-      {model: model.value, prior_version: chosenPrior()}), true);
+      {model: model.value, prior_version: chosenPrior(), note_versions: chosenNotes()}), true);
     revise.disabled = !data.included.length;
     panel.append(model, revise);
     if (!data.running) reviewRepeat(panel, session, data, model, save, post);

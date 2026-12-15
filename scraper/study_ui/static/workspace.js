@@ -343,6 +343,7 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
       if (value) details.append(element("p", label + " · " + value));
     }
     card.append(details);
+    if (parent && !parent.pruned_by && !demonstration) passageTools(card, parent, passage);
   }
   return card;
 }
@@ -601,6 +602,9 @@ function renderSavedConnections(result, numbers, session) {
     support.replaceChildren();
     const delve = graphDelveButton(session.session_id, session, graph, item);
     if (delve) support.append(delve);
+    if (!session.pruned_by && !demonstration && (item.kind === "entity" || !item.kind)) {
+      support.append(noteButton(session, item.kind || "relationship", id, labelFor(item, graph)));
+    }
     if (item.kind === "entity") support.append(element("p", item.type + " · " + item.id.slice(7, 17)));
     for (const edge of edges) {
       support.append(element("h3", labelFor(edge, graph)));
@@ -661,6 +665,7 @@ async function openEvidence(id) {
     const { result } = session;
     byId("saved-heading").textContent = session.question;
     byId("revision-panel").hidden = true;
+    byId("notebook").hidden = true;
     renderBranch(session);
     byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
@@ -674,6 +679,7 @@ async function openEvidence(id) {
       return;
     }
     renderTree(session, tree);
+    openNotebook(session, current);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
     const meta = branch ? [branchStatuses[session.status], `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];

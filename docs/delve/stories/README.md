@@ -120,13 +120,13 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Notes, pins, and synthesis
 
-- [ ] [D037 Attach private research notes](synthesis.md#d037-attach-private-research-notes)
-- [ ] [D038 Pin evidence across branches](synthesis.md#d038-pin-evidence-across-branches)
-- [ ] [D039 Choose the evidence for a synthesis](synthesis.md#d039-choose-the-evidence-for-a-synthesis)
-- [ ] [D040 Generate a cited synthesis](synthesis.md#d040-generate-a-cited-synthesis)
-- [ ] [D041 Account for pins beyond one model window](synthesis.md#d041-account-for-pins-beyond-one-model-window)
-- [ ] [D042 Review synthesis changes](synthesis.md#d042-review-synthesis-changes)
-- [ ] [D043 Permanently delete a pruned subtree](synthesis.md#d043-permanently-delete-a-pruned-subtree)
+- [x] [D037 Attach private research notes](synthesis.md#d037-attach-private-research-notes) · [Test it](../../guides/workspace.md#verify-d037)
+- [x] [D038 Pin evidence across branches](synthesis.md#d038-pin-evidence-across-branches) · [Test it](../../guides/workspace.md#verify-d038)
+- [x] [D039 Choose the evidence for a synthesis](synthesis.md#d039-choose-the-evidence-for-a-synthesis) · [Test it](../../guides/workspace.md#verify-d039)
+- [x] [D040 Generate a cited synthesis](synthesis.md#d040-generate-a-cited-synthesis) · [Test it](../../guides/workspace.md#verify-d040)
+- [x] [D041 Account for pins beyond one model window](synthesis.md#d041-account-for-pins-beyond-one-model-window) · [Test it](../../guides/workspace.md#verify-d041)
+- [x] [D042 Review synthesis changes](synthesis.md#d042-review-synthesis-changes) · [Test it](../../guides/workspace.md#verify-d042)
+- [x] [D043 Permanently delete a pruned subtree](synthesis.md#d043-permanently-delete-a-pruned-subtree) · [Test it](../../guides/workspace.md#verify-d043)
 
 ### Sharing and peer review
 

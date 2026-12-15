@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import Field
 
 from scraper.study_ui import (
     audit, auth, branches, combined, commentary, corrections, delve_run, delve_search, document_access, versions,
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api/research")
 
 
 def initialize() -> None:
+    from scraper.study_ui import notebook
     with auth.connection() as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS research_sessions (
@@ -61,6 +63,7 @@ def initialize() -> None:
         branches.initialize(db)
         versions.initialize(db)
         corrections.initialize(db)
+        notebook.initialize(db)
         # The workspace runs one server process. No prior runs survive its restart.
         for row in db.execute("""
             SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)
@@ -396,13 +399,16 @@ def edit_settings(session_id: str, branch_id: str, data: branches.Edit, request:
         return branches.edit(db, session_id, branch_id, request.state.user["username"], data)
 
 
-def _start_search(session_id, branch_id, revision_id, user, full, prior_version=None):
+def _start_search(session_id, branch_id, revision_id, user, full, prior_version=None, note_versions=()):
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         snapshot, entry = branches.load(db, session_id, branch_id, user["username"])
         if (entry["revision_id"] != revision_id or entry["status"] not in ("pending", "failed", "interrupted")
                 or entry.get("search", {}).get("mode") == "delve"):
             raise HTTPException(409, "Reopen this branch to see its current settings and search status.")
+        if note_versions:
+            from scraper.study_ui.notebook import selected_notes
+            entry["researcher_notes"] = selected_notes(db, session_id, user, note_versions)
         if prior_version:
             from scraper.study_ui.review import prior
             entry["prior"] = prior(db, session_id, entry, user, prior_version)
@@ -485,6 +491,7 @@ async def stop_branch(session_id: str, branch_id: str, data: branches.Search, re
 
 
 class Launch(branches.Search):
+    note_versions: list[str] = Field(default_factory=list)
     prior_version: str | None = None
 
 
@@ -505,7 +512,8 @@ async def _execute(session_id, branch_id, data, user, *, full, background):
         # Check ownership, settings and grants and claim the revision before
         # acknowledging the launch. A second POST cannot start the same run.
         snapshot, entry, scope = await asyncio.to_thread(
-            _start_search, session_id, branch_id, data.revision_id, user, full, getattr(data, "prior_version", None))
+            _start_search, session_id, branch_id, data.revision_id, user, full,
+            getattr(data, "prior_version", None), getattr(data, "note_versions", ()))
     except document_access.AccessChanged as exc:
         raise HTTPException(409, document_access.NOTICE) from exc
     active = _Investigation(data.revision_id, full, delve_run.Control())

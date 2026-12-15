@@ -165,6 +165,8 @@ def write_answer(snapshot, branch, record, context, control):
         metadata["context"] = _surroundings(context, {p["quote"] for p in selected})
     priority = evidence_review.priority_ids(record, selected)
     inputs = {"priority_ids": priority, "question": branch["question"], "passages": selected, "graph": record["graph"], "delve": metadata}
+    if notes := branch.get("researcher_notes"):
+        inputs["researcher_notes"] = notes
     record["retained_context"] = metadata["context"]
     if branch.get("prior"):
         inputs["prior_interpretation"] = branch["prior"]["text"]
@@ -193,6 +195,9 @@ def write_answer(snapshot, branch, record, context, control):
                             "evidence_ids": ids, "paragraphs": paragraphs, "notice": notice.strip(),
                             "prior_commentary_used": bool(branch.get("prior")),
                             "revision_id": branch["revision_id"], "events": events}
+    if notes:
+        record["commentary"]["researcher_notes"] = [
+            {"author": n["author"], "version_id": n["version_id"]} for n in notes]
     if branch.get("prior"):
         record["commentary"]["prior"] = {k: v for k, v in branch["prior"].items() if k != "text"}
     if record["seed_id"]:

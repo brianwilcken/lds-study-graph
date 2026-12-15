@@ -110,7 +110,7 @@ def merge(state, old, result):
     return {"added": sorted(after - before), "retained": sorted(before & after), "lost": sorted(before - after)}
 
 
-async def run(old, user, control, interpretation, choices):
+async def run(old, user, control, interpretation, choices, notes=()):
     from scraper.study_ui import review
 
     sid, bid = old["session_id"], old.get("branch_id")
@@ -134,7 +134,7 @@ async def run(old, user, control, interpretation, choices):
         if state["included"] and not control.stop.is_set():
             try:
                 state["commentary"] = await asyncio.to_thread(
-                    review.generate, state, user, state["model"], interpretation, control)
+                    review.generate, state, user, state["model"], interpretation, control, notes)
             except HTTPException as exc:
                 error = exc.detail
                 state["status"] = "partial"

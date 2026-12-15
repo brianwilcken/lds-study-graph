@@ -102,6 +102,7 @@ def inspect(session_id: str, request: Request, passage_id: str, revision_id: str
     if compact:
         with auth.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            current(db, session_id, Edit(branch_id=branch_id, revision_id=revision_id), user)
             locations.selection(result, user, passage_id)
             db.execute("INSERT OR REPLACE INTO inspected_candidates VALUES(?,?,?,?)",
                        (session_id, revision_id, passage_id, json.dumps(passage)))
@@ -178,6 +179,7 @@ def select(session_id: str, request: Request, data: Selection):
 
 
 class Answer(Edit):
+    note_versions: list[str] = Field(default_factory=list)
     model: commentary.AskModel
     prior_version: str | None = Field(None, pattern="^[0-9a-f]{32}$")
 
@@ -276,8 +278,10 @@ def answer_inputs(state, user, interpretation):
             "graph": state["result"]["graph"], "revision": metadata}
 
 
-def generate(state, user, model, interpretation, control):
+def generate(state, user, model, interpretation, control, notes=()):
     inputs = answer_inputs(state, user, interpretation)
+    if notes:
+        inputs["revision"]["researcher_notes"] = notes
     events = []
     try:
         with audit.capture(events.append):
@@ -294,6 +298,8 @@ def generate(state, user, model, interpretation, control):
     answer = {"model": result.get("model") or model, "created_at": audit.now(), "operation_id": uuid4().hex,
               "revision_id": state["revision_id"], "paragraphs": paragraphs, "evidence_ids": received,
               "notice": result.get("notice", ""), "events": events, "prior_commentary_used": bool(interpretation)}
+    if notes:
+        answer["researcher_notes"] = [{"author": n["author"], "version_id": n["version_id"]} for n in notes]
     if interpretation:
         answer["prior"] = {k: v for k, v in interpretation.items() if k != "text"}
     prepare_answer(state, answer)
@@ -306,6 +312,8 @@ def revise(session_id: str, request: Request, data: Answer):
     with auth.connection() as db:
         db.execute("BEGIN")
         previous = current(db, session_id, data, user)
+        from scraper.study_ui.notebook import selected_notes
+        notes = selected_notes(db, session_id, user, data.note_versions)
         interpretation = prior(db, session_id, previous, user, data.prior_version)
     state = deepcopy(previous)
     # Only the selected documents can enter a commentary-only request.
@@ -318,7 +326,7 @@ def revise(session_id: str, request: Request, data: Answer):
     try:
         with document_access.watch(access):
             access.check()
-            state["commentary"] = generate(state, user, data.model, interpretation, delve_run.Control())
+            state["commentary"] = generate(state, user, data.model, interpretation, delve_run.Control(), notes)
         with auth.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             access.check(db)
@@ -393,6 +401,7 @@ def plan(db, sid, state, user):
 
 
 class Repeat(Edit, delve_settings.Choices):
+    note_versions: list[str] = Field(default_factory=list)
     prior_version: str | None = None
     descendants: dict[str, str] | None = None
 
@@ -416,6 +425,8 @@ async def repeat(session_id: str, request: Request, data: Repeat):
     with auth.connection() as db:
         db.execute("BEGIN")
         state = current(db, session_id, data, user)
+        from scraper.study_ui.notebook import selected_notes
+        notes = selected_notes(db, session_id, user, data.note_versions)
         interpretation = prior(db, session_id, state, user, data.prior_version)
         work = [state]
         if data.descendants is not None:
@@ -435,7 +446,8 @@ async def repeat(session_id: str, request: Request, data: Repeat):
                 result = {"status": "skipped"}
             else:
                 try:
-                    result = await reexplore.run(item, user, control, None if i else interpretation, None if i else data)
+                    result = await reexplore.run(item, user, control, None if i else interpretation,
+                                                 None if i else data, () if i else notes)
                 except document_access.AccessChanged:
                     result = {"status": "failed", "error": document_access.NOTICE}
                 except HTTPException as exc:

@@ -208,7 +208,8 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
         dialog.close();
         if (editing) await openEvidence(sessionId);
         else {
-          queuedDelve = launch ? result.revision_id : null;
+          queuedDelve = launch ? {revision: result.revision_id,
+            notes: parent && notebookView?.session === parent ? chosenNotes() : []} : null;
           location.hash = branchLink(sessionId, result.branch_id);
         }
       } catch (error) {
@@ -296,11 +297,11 @@ function searchButton(session, edit) {
     if (current() && busy) setTimeout(() => monitor(uncertain), 1000);
   }
 
-  async function start(full) {
+  async function start(full, notes) {
     if (busy) return;
     pending(true);
     status.textContent = full ? "Starting Delve…" : "Starting passage search…";
-    const body = full ? { ...revision, prior_version: chosenPrior() } : revision;
+    const body = full ? { ...revision, prior_version: chosenPrior(), note_versions: notes ?? chosenNotes() } : revision;
     try {
       const result = await request(path + (full ? "/run" : "/search") + "?background=true", body);
       if (!current()) return;
@@ -332,9 +333,10 @@ function searchButton(session, edit) {
   if (session.status === "running") {
     pending(true);
     queueMicrotask(() => monitor());
-  } else if (queuedDelve === session.revision_id) {
+  } else if (queuedDelve?.revision === session.revision_id) {
+    const notes = queuedDelve.notes;
     queuedDelve = null;
-    queueMicrotask(() => { if (current()) run.click(); });
+    queueMicrotask(() => { if (current()) start(true, notes); });
   }
   return controls;
 }
@@ -483,6 +485,7 @@ function renderTree(session, tree) {
           restore.onclick = () => moveBranch(session, item, true, restore);
           row.append(restore);
         }
+        if (!demonstration) row.append(disposeButton(session, item));
       } else row.append(element("small", "Restored with parent"));
       bin.append(row);
     }
