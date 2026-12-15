@@ -301,6 +301,13 @@ def test_trace_query_through_ranking_prompt_and_citation(sources, monkeypatch):
         assert answer["citations"] == [{"paragraph": 1, "passage_ids": [pid]}]
         assert also_selected["evidence"][0]["passage_id"] in answer["evidence_ids"]
         assert answer["relationship_ids"] == ["relationship-1", "relationship-2"]
+        child = browser.post(url + "/branches", headers=HEADERS, json={
+            "parent_revision_id": saved["revision_id"], "passage_id": "z"}).json()
+        inherited = browser.get(url + "/branches/" + child["branch_id"]).json()
+        assert inherited["settings"] == saved["settings"] and inherited["model"] == model
+        assert inherited["excluded"] == [{"edge_id": omitted["edge_id"], "evidence": omitted["evidence"][0],
+                                         "decision": "omitted"}]
+        assert inherited["run_record"] == trace
         sign_in(browser, "other")
         assert browser.get(url + "/record").status_code == 404
 
@@ -557,3 +564,113 @@ def test_commentary_recovers_cutoff_once_and_records_usage(sources, monkeypatch,
         more = json.loads(resumed["messages"][1]["content"])
         assert cut["text"] in more.pop("continuation")["unfinished"]
         assert more == json.loads(sent["messages"][1]["content"])
+
+
+def test_delve_tree_freezes_the_launching_revision_and_reopens_offline(sources, monkeypatch):
+    from scraper.study_ui import locations
+
+    def answer(result, **kwargs):
+        return {"model": kwargs["model"], "explanation": [{"text": "Answer.", "citations": ["z"]}], "notice": ""}
+
+    monkeypatch.setattr(commentary, "answer", answer)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        response = browser.post("/api/search/stream", headers=HEADERS,
+                                json={"question": QUESTION, "collections": [BOOK], "model": "gemma4:12b"})
+        sid = json.loads(response.text.splitlines()[0])["session_id"]
+        base = "/api/research/" + sid
+        url = base + "/branches"
+        root = browser.get(base + "/evidence").json()
+        assert browser.get(url).json()["branches"] == []
+        parent = {"parent_revision_id": root["revision_id"], "passage_id": "z"}
+        assert browser.post(url, json=parent).status_code == 403
+        for extra, code in [({"parent_revision_id": "0" * 32}, 409), ({"edge_id": "absent"}, 404),
+                            ({"passage_id": "absent"}, 404), ({"follow_up": "x" * 1201}, 422),
+                            ({"quote": "fake"}, 422), ({"settings": {}}, 422), ({"window": 11}, 422)]:
+            assert browser.post(url, headers=HEADERS, json=parent | extra).status_code == code
+
+        offline = Mock(side_effect=AssertionError("Saving a branch must not start any retrieval or inference"))
+        for module, method in [(retrieval, "lookup"), (retrieval, "PassageGraph"),
+                               (locations, "_point"), (commentary, "answer")]:
+            monkeypatch.setattr(module, method, offline)
+
+        def create(payload):
+            response = browser.post(url, headers=HEADERS, json=payload)
+            assert response.status_code == 201, response.text
+            return browser.get(url + "/" + response.json()["branch_id"]).json()
+
+        first = create(parent | {"follow_up": "  What does Alma say?  ", "window": 5})
+        assert first["status"] == "pending" and first["question"] == "What does Alma say?"
+        assert first["original_question"] == first["parent_question"] == QUESTION
+        assert first["parent_revision_id"] == root["revision_id"] and first["parent_id"] is None
+        assert first["start"]["quote"] == root["result"]["passages"][0]["quote"]
+        assert first["start"]["source"]["end"] == len(first["start"]["quote"])
+        assert first["model"] == "gemma4:12b" and first["settings"] == root["settings"]
+        assert first["result"] == root["result"] and first["run_record"] == root["run_record"]
+        assert first["commentary"] == root["commentary"] and first["commentary_ref"]
+        assert first["included"] == ["z", "a", "evidence-e"]
+        assert first["excluded"] == [] and first["overrides"] == {}
+        second = create(parent | {"passage_id": "evidence-e", "follow_up": "Another angle?"})
+        assert second["start"]["origin"] == "graph" and second["start"]["quote"] == "result"
+        assert browser.get(base + "/evidence").json() == root
+        # Simulate an edit and a later commentary version with the same underlying root row.
+        with auth.connection() as db:
+            assert db.execute("SELECT count(*) FROM research_snapshots").fetchone()[0] == 1
+            db.execute("UPDATE research_revisions SET question='Changed', settings='{}'")
+            db.execute("UPDATE research_commentary SET paragraphs='[]'")
+            db.execute("UPDATE research_evidence SET result=?", (json.dumps({
+                "passages": [], "graph": {"nodes": [], "edges": []}}),))
+        edge = next(e["id"] for e in root["result"]["graph"]["edges"] if e["id"].startswith("relationship-"))
+        grand = create({"parent_id": first["branch_id"], "parent_revision_id": first["revision_id"],
+                        "passage_id": "z", "edge_id": edge, "follow_up": "  "})
+        assert grand["question"] == QUESTION and grand["follow_up"] is None
+        assert grand["parent_question"] == first["question"] and grand["context_window"] == 5
+        assert grand["start"]["quote"] == "faith" and grand["start"]["source"]["start"] == 30
+        assert grand["snapshot_id"] == first["snapshot_id"] == second["snapshot_id"]
+        assert grand["result"] == root["result"] and grand["commentary_ref"] == first["commentary_ref"]
+        assert len(browser.get("/api/research").json()["sessions"]) == 1
+
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        tree = browser.get(url).json()
+        assert tree["root"]["question"] == "Changed"
+        assert [b["branch_id"] for b in tree["branches"]] == [b["branch_id"] for b in (first, second, grand)]
+        assert [b["parent_id"] for b in tree["branches"]] == [None, None, first["branch_id"]]
+        for saved in first, second, grand:
+            assert browser.get(url + "/" + saved["branch_id"]).json() == saved
+        offline.assert_not_called()
+        monkeypatch.setattr(locations, "_point", Mock(return_value=sources[0][0]["payload"]))
+        hit = browser.get(base + "/passage", params={"branch_id": grand["branch_id"],
+                          "passage_id": "z", "edge_id": edge}).json()
+        assert hit["text"][hit["start"]:hit["end"]] == "faith"
+        sign_in(browser, "other")
+        assert browser.get(url).status_code == 404
+        assert browser.get(url + "/" + first["branch_id"]).status_code == 404
+        assert browser.post(url, headers=HEADERS, json=parent).status_code == 404
+        assert browser.post(url, headers=HEADERS, json=parent | {"parent_id": first["branch_id"]}).status_code == 404
+
+
+def test_delve_preserves_overrides_and_rejects_another_session_as_parent(sources):
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        query = {"question": QUESTION, "collections": [BOOK], "follow_other_sources": True}
+        sessions = [browser.post("/api/search", headers=HEADERS, json=query).json()["session_id"]
+                    for _ in range(2)]
+        first, second = ("/api/research/" + sid for sid in sessions)
+        with auth.connection() as db:
+            db.execute("""UPDATE research_revisions
+                          SET settings = json_set(settings, '$.overrides', json(?))
+                          WHERE session_id = ?""", (json.dumps({"context_window": 4}), sessions[0]))
+        root = browser.get(first + "/evidence").json()
+        mention = next(e for e in root["result"]["graph"]["edges"] if e["label"] == "mentions")
+        request = {"passage_id": "z", "edge_id": mention["id"], "parent_revision_id": root["revision_id"]}
+        child = browser.post(first + "/branches", headers=HEADERS, json=request).json()
+        saved = browser.get(first + "/branches/" + child["branch_id"]).json()
+        assert saved["start"]["quote"] == "faith" and saved["start"]["source"]["end"] == 35
+        assert saved["settings"]["follow_other_sources"] and saved["overrides"] == {"context_window": 4}
+        assert saved["context_window"] == 4
+        assert saved["model"] == commentary.default_model()
+        assert browser.get(second + "/branches/" + child["branch_id"]).status_code == 404
+        request.update(parent_id=child["branch_id"], parent_revision_id=child["revision_id"])
+        assert browser.post(second + "/branches", headers=HEADERS, json=request).status_code == 404
+        assert browser.get(second + "/branches").json()["branches"] == []

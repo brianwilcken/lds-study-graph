@@ -228,6 +228,7 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
 
     def begin(selected, allowed):
         settings = request.model_dump(exclude={"question", "document_ids"})
+        settings["model"] = request.model or commentary.default_model()
         if documents:
             settings["documents"] = documents
         if graph_documents:

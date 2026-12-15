@@ -1208,3 +1208,32 @@ def test_revoked_context_never_enters_saved_research(workspace, monkeypatch):
         passage, = saved.json()["result"]["passages"]
         assert passage["access_revoked"] and passage["quote"] == "A manuscript"
         assert point.call_count == scroll.call_count == 2
+
+
+def test_delve_private_snapshot_preserves_quote_but_requires_the_original_grant(workspace, monkeypatch):
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "A")
+        identifier, = points
+        sign_in(recipient, "admin")
+        grants = f"{BASE}/{identifier}/grants"
+        grant = owner.post(grants, headers=WRITE, json={"recipient": "admin"}).json()
+        monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=list(points.values())))
+        result = recipient.post("/api/search", headers=WRITE, json={
+            "question": "Find manuscript", "collections": [], "document_ids": [identifier], "expand": False,
+        }).json()
+        url = f'/api/research/{result["session_id"]}'
+        start = {"parent_revision_id": recipient.get(url + "/evidence").json()["revision_id"], "passage_id": "A"}
+        branch = recipient.post(url + "/branches", headers=WRITE, json=start).json()
+        child = url + "/branches/" + branch["branch_id"]
+        assert owner.get(child).status_code == 404
+        owner.post(grants + "/" + grant["grant_id"] + "/revoke", headers=WRITE, json={}).raise_for_status()
+        owner.post(grants, headers=WRITE, json={"recipient": "admin"}).raise_for_status()
+        saved = recipient.get(child).json()
+        assert saved["start"]["quote"] == "A manuscript"
+        assert saved["start"]["source"]["acquisition"]["grant_id"] == grant["grant_id"]
+        assert saved["result"]["passages"][0]["access_revoked"]
+        assert recipient.get(url + "/passage?passage_id=A&branch_id=" + branch["branch_id"]).status_code == 404
+        assert recipient.post(url + "/branches", headers=WRITE, json=start).status_code == 404
+        assert recipient.post(url + "/branches", headers=WRITE, json={
+            "parent_revision_id": branch["revision_id"], "parent_id": branch["branch_id"],
+            "passage_id": "A"}).status_code == 404

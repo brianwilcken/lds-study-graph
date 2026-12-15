@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/assets/styles.css">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js"></script>
+  <script defer src="/assets/delve.js"></script>
   <script defer src="/assets/workspace.js"></script>
 </head>
 <body>
@@ -79,6 +80,8 @@
               <button id="saved-refresh" type="button" class="button quiet compact" hidden>Refresh progress</button>
               <button id="saved-jump" type="button" class="button quiet compact">Jump to saved connections ↓</button>
             </header>
+            <nav class="card" id="research-tree" aria-label="Research tree" hidden></nav>
+            <article class="card" id="branch-start" hidden></article>
             <details class="card" id="run-record">
               <summary>Run record</summary>
               <div id="run-body"></div>
@@ -336,6 +339,22 @@
     </div>
   </div>
 
+  <dialog id="delve-dialog" aria-labelledby="delve-heading">
+    <div class="dialog-heading">
+      <h2 id="delve-heading">Start a Delve</h2>
+      <form method="dialog"><button class="button icon-button" aria-label="Close Delve">×</button></form>
+    </div>
+    <p class="dialog-note" id="delve-title"></p>
+    <blockquote id="delve-quote"></blockquote>
+    <div id="delve-inherited"></div>
+    <form id="delve-form">
+      <label for="delve-question">Follow-up question (optional)</label>
+      <textarea id="delve-question" maxlength="1200" rows="3" placeholder="Leave blank to use the original question"></textarea>
+      <p class="dialog-note">This saves a child branch. Retrieval stays pending until you run it.</p>
+      <p id="delve-error" class="notice notice-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="delve-save" class="button primary" type="submit">Save branch</button></div>
+    </form>
+  </dialog>
   <dialog id="delete-document-dialog" aria-labelledby="delete-document-heading" aria-describedby="delete-document-warning">
     <h2 id="delete-document-heading">Permanently delete this document?</h2>
     <h3 id="delete-document-title"></h3>

@@ -634,6 +634,43 @@ boundaries and revocation during a lookup, run
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k 'context or overlap'
 ```
 
+### Verify D015
+
+1. In **Ask**, enable **Follow graph connections** and ask “What does
+   Alma 32 teach about faith and planting a seed?” Open **Locate passage**
+   under a search match and change **Passages on each side** to **2**.
+2. Choose **Delve** under that match. Confirm the quotation, original
+   question, model, effort and source scope. Enter “What counts as evidence
+   that the seed is good?” and choose **Save branch**.
+3. Expect **Retrieval pending**, the narrower question, the original Ask
+   question and the exact starting quotation. Open **Inherited evidence
+   and settings** to check the parent revision, evidence counts, commentary
+   version and context window. The commentary, run record, passages and
+   graph below come from the snapshot taken when you saved the branch.
+4. In **Research tree**, choose **Original Ask**. Select a saved graph
+   connection. Choose **Delve** directly beneath a supporting excerpt.
+   Check that the preview matches the graph quotation. Save a second
+   branch with “What role does patience play?” Both children should
+   appear under the original question in creation order.
+5. Return to the first child and choose **Delve** under an inherited
+   passage. Leave the follow-up blank. The grandchild should use the
+   original Ask question. Reload the page, then navigate to its parent,
+   sibling branch and root. Check that each starting quotation and
+   follow-up stays with its own branch.
+
+Branches live inside the original **History** entry. Saving or reopening
+a branch makes no search or inference request. The reader saves the
+context window size and checks access again when you request nearby text.
+This increment stops at the pending state. [D020](../delve/stories/branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt)
+will complete the passage investigation.
+
+For automated checks of snapshots, graph decisions, ownership and
+revocation, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k 'delve or trace_query'
+```
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant

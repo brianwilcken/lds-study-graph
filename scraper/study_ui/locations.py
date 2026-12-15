@@ -128,7 +128,8 @@ def _authorize(user, collection, source):
         raise _unavailable()
 
 
-def resolve(result, user, passage_id, edge_id=None, *, window=0):
+def selection(result, user, passage_id, edge_id=None):
+    """Resolve a saved span without retrieving any new source text."""
     passage = next((p for p in result["passages"] if p["id"] == passage_id), None)
     if not passage or passage.get("source_deleted") or passage.get("access_revoked"):
         raise _unavailable()
@@ -152,10 +153,15 @@ def resolve(result, user, passage_id, edge_id=None, *, window=0):
             # Entity mentions store offsets directly on the edge.
             source = source | {"start": span.get("start"), "end": span.get("end"),
                                "text_sha256": sha256(quote.encode()).hexdigest()}
-    chunk = source.get("chunk_id")
-    if not chunk or not quote or sha256(quote.encode()).hexdigest() != source.get("text_sha256"):
+    if not source.get("chunk_id") or not quote or sha256(quote.encode()).hexdigest() != source.get("text_sha256"):
         raise _unavailable()
     _authorize(user, collection, source)
+    return passage, source, quote
+
+
+def resolve(result, user, passage_id, edge_id=None, *, window=0):
+    passage, source, quote = selection(result, user, passage_id, edge_id)
+    collection, chunk = passage["collection"], source["chunk_id"]
     talk = collection == "general-conference"
     identifier = str(uuid5(NAMESPACE_URL, f"general-conference:{chunk}")) if talk else chunk
     payload = _point(identifier)

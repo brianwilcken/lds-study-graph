@@ -451,3 +451,28 @@ dialog::backdrop { background: #10271f70; }
   .library-row { grid-template-columns: 1fr auto; gap: 10px; justify-items: start; }
   .library-row > div:first-child { grid-column: 1 / -1; }
 }
+
+/* Delve and research tree */
+.delve-button { margin: 8px 8px 4px 0; }
+.passage > .delve-button { margin-left: 25px; }
+#delve-dialog { width: min(580px, calc(100vw - 32px)); overflow-wrap: anywhere; }
+#delve-quote, #branch-start > blockquote {
+  white-space: pre-wrap; border-left: 3px solid var(--green); background: #f2f6f2;
+  padding: 10px 14px; margin: 10px 0; font-size: 14px; max-height: 25vh; overflow: auto;
+}
+#delve-form textarea { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 6px; resize: vertical; }
+#delve-form label { font-weight: 600; }
+.delve-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 14px 0; font-size: 13px; }
+.delve-settings dt { color: var(--muted); }
+.delve-settings dd { margin: 0; }
+#research-tree, #branch-start { padding: 14px 18px; margin-bottom: 16px; }
+#research-tree ol { list-style: none; padding: 0; margin: 4px 0; }
+#research-tree > ol { max-height: 32vh; overflow: auto; padding: 4px; }
+#research-tree ol ol { border-left: 1px solid var(--line); margin-left: 9px; padding-left: 10px; }
+#research-tree a { display: flex; flex-wrap: wrap; gap: 3px 12px; text-decoration: none; align-items: baseline; padding: 6px 9px; border-radius: 6px; font-size: 13px; }
+#research-tree a:hover, #research-tree [aria-current] { background: var(--green-soft); }
+#research-tree [aria-current] { box-shadow: inset 3px 0 var(--green); }
+#research-tree span, #branch-start a, #branch-start summary { color: var(--green); font-size: 13px; cursor: pointer; }
+#research-tree small { color: var(--muted); margin-left: auto; }
+#branch-start h2, #branch-start summary { margin-top: 10px; }
+#branch-start li { margin-left: 16px; font-size: 13px; }

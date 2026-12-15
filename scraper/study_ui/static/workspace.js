@@ -200,14 +200,14 @@ function contextPassage(row, selected = false) {
   return item;
 }
 
-function passageLocation(session, passage, edgeId) {
+function passageLocation(session, passage, edgeId, parent) {
   const details = element("details", "", "full-passage source-location");
   details.append(element("summary", edgeId ? "Locate graph excerpt" : "Locate passage"));
   const body = element("div");
   const control = element("label", "Passages on each side", "context-control");
   const count = element("select");
   for (let i = 0; i <= 10; i++) count.add(new Option(String(i), String(i)));
-  count.value = "3";
+  count.value = String(parent?.context_window ?? parent?.settings.overrides?.context_window ?? 3);
   control.append(count);
   const status = element("p");
   status.setAttribute("role", "status");
@@ -223,6 +223,7 @@ function passageLocation(session, passage, edgeId) {
     try {
       const params = new URLSearchParams({ passage_id: passage.id, window: count.value });
       if (edgeId) params.set("edge_id", edgeId);
+      if (parent?.branch_id) params.set("branch_id", parent.branch_id);
       const hit = await request("/api/research/" + session + "/passage?" + params);
       if (current !== version || !details.open) return;
       const s = hit.source;
@@ -260,10 +261,12 @@ function passageLocation(session, passage, edgeId) {
   }
   details.addEventListener("toggle", load);
   count.addEventListener("change", load);
-  return details;
+  const actions = document.createDocumentFragment();
+  actions.append(details, delveButton(session, passage, edgeId, parent, count));
+  return actions;
 }
 
-function passageCard(passage, number, saved = false, session = liveSession) {
+function passageCard(passage, number, saved = false, session = liveSession, parent) {
   const card = element("article", "", "passage");
   card.id = (saved ? "saved-passage-" : "passage-") + passage.id;
   const top = element("div", "", "passage-top");
@@ -297,7 +300,7 @@ function passageCard(passage, number, saved = false, session = liveSession) {
   }
   card.append(quote);
   if (session && passage.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
-    card.append(passageLocation(session, passage));
+    card.append(passageLocation(session, passage, null, parent));
   }
   if (saved) {
     card.tabIndex = -1;
@@ -569,7 +572,7 @@ function renderSavedConnections(result, numbers, session) {
         if (span?.text) support.append(element("blockquote", span.text));
         const passage = result.passages.find(p => p.id === pid);
         if (span && passage?.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
-          support.append(passageLocation(session, passage, edge.id));
+          support.append(passageLocation(session.session_id, passage, edge.id, session));
         }
         const target = byId("saved-passage-" + pid);
         if (!target) {
@@ -596,10 +599,15 @@ async function openEvidence(id) {
   showError("saved-message", "Opening saved evidence…");
   try {
     const hash = location.hash;
-    const session = await request("/api/research/" + id + (hash.endsWith("/record") ? "/record" : "/evidence"));
+    const branch = hash.match(/\/branches\/([a-f0-9]{32})$/)?.[1];
+    const path = "/api/research/" + id;
+    const session = await request(path + (branch ? "/branches/" + branch : hash.endsWith("/record") ? "/record" : "/evidence"));
+    const tree = session.result && await request(path + "/branches");
     if (current !== historyRequest || location.hash !== hash) return;
     const { result } = session;
     byId("saved-heading").textContent = session.question;
+    renderBranch(session);
+    byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
     if (!result) {
       byId("saved-meta").textContent = researchStatuses[session.status] + " · No saved evidence";
@@ -610,9 +618,11 @@ async function openEvidence(id) {
       byId("saved-heading").focus();
       return;
     }
-    const date = new Date(session.acquired_at).toLocaleString();
-    const meta = [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
-    if (result.progress) {
+    renderTree(session, tree);
+    const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
+    const meta = branch ? ["Retrieval pending", `Branch saved ${date}`, session.model]
+      : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
+    if (result.progress && !branch) {
       const { hop, completed_batches, total_batches } = result.progress;
       meta.push(`Hop ${hop} · ${completed_batches}/${total_batches} batches complete`);
     }
@@ -624,17 +634,17 @@ async function openEvidence(id) {
     const ids = session.commentary?.evidence_ids;
     const order = ids?.length ? ids : result.passages.map((p) => p.id);
     const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
-    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true, id)));
+    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
     renderSavedCommentary(session, numbers);
     renderRunRecord(session, numbers);
     content.hidden = false;
-    const messages = [result.graph_notice];
+    const messages = [branch ? "Original Ask · " + session.original_question : result.graph_notice];
     if (session.status === "running") messages.push("Ask is still working. Refresh progress to see the latest saved results.");
     if (session.status === "interrupted" || session.status === "failed") {
       messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
     }
     showError("saved-message", messages.filter(Boolean).join(" "));
-    renderSavedConnections(result, numbers, id);
+    renderSavedConnections(result, numbers, session);
     byId("saved-heading").focus({ preventScroll: true });
     window.scrollTo(0, 0);
   } catch (error) {
@@ -646,7 +656,7 @@ function showView() {
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
   const isLibrary = mode === "live" && location.hash === "#library";
-  const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record)?$/)?.[1];
+  const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record|\/branches\/[a-f0-9]{32})?$/)?.[1];
   const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
   const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
   const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : isLibrary ? "library" : "ask";

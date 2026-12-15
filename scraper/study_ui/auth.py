@@ -160,6 +160,8 @@ async def authorize(request: Request, call_next):
         or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/(?:source|grants))?)?", path))
         or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry|delete|grants(?:/[0-9a-f]{32}/revoke)?))?", path))
         or (read and re.fullmatch(r"/api/research(?:/[0-9a-f]{32}(?:/(?:evidence|record|passage))?)?", path))
+        or (read and re.fullmatch(r"/api/research/[0-9a-f]{32}/branches(?:/[0-9a-f]{32})?", path))
+        or (request.method == "POST" and re.fullmatch(r"/api/research/[0-9a-f]{32}/branches", path))
     ):
         response = JSONResponse({"detail": "This feature requires elevated access."}, status_code=403)
     elif not read and (request.headers.get("x-study-request") != "1"

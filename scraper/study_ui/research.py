@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth, document_access
+from scraper.study_ui import audit, auth, branches, commentary, document_access
 
 router = APIRouter(prefix="/api/research")
 
@@ -53,6 +53,7 @@ def initialize() -> None:
                 notice TEXT NOT NULL
             );
         """)
+        db.executescript(branches.SCHEMA)
         # The workspace runs one server process. No prior runs survive its restart.
         for row in db.execute("""
             SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)
@@ -248,7 +249,7 @@ def _deleted_sources(settings: dict) -> set[str]:
 
 
 def _saved_record(raw, deleted):
-    record = json.loads(raw) if raw else None
+    record = json.loads(raw) if isinstance(raw, str) else raw
     if record and deleted:
         # Preserve the audit decision and stable IDs. Candidate labels and
         # locators are not part of the saved excerpts.
@@ -263,23 +264,44 @@ def _saved_record(raw, deleted):
     return record
 
 
-@router.get("/{session_id}/evidence")
-def evidence(session_id: str, request: Request) -> dict:
-    with auth.connection() as db:
-        row = db.execute("""
+def _root_evidence(db, session_id, owner):
+    row = db.execute("""
             SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.status,
                    e.acquired_at, e.access_role, e.result, c.created_at AS answered_at,
-                   c.model, c.evidence_ids, c.paragraphs, c.notice, a.record
+                   c.model, r.model AS used_model, c.evidence_ids, c.paragraphs, c.notice, a.record
             FROM research_sessions s JOIN research_revisions r USING (session_id)
             JOIN research_evidence e USING (revision_id)
             LEFT JOIN research_commentary c USING (revision_id)
             LEFT JOIN research_runs a USING (revision_id)
             WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
-        """, (request.state.user["username"], session_id)).fetchone()
+        """, (owner, session_id)).fetchone()
     if row is None:
         raise HTTPException(404, "Saved evidence not found.")
     result = json.loads(row["result"])
     settings = json.loads(row["settings"])
+    answer = None
+    if row["answered_at"] is not None:
+        ids = json.loads(row["evidence_ids"])
+        paragraphs = json.loads(row["paragraphs"])
+        targets = set(ids).intersection(p["id"] for p in result["passages"])
+        missing = dict.fromkeys(pid for p in paragraphs for pid in p["citations"] if pid not in targets)
+        answer = {
+            "created_at": row["answered_at"], "model": row["model"], "evidence_ids": ids,
+            "paragraphs": paragraphs, "notice": row["notice"], "unresolved": list(missing),
+        }
+    metadata = {key: row[key] for key in ("session_id", "created_at", "revision_id", "question",
+                                         "status", "acquired_at", "access_role")}
+    record = json.loads(row["record"]) if row["record"] else None
+    requested = next((op["settings"].get("requested_model") for op in (record or {}).get("operations", [])
+                      if op["kind"] == "commentary"), None)
+    model = settings.get("model") or requested or row["model"] or row["used_model"] or commentary.default_model()
+    return metadata | {"settings": settings, "model": model, "result": result, "commentary": answer,
+                       "run_record": record}
+
+
+def _visible(saved, owner):
+    # Apply today's access state to a fresh copy, never to the stored snapshot.
+    settings, result = saved["settings"], saved["result"]
     deleted = _deleted_sources(settings)
     active = None
     for passage in result["passages"]:
@@ -289,23 +311,44 @@ def evidence(session_id: str, request: Request) -> dict:
         elif acquisition := source.get("acquisition"):
             if active is None:
                 with auth.connection() as db:
-                    active = document_access.active_ids(db, request.state.user["username"])
+                    active = document_access.active_ids(db, owner)
             if acquisition["grant_id"] not in active:
                 passage.update(url="", access_revoked=True)
-    commentary = None
-    if row["answered_at"] is not None:
-        ids = json.loads(row["evidence_ids"])
-        paragraphs = json.loads(row["paragraphs"])
-        targets = set(ids).intersection(p["id"] for p in result["passages"])
-        missing = dict.fromkeys(pid for p in paragraphs for pid in p["citations"] if pid not in targets)
-        commentary = {
-            "created_at": row["answered_at"], "model": row["model"], "evidence_ids": ids,
-            "paragraphs": paragraphs, "notice": row["notice"], "unresolved": list(missing),
-        }
-    metadata = {key: row[key] for key in ("session_id", "created_at", "revision_id", "question",
-                                         "status", "acquired_at", "access_role")}
-    return metadata | {"settings": settings, "result": result, "commentary": commentary,
-                       "run_record": _saved_record(row["record"], deleted)}
+    saved["run_record"] = _saved_record(saved["run_record"], deleted)
+    return saved
+
+
+@router.get("/{session_id}/evidence")
+def evidence(session_id: str, request: Request) -> dict:
+    owner = request.state.user["username"]
+    with auth.connection() as db:
+        saved = _root_evidence(db, session_id, owner)
+    return _visible(saved, owner)
+
+
+@router.get("/{session_id}/branches")
+def tree(session_id: str, request: Request):
+    with auth.connection() as db:
+        return branches.tree(db, session_id, request.state.user["username"])
+
+
+@router.post("/{session_id}/branches", status_code=201)
+def delve(session_id: str, data: branches.Start, request: Request):
+    user = request.state.user
+    with auth.connection() as db:
+        # Serialize the parent read, grant check and insertion with Ask checkpoints and revocations.
+        db.execute("BEGIN IMMEDIATE")
+        root = None if data.parent_id else _root_evidence(db, session_id, user["username"])
+        return branches.create(db, session_id, user, data, root)
+
+
+@router.get("/{session_id}/branches/{branch_id}")
+def branch(session_id: str, branch_id: str, request: Request):
+    owner = request.state.user["username"]
+    with auth.connection() as db:
+        snapshot, entry = branches.load(db, session_id, branch_id, owner)
+    saved = _visible(snapshot, owner)
+    return saved | entry | {"excluded": list(branches.exclusions(saved["run_record"]))}
 
 
 @router.get("/{session_id}/record")
@@ -328,10 +371,10 @@ def record(session_id: str, request: Request) -> dict:
 
 @router.get("/{session_id}/passage")
 def locate(session_id: str, passage_id: str, request: Request, edge_id: str | None = None,
-           window: int = Query(0, ge=0, le=10)):
+           window: int = Query(0, ge=0, le=10), branch_id: str | None = None):
     from scraper.study_ui.locations import resolve
 
     # The browser can name a saved selection, never supply its own document,
     # source revision, grant or offsets.
-    saved = evidence(session_id, request)
+    saved = branch(session_id, branch_id, request) if branch_id else evidence(session_id, request)
     return resolve(saved["result"], request.state.user, passage_id, edge_id, window=window)
