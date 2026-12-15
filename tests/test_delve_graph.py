@@ -107,6 +107,9 @@ class Study:
         prompt = json.loads(payload["messages"][1]["content"])
         self.prompts.append(prompt)
         row = {"text": "The source addresses the question.", "citations": [1]}
+        if required := prompt.get("must_discuss"):
+            row.update(citations=required, discussed=required, treatment="relevant",
+                       text="These sources directly describe the teaching of Jacob.")
         if prompt["investigation"]["kind"] == "relationship":
             row.update(finding="qualification", context="The speakers teach different audiences.")
         consume(json.dumps({"paragraphs": [row]}))

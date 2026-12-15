@@ -6,14 +6,16 @@
   <meta name="theme-color" content="#16372d">
   <meta name="description" content="PONDER Restoration Studies is an independent research workspace for Latter-day Saint scripture, general conference talks, and Church history.">
   <title>PONDER Restoration Studies</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=access1">
+  <link rel="stylesheet" href="/assets/styles.css?v=review2">
+  <link rel="stylesheet" href="/assets/tutorials.css?v=tour2">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
-  <script defer src="/assets/run-record.js?v=progress2"></script>
-  <script defer src="/assets/delve.js?v=progress2"></script>
-  <script defer src="/assets/combined.js"></script>
-  <script defer src="/assets/revision.js"></script>
+  <script defer src="/assets/run-record.js?v=sources1"></script>
+  <script defer src="/assets/delve.js?v=references1"></script>
+  <script defer src="/assets/combined.js?v=tour2"></script>
+  <script defer src="/assets/revision.js?v=tour2"></script>
   <script defer src="/assets/access-requests.js"></script>
-  <script defer src="/assets/workspace.js?v=progress2"></script>
+  <script defer src="/assets/tutorials.js?v=tour2"></script>
+  <script defer src="/assets/workspace.js?v=sources1"></script>
 </head>
 <body>
   <div class="shell">
@@ -55,6 +57,7 @@
         <span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="current-view">Ask</strong></span>
         <div class="workspace-account">
           <span class="workspace-mode" id="workspace-mode" hidden></span>
+          <button type="button" class="button quiet compact" id="tutorial-help" hidden>Help &amp; Tutorials</button>
           <button type="button" class="button quiet compact" id="sign-out" hidden>Sign out</button>
         </div>
       </header>
@@ -391,6 +394,32 @@
     </div>
   </div>
 
+  <dialog id="tutorial-menu" aria-labelledby="tutorial-title">
+    <div class="dialog-heading">
+      <h2 id="tutorial-title">Help &amp; Tutorials</h2>
+      <button type="button" class="button icon-button" id="tutorial-close" aria-label="Close tutorials">×</button>
+    </div>
+    <div id="tutorial-list"></div>
+  </dialog>
+  <dialog id="tour" aria-label="Guided demonstration">
+    <div id="tour-stage"></div>
+    <div id="tour-highlight" hidden></div>
+    <section id="tour-bubble" aria-labelledby="tour-title">
+      <div class="tour-meta"><strong>Demonstration</strong><span id="tour-count"></span></div>
+      <progress id="tour-progress" aria-label="Lesson progress"></progress>
+      <div id="tour-instructions" tabindex="-1" role="group" aria-labelledby="tour-count tour-title" aria-describedby="tour-copy">
+        <h2 id="tour-title"></h2>
+        <p id="tour-copy"></p>
+      </div>
+      <p role="status" id="tour-status"></p>
+      <div class="tour-buttons">
+        <button class="button quiet compact" id="tour-back">Back</button>
+        <button class="button primary compact" id="tour-next">Next</button>
+        <button class="button quiet compact" id="tour-pause">Pause</button>
+        <button class="button quiet compact" id="tour-exit">Exit tour</button>
+      </div>
+    </section>
+  </dialog>
   <dialog id="delve-dialog" aria-labelledby="delve-heading">
     <div class="dialog-heading">
       <h2 id="delve-heading">Start a Delve</h2>

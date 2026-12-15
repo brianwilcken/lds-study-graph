@@ -752,8 +752,8 @@ and merging so that the first shared snapshot can enforce all selection rules.
 3. **Review and revision.** Add the audit interface, dependency warnings,
    selective synchronization, independent commentary, scoped reruns and
    source corrections.
-4. **Guided walkthroughs.** After D036, deliver the [opening tour and focused
-   lessons](stories/walkthrough.md) using the recorded investigation.
+4. **Guided walkthroughs.** Use the [opening tour and focused lessons](stories/walkthrough.md)
+   to practice with the recorded Alma investigation.
 5. **Synthesis and collaboration.** Add notes, pins, branch selection,
    synthesis history, sharing, forks, three-way merges and peer review.
 6. **Provenance and publication.** Verify historical authority, then add

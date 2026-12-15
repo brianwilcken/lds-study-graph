@@ -16,7 +16,9 @@ _VISIBLE_CHUNK = """
     coalesce(chunk.section_archived, false) = false AND
     chunk.document_id = document.id AND chunk.collection = document.collection AND
     (chunk.source_revision IS NULL OR chunk.source_revision = document.source_revision) AND
-    ((chunk.collection <> 'personal' AND chunk.collection IN $collections) OR
+    ((chunk.collection <> 'personal' AND
+      CASE WHEN chunk.collection = 'imported' THEN 'imported:' + document.id
+           ELSE chunk.collection END IN $collections) OR
      (chunk.collection = 'personal' AND document.source_revision = $revisions[document.id]))
 """
 
@@ -107,6 +109,7 @@ CALL (seed) {
 _NEIGHBORS = _EVIDENCE + """
     WITH source, target, relation, passage, match_id,
          (CASE WHEN passage.collection = 'personal' THEN passage.document_id
+               WHEN passage.collection = 'imported' THEN 'imported:' + passage.document_id
                ELSE passage.collection END) IN $other_sources AS other
     ORDER BY other DESC, passage.id
     WITH source, target, relation, head(collect(CASE WHEN match_id IS NOT NULL THEN
@@ -141,7 +144,8 @@ _CANDIDATES = _EVIDENCE + """
          size([term IN $terms WHERE words CONTAINS term]) AS relevance
     ORDER BY relevance DESC, match_id IS NOT NULL DESC, passage.id
     WITH source, target, relation,
-         CASE WHEN passage.collection = 'personal' THEN passage.document_id ELSE passage.collection END AS collection,
+         CASE WHEN passage.collection = 'personal' THEN passage.document_id
+               WHEN passage.collection = 'imported' THEN 'imported:' + passage.document_id ELSE passage.collection END AS collection,
          head(collect({direct_id: match_id, excerpt: passage})) AS support, max(relevance) AS score
     ORDER BY score DESC, collection
     WITH source, target, relation, collect(support)[..3] AS excerpts, max(score) AS relevance
@@ -205,9 +209,14 @@ class PassageGraph:
 
     def published_chunks(self, collections: list[str]) -> dict[str, set[str]]:
         rows = self._read(
-            """MATCH (:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk)
-            WHERE chunk.collection <> 'personal' AND chunk.collection IN $collections
-            RETURN chunk.collection AS collection, collect(DISTINCT chunk.id) AS ids""",
+            """MATCH (doc:CorpusDocument)-[:HAS_CHUNK]->(chunk:CorpusChunk)
+            WHERE chunk.collection <> 'personal'
+              AND (chunk.collection <> 'imported' OR
+                   (doc.collection = 'imported' AND chunk.document_id = doc.id))
+            WITH chunk, CASE WHEN chunk.collection = 'imported' THEN 'imported:' + doc.id
+                             ELSE chunk.collection END AS collection
+            WHERE collection IN $collections
+            RETURN collection, collect(DISTINCT chunk.id) AS ids""",
             collections=collections,
         )
         return {row["collection"]: set(row["ids"]) for row in rows}

@@ -44,7 +44,7 @@ class GraphReview(delve_review.Review):
         self.graph.edges[key] = {"id": key, "source": self.start["subject"]["id"],
                                  "target": self.start["object"]["id"], "label": self.start["label"],
                                  "predicate": self.start["predicate"],
-                                 "evidence": self.required, "spans": spans, "lead": True}
+                                 "evidence": self.required.copy(), "spans": spans, "lead": True}
         self.focus["support_count"] = len(self.required)
 
     def remaining(self):
@@ -104,7 +104,7 @@ class GraphReview(delve_review.Review):
                 return step, hits
 
         results = await asyncio.gather(*(lookup(*query) for query in queries))
-        record["operations"] = [step for step, _ in results]
+        record["operations"].extend(step for step, _ in results)
         if any(step["outcome"] != "complete" for step, _ in results):
             self.partial = True
         # Interleave by rank across excerpts. Preserve every route to a
@@ -148,6 +148,13 @@ class GraphReview(delve_review.Review):
         return set(self.graph.start(valid)) - self.expanded
 
     async def explore(self, snapshot, user, scope, ready, record):
+        direct = await delve_search.references(self.branch, scope, ready, self.deadline)
+        if direct:
+            step, _ = direct[0]
+            record["operations"].append(step)
+            self.partial |= step["outcome"] != "complete"
+            matches, passages = delve_search._merge(snapshot, direct)
+            self.semantic({"matches": matches, "passages": passages})
         edges = await self.follow(1, self.frontier, record)
         if not self.claim:
             # Reserve capacity for semantic results, but keep looking at
@@ -165,7 +172,7 @@ class GraphReview(delve_review.Review):
         if self.active():
             await self.control.lookup(self.search(snapshot, user, scope, ready, record, selected),
                                       self.deadline, None)
-            if not record["operations"]:
+            if len(record["operations"]) == len(direct):
                 record["error"] = self.control.reason(self.deadline) or "unavailable"
                 self.partial = True
         else:

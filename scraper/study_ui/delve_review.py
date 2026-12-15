@@ -82,7 +82,7 @@ class Review:
         self.used = 0
         self.partial = False
 
-        graph_sources = [c for c in scope.graph_collections if c in ready]
+        graph_sources = retrieval.ready_scope(scope.graph_collections, ready)
         self.graph = retrieval.EvidenceGraph({"passages": []}, graph_sources, scope.graph_documents)
         self.required = []
         self.hits = []
@@ -119,6 +119,12 @@ class Review:
     def _add(self, passage, route):
         key = _key(passage)
         existing = self.passages.get(key)
+        # A narrow starting span must stay verbatim. Let the full chapter
+        # passage have its own identity even when both use the same chunk.
+        full_key = key + ("reference",)
+        if existing and passage["quote"] != existing["quote"]:
+            if route["route"] == "reference" or self.passages.get(full_key, {}).get("quote") == passage["quote"]:
+                key = full_key
         # Keep distinct graph quotations in the same chunk separate unless
         # the larger passage already covers the quoted span.
         if existing and passage["origin"] == "graph" and existing["origin"] in ("graph", "delve"):
@@ -143,7 +149,9 @@ class Review:
         found = self.known | {p["id"]: p for p in record["passages"]}
         for match in record["matches"]:
             for route in match["routes"]:
-                self._add(found[match["passage_id"]], route)
+                pid = self._add(found[match["passage_id"]], route)
+                if route["route"] == "reference" and pid not in self.required:
+                    self.required.append(pid)
 
     def fetch(self, frontier):
         """Each hop has a separate session and the same frozen source restrictions."""

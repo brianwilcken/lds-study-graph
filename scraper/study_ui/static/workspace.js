@@ -1,6 +1,7 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const demonstration = document.documentElement.hasAttribute("data-demonstration");
 const graphs = { ask: null, editor: null, saved: null };
 let needsSources = false;
 let mode;
@@ -32,6 +33,10 @@ function sourceLink(passage) {
   if (!passage.url) return element("span", passage.title);
   const link = element("a", passage.title + " ↗");
   link.href = passage.url;
+  // Older uploads store the ingestion server's localhost URL. Use the signed-in site.
+  if (passage.collection === "imported" && link.pathname.startsWith("/api/imports/")) {
+    link.href = link.pathname + link.search + link.hash;
+  }
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
@@ -48,6 +53,7 @@ async function checkResponse(response) {
 }
 
 async function send(path, body) {
+  if (demonstration) throw new Error("Live requests are disabled during a demonstration.");
   return checkResponse(await fetch(path, body === undefined ? { cache: "no-store" } : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Study-Request": "1" }, body: JSON.stringify(body),
   }));
@@ -226,7 +232,7 @@ function passageLocation(session, passage, edgeId, parent) {
       const params = new URLSearchParams({ passage_id: passage.id, window: count.value });
       if (edgeId) params.set("edge_id", edgeId);
       if (parent?.branch_id) params.set("branch_id", parent.branch_id);
-      const hit = await request("/api/research/" + session + "/passage?" + params);
+      const hit = demonstration ? demoContext(passage.id) : await request("/api/research/" + session + "/passage?" + params);
       if (current !== version || !details.open) return;
       const s = hit.source;
       const heading = s.inferred_heading ? "Inferred heading · " + s.inferred_heading
@@ -461,7 +467,7 @@ function historyRow(session) {
   summary.append(title, badge);
   const fields = element("dl");
   const settings = session.settings;
-  const names = (ids) => ids.map((id) => collectionNames[id] || id).join(", ");
+  const names = (ids) => ids.map((id) => settings.import_titles?.[id] || collectionNames[id] || id).join(", ");
   const graph = !settings.expand ? "Off" : settings.follow_other_sources
     ? "Other permitted sources included" : "Selected sources only";
   for (const [label, value] of [
@@ -620,6 +626,7 @@ function renderSavedConnections(result, numbers, session) {
           continue;
         }
         const link = element("button", "Go to passage " + numbers.get(pid), "button quiet compact");
+        link.dataset.support = pid;
         link.type = "button";
         link.addEventListener("click", () => target.focus());
         support.append(link);
@@ -733,6 +740,7 @@ function showView() {
     showError("library-error");
     refreshLibrary();
   } else if (isImports) {
+    needsSources = true;
     refreshImports();
   } else if (isHistory) {
     byId("history-index").hidden = Boolean(savedId);
@@ -909,7 +917,7 @@ async function updateImportStatus() {
 }
 
 function refreshImports() {
-  if (!importsEnabled || location.hash !== "#imports") return;
+  if (!importsEnabled || location.hash !== "#imports" || byId("tour").open) return;
   importRefresh ??= updateImportStatus().finally(() => { importRefresh = null; });
   return importRefresh;
 }
@@ -1215,7 +1223,7 @@ function documentRow(item) {
 }
 
 async function refreshLibrary() {
-  if (location.hash !== "#library") return;
+  if (location.hash !== "#library" || byId("tour").open) return;
   clearTimeout(libraryTimer);
   const current = ++libraryRequest;
   try {
@@ -1486,6 +1494,7 @@ async function signOut() {
 function renderSources(workspace) {
   collectionNames = workspace.collections;
   const sources = Object.entries(workspace.collections);
+  const imports = sources.filter(([id]) => id.startsWith("imported:"));
   const documents = Object.entries(workspace.documents || {});
   const filters = byId("source-filters");
   const previous = new Map([...filters.querySelectorAll("input")].map((input) => [input.value, input.checked]));
@@ -1510,7 +1519,7 @@ function renderSources(workspace) {
       label.append(input, document.createTextNode(name));
       return label;
     });
-    if (documents.length) {
+    if (documents.length || imports.length) {
       const heading = element("div", title, "source-heading");
       const toggle = element("button");
       toggle.type = "button";
@@ -1535,7 +1544,8 @@ function renderSources(workspace) {
   group("My library", "document", documents.filter(([id]) => !shared[id]));
   group("Shared with me", "document", documents.filter(([id]) => shared[id])
     .map(([id, title]) => [id, title + " · " + shared[id]]));
-  group("Central sources", "collection", sources);
+  group("Central sources", "collection", sources.filter(([id]) => !id.startsWith("imported:")));
+  group("Imported files", "collection", imports);
 }
 
 async function loadLiveSources() {
@@ -1580,6 +1590,7 @@ async function start() {
       throw new Error("The server did not provide your account role. Reload the page after the web service restarts.");
     }
     mode = workspace.mode;
+    window.setupTutorials?.();
     elevated = role === "elevated";
     if (elevated) {
       try {
@@ -1649,4 +1660,4 @@ async function start() {
   }
 }
 
-start();
+if (!demonstration) start();

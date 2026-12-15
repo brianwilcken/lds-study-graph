@@ -26,7 +26,8 @@ class Selection(Edit):
 
 def required(state):
     seed = state.get("search", {}).get("seed_id")
-    return [pid for pid in state["included"] if pid == seed or state["manual"].get(pid)]
+    priority = evidence_review.priority_ids(state.get("search", {}), state["result"]["passages"])
+    return [pid for pid in state["included"] if pid == seed or state["manual"].get(pid) or pid in priority]
 
 
 def prepare_answer(state, answer):
@@ -270,7 +271,8 @@ def answer_inputs(state, user, interpretation):
         metadata["investigation"] = search["focus"]
     if interpretation:
         metadata["prior_interpretation"] = interpretation["text"]
-    return {"question": state["question"], "passages": selected,
+    return {"priority_ids": evidence_review.priority_ids(search, selected),
+            "question": state["question"], "passages": selected,
             "graph": state["result"]["graph"], "revision": metadata}
 
 

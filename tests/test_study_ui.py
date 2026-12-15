@@ -11,7 +11,7 @@ from requests import ReadTimeout
 from scraper import corpus_queue, import_store
 from scraper.build_corpus import _document, _prose_passages
 from scraper.index_qdrant import _MODEL_METADATA
-from scraper.study_ui import audit, commentary, retrieval, source_catalog
+from scraper.study_ui import audit, commentary, delve_search, retrieval, source_catalog
 from scraper.study_ui import app as study_app
 from scraper.study_ui.app import PreviewRequest, SearchRequest, _search, deletion_preview
 from scraper.study_ui.sample import QUESTION
@@ -148,27 +148,32 @@ def test_live_catalog_waits_for_graph_publication_and_all_expected_points(tmp_pa
     for stage in corpus_queue.STAGES:
         corpus_queue.marker(job, stage, "done").touch()
 
+    key = "imported:" + document["id"]
     db = Mock()
-    db.published_chunks.return_value = {"imported": ids}
+    db.published_chunks.return_value = {key: ids}
     factory = Mock(return_value=db)
     monkeypatch.setattr(source_catalog, "PassageGraph", factory)
     count = Mock(return_value=False)
     monkeypatch.setattr(source_catalog, "_indexed", count)
     supported = frozenset({"imported"})
-    assert source_catalog._ready.__wrapped__(supported, "index", 0) == frozenset()
+
+    def uncached():
+        return source_catalog._ready.__wrapped__(supported, "index", 0, source_catalog._published())
+
+    assert uncached() == frozenset()
     factory.assert_not_called()
 
     state = record_path / "state.json"
     record = json.loads(state.read_text())
     import_store.save_json(state, record | {"neo4j": "done"})
-    db.published_chunks.return_value = {"imported": {"unrelated-id"}}
-    assert source_catalog._ready.__wrapped__(supported, "index", 0) == frozenset()
+    db.published_chunks.return_value = {key: {"unrelated-id"}}
+    assert uncached() == frozenset()
     count.assert_not_called()
-    db.published_chunks.return_value = {"imported": ids}
-    assert source_catalog._ready.__wrapped__(supported, "index", 0) == frozenset()
-    assert count.call_args.args[1:] == ("index", "imported", ids)
+    db.published_chunks.return_value = {key: ids}
+    assert uncached() == frozenset()
+    assert count.call_args.args[1:] == ("index", key, ids)
     count.return_value = True
-    assert source_catalog._ready.__wrapped__(supported, "index", 0) == supported
+    assert uncached() == {key}
 
 
 def test_workspace_and_search_use_the_same_ready_sources(monkeypatch, research_db):
@@ -465,3 +470,86 @@ def test_unfinished_continuation_cannot_duplicate_or_publish_fragments(monkeypat
     assert call.call_count == 2
     assert answer["explanation"] == emitted == [complete | {"citations": ["p"]}]
     assert "ended early" in answer["notice"]
+
+
+def test_partial_import_cannot_hide_or_join_a_complete_import(tmp_path, monkeypatch, research_db):
+    root, queue = tmp_path / "imports", tmp_path / "queue"
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(root))
+    monkeypatch.setattr(source_catalog, "ROOT", tmp_path)
+    monkeypatch.setattr(source_catalog, "DEFAULT_QUEUE", queue)
+    monkeypatch.setattr(study_app, "_MODE", "live")
+    db = Mock()
+    db.published_chunks.return_value = {}
+    monkeypatch.setattr(source_catalog, "PassageGraph", Mock(return_value=db))
+    indexed = Mock(return_value=True)
+    monkeypatch.setattr(source_catalog, "_indexed", indexed)
+    monkeypatch.setattr(source_catalog, "monotonic", lambda: 0)
+    keys, paths = [], []
+    for title in ("First", "Second"):
+        url = "https://example.test/" + title
+        doc = _document(title, "imported", "book", url, url)
+        chunks = list(_prose_passages(doc, "Chapter 1", url, "Test passage."))
+        job, _ = corpus_queue.enqueue(queue, {"documents": [doc], "chunks": chunks})
+        directory, = import_store.register_prepared_jobs(root, queue)
+        for stage in corpus_queue.STAGES:
+            corpus_queue.marker(job, stage, "done").touch()
+        paths.append(directory / "state.json")
+        keys.append("imported:" + doc["id"])
+        db.published_chunks.return_value[keys[-1]] = {p["id"] for p in chunks}
+    first, second = keys
+    import_store.save_json(paths[0], json.loads(paths[0].read_text()) | {"neo4j": "done", "original": "First.pdf"})
+    import_store.save_json(paths[1], json.loads(paths[1].read_text()) | {"neo4j": "partial"})
+    assert import_store.rename_source(root, paths[0].parent.name, "My first book")
+    browser = Mock()
+    admin = browser.state.user = {"username": "admin", "role": "elevated"}
+    assert study_app.workspace_data(browser)["collections"] == {first: "My first book"}
+    assert indexed.call_args.args[2] == first
+    query = SearchRequest(question="Faith", collections=[first])
+    assert study_app._sources(query, admin) == ([first], [first])
+    assert study_app._sources(SearchRequest(question="Faith", collections=["imported"]), admin) == ([first], [first])
+    with pytest.raises(HTTPException) as error:
+        study_app._sources(SearchRequest(question="Faith", collections=keys), admin)
+    assert error.value.status_code == 409
+    reader = browser.state.user = {"username": "reader", "role": "normal"}
+    assert not study_app.workspace_data(browser)["collections"]
+    with pytest.raises(HTTPException) as error:
+        study_app._sources(query, reader)
+    assert error.value.status_code == 403
+    # Final publication invalidates the inventory, even within its normal cache window.
+    import_store.save_json(paths[1], json.loads(paths[1].read_text()) | {"neo4j": "done"})
+    assert retrieval.ready_collections() == set(keys)
+    query.follow_other_sources = True
+    assert study_app._sources(query, admin) == ([first], sorted(keys))
+    assert study_app._sources(SearchRequest(question="Faith", follow_other_sources=True), reader) == ([], [])
+
+
+def test_imported_document_scope_is_applied_before_and_after_ranking(monkeypatch):
+    first, second = "imported:first", "imported:second"
+    selected = ["book-of-mormon", first]
+    imported = {"must": [{"key": "collection", "match": {"value": "imported"}},
+                         {"key": "document_id", "match": {"any": ["first"]}}]}
+    assert retrieval._source_filter([first], []) == imported
+    filters = retrieval._source_filter(selected, ["mine"])["should"]
+    assert filters[0]["must"][0]["match"]["any"] == ["book-of-mormon"]
+    assert filters[1] == imported and filters[2]["must"][0]["match"]["value"] == "personal"
+    with pytest.raises(ValueError):
+        retrieval._source_filter(["imported"], [])
+
+    payload = {"collection": "imported", "document_id": "first", "chunk_id": "one", "title": "First",
+               "kind": "document", "text": "Passage", "section_id": "section", "source_revision": "original"}
+    other = payload | {"document_id": "second", "chunk_id": "two"}
+    monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=[
+        {"id": "1", "payload": payload}, {"id": "2", "payload": other}]))
+    result, hits = retrieval.lookup("faith", selected, True)
+    assert [p["id"] for p in result["passages"]] == [h["id"] for h in hits] == ["1"]
+    graph = retrieval.EvidenceGraph(result, selected)
+    assert graph.permits(payload) and not graph.permits(other)
+    scope = delve_search.Scope(selected, {}, None, 0, selected, {})
+    ready = set(selected + [second])
+    query, accepts, details = delve_search._corpus(scope, ready)
+    assert query["should"] == filters[:2] and accepts(payload) and not accepts(other)
+    branch = {"start": {"collection": "imported", "source": payload}}
+    local, accepts, details = delve_search._local({}, branch, {}, ready)
+    assert accepts(payload) and not accepts(other)
+    with pytest.raises(retrieval.RetrievalUnavailable):
+        delve_search._local({}, branch, {}, {second})

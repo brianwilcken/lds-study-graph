@@ -90,8 +90,11 @@ function renderCombined(session, graph, tree) {
       };
       support.append(link);
       if (c.routes) {
-        const routes = new Set(c.routes.map(r => r.route === "graph" ? "Graph hop " + r.hop
-          : r.route === "corpus" ? "Selected sources" : r.route === "local" ? "Local search" : r.route));
+        const routes = new Set(c.routes.map(r => {
+          const label = r.route === "graph" ? "Graph hop " + r.hop
+            : r.route === "corpus" ? "Selected sources" : r.route === "local" ? "Local search" : r.route;
+          return r.rank ? label + " #" + r.rank : label;
+        }));
         support.append(element("p", [...routes].join(" · ")));
       }
     }

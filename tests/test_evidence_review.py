@@ -335,8 +335,9 @@ def test_uncited_exposure_and_omission(study, prompts, monkeypatch):
     edit(study, child | changed, "revise", model="gemma4:12b")
     edit(study, read(study), "evidence", changes={"first": False})
     info = read(study, child)
-    assert len(seen) == 1
-    assert [r["status"] for r in info["coverage"]] == ["Unaddressed", "Unaddressed"]
+    assert len(seen) == 2 and seen[1]["continuation"]["missing_excerpts"]
+    assert len(info["coverage"]) == len(seen[0]["must_discuss"]) == 4
+    assert all(r["status"] == "Unaddressed" for r in info["coverage"])
     assert "exposed" in {w["kind"] for w in info["warnings"]}
     assert "cited" not in {w["kind"] for w in info["warnings"]}
 

@@ -133,6 +133,16 @@ def graph(state):
     state["result"]["graph"] = {"edges": active, "nodes": [n for k, n in nodes.items() if k in used]}
 
 
+def priority_ids(record, passages):
+    """Only selected evidence can become a discussion requirement."""
+    direct = {m["passage_id"] for m in record.get("matches", [])
+              if any(route["route"] == "reference" for route in m["routes"])}
+    scores = record.get("decisions", {})
+    return [p["id"] for p in passages if p["id"] in direct
+            or (not record and p.get("explicit_reference"))
+            or scores.get(p["id"], {}).get("score") == 5]
+
+
 def checklist(answer, ids):
     result = []
     for pid in ids:

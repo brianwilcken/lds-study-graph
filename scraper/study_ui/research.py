@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import json
+import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from scraper.study_ui import (
     audit, auth, branches, combined, commentary, corrections, delve_run, delve_search, document_access, versions,
@@ -439,23 +441,46 @@ def _save_search(record, scope, *, checkpoint=False):
                       ON CONFLICT(revision_id) DO UPDATE SET record=excluded.record""", (revision_id, _encode(record)))
 
 
-_active = {}
+@dataclass
+class _Investigation:
+    revision: str
+    full: bool
+    control: delve_run.Control
+    task: asyncio.Task | None = None
+
+
+_active: dict[tuple[str, str, str], _Investigation] = {}
+_LOG = logging.getLogger(__name__)
+
+
+async def shutdown_investigations():
+    tasks = []
+    for active in list(_active.values()):
+        if active.task is not None:
+            active.control.cancel()
+            tasks.append(active.task)
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=3)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @router.get("/{session_id}/branches/{branch_id}/progress")
 async def progress(session_id: str, branch_id: str, request: Request):
     key = (request.state.user["username"], session_id, branch_id)
     if active := _active.get(key):
-        return {"running": True, **active[1].progress}
+        return {"running": True, "revision_id": active.revision, "can_stop": active.full,
+                **active.control.progress}
     return {"running": False}
 
 
 @router.post("/{session_id}/branches/{branch_id}/stop")
 async def stop_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
     active = _active.get((request.state.user["username"], session_id, branch_id))
-    if not active or active[0] != data.revision_id:
+    if not active or not active.full or active.revision != data.revision_id:
         raise HTTPException(404, "No active investigation for this revision.")
-    active[1].cancel()
+    active.control.cancel()
     return {"stopping": True}
 
 
@@ -464,42 +489,65 @@ class Launch(branches.Search):
 
 
 @router.post("/{session_id}/branches/{branch_id}/run")
-async def run_branch(session_id: str, branch_id: str, data: Launch, request: Request):
-    return await _execute(session_id, branch_id, data, request.state.user, full=True)
+async def run_branch(session_id: str, branch_id: str, data: Launch, request: Request, background: bool = False):
+    return await _execute(session_id, branch_id, data, request.state.user, full=True, background=background)
 
 
 @router.post("/{session_id}/branches/{branch_id}/search")
-async def search_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
-    return await _execute(session_id, branch_id, data, request.state.user, full=False)
+async def search_branch(session_id: str, branch_id: str, data: branches.Search, request: Request,
+                        background: bool = False):
+    return await _execute(session_id, branch_id, data, request.state.user, full=False, background=background)
 
 
-async def _execute(session_id, branch_id, data, user, *, full):
+async def _execute(session_id, branch_id, data, user, *, full, background):
     key = (user["username"], session_id, branch_id)
     try:
+        # Check ownership, settings and grants and claim the revision before
+        # acknowledging the launch. A second POST cannot start the same run.
         snapshot, entry, scope = await asyncio.to_thread(
             _start_search, session_id, branch_id, data.revision_id, user, full, getattr(data, "prior_version", None))
-        control = delve_run.Control()
-        if full:
-            _active[key] = (data.revision_id, control)
+    except document_access.AccessChanged as exc:
+        raise HTTPException(409, document_access.NOTICE) from exc
+    active = _Investigation(data.revision_id, full, delve_run.Control())
+    _active[key] = active
+    if not full:
+        active.control.report("Searching passages")
+
+    async def investigate():
         try:
             if full:
                 record = await delve_run.investigate(
-                    snapshot, entry, user, scope, control,
+                    snapshot, entry, user, scope, active.control,
                     lambda record, scope: _save_search(record, scope, checkpoint=True))
             else:
                 record = await delve_search.search(snapshot, entry, user, scope)
             await asyncio.to_thread(_save_search, record, scope)
+            return {"revision_id": data.revision_id, "status": record["status"]}
         except BaseException:
             with auth.connection() as db:
                 db.execute("""UPDATE research_branches SET status='interrupted'
                               WHERE revision_id=? AND status='running'""", (entry["revision_id"],))
             raise
         finally:
-            control.cancel()
-            _active.pop(key, None)
+            active.control.cancel()
+            if _active.get(key) is active:
+                del _active[key]
+
+    if background:
+        # Keep a strong reference for the lifetime of the run, independent of
+        # the browser connection. The branch holds the durable result.
+        active.task = asyncio.create_task(investigate())
+        active.task.add_done_callback(_log_investigation_failure)
+        return JSONResponse({"revision_id": data.revision_id, "status": "running"}, status_code=202)
+    try:
+        return await investigate()
     except document_access.AccessChanged as exc:
         raise HTTPException(409, document_access.NOTICE) from exc
-    return {"revision_id": data.revision_id, "status": record["status"]}
+
+
+def _log_investigation_failure(task):
+    if not task.cancelled() and (error := task.exception()):
+        _LOG.error("Background Delve interrupted", exc_info=error)
 
 
 @router.get("/{session_id}/branches/{branch_id}")

@@ -18,7 +18,7 @@ function renderRunRecord(session, numbers) {
   const edges = new Map(graph?.edges.map((e) => [e.id, e]));
   const nodes = new Map(graph?.nodes.map((n) => [n.id, n]));
   const date = (time) => time ? new Date(time).toLocaleString() : "In progress";
-  const names = (list) => list.map((id) => collectionNames[id] || id).join(", ");
+  const names = (list) => list.map((id) => session.settings.import_titles?.[id] || collectionNames[id] || id).join(", ");
   const passageList = (ids) => ids.map((id) => numbers.has(id) ? "#" + numbers.get(id) : id).join(", ");
   const outcome = (value) => ({
     no_results: "No matches", no_answer: "No answer", deadline: "Time limit", complete: "Complete",

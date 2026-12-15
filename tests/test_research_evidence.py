@@ -1357,3 +1357,74 @@ def test_delve_graph_overlaps_both_queries_and_disabled_graph_stays_off(investig
     path, data = _passage_branch(browser)
     assert browser.post(path + "/run", headers=HEADERS, json=data).is_success
     assert not graph.seeds.called and not graph.candidates.called
+
+
+@pytest.mark.parametrize("action", ["run", "search"])
+def test_background_delve_claims_once_and_saves_after_response(investigation, monkeypatch, action):
+    import asyncio
+    from threading import Event
+    from time import monotonic, sleep
+    from scraper.study_ui import delve_run, delve_search
+
+    browser, state = investigation
+    path, data = state["launch"]()
+    url = path + "/" + action + "?background=true"
+    module, method = (delve_run, "investigate") if action == "run" else (delve_search, "search")
+    original = getattr(module, method)
+    started, release = Event(), Event()
+    calls = []
+
+    async def blocked(*args, **kwargs):
+        calls.append(1)
+        started.set()
+        async with asyncio.timeout(5):
+            while not release.is_set():
+                await asyncio.sleep(.02)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(module, method, blocked)
+    assert browser.post(url, headers=HEADERS, json={"revision_id": "0" * 32}).status_code == 409
+    try:
+        response = browser.post(url, headers=HEADERS, json=data)
+        assert response.status_code == 202 and response.json() == data | {"status": "running"}
+        assert started.wait(2)
+        assert browser.get(path).json()["status"] == "running"
+        progress = browser.get(path + "/progress").json()
+        assert progress["running"] and progress["revision_id"] == data["revision_id"]
+        assert progress["can_stop"] == (action == "run")
+        assert browser.post(url, headers=HEADERS, json=data).status_code == 409
+        sign_in(browser, "other")
+        assert browser.get(path + "/progress").json() == {"running": False}
+        assert browser.post(url, headers=HEADERS, json=data).status_code == 404
+        assert browser.post(path + "/stop", headers=HEADERS, json=data).status_code == 404
+        sign_in(browser)
+    finally:
+        release.set()
+    deadline = monotonic() + 5
+    while browser.get(path + "/progress").json()["running"]:
+        assert monotonic() < deadline
+        sleep(.03)
+    saved = browser.get(path).json()
+    assert saved["status"] == "complete" and saved["search"]["matches"]
+    assert calls == [1]
+
+
+def test_background_delve_unexpected_failure_can_be_retried(investigation, monkeypatch):
+    from time import monotonic, sleep
+    from scraper.study_ui import delve_run
+
+    browser, state = investigation
+    path, data = state["launch"]()
+
+    async def fail(*args):
+        raise RuntimeError("injected failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(delve_run, "investigate", fail)
+        assert browser.post(path + "/run?background=true", headers=HEADERS, json=data).status_code == 202
+        deadline = monotonic() + 3
+        while browser.get(path + "/progress").json()["running"]:
+            assert monotonic() < deadline
+            sleep(.03)
+        assert browser.get(path).json()["status"] == "interrupted"
+    assert browser.post(path + "/run", headers=HEADERS, json=data).json()["status"] == "complete"

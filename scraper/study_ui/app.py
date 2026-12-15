@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from scraper.study_ui import (
     access_requests, audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library,
-    research, retrieval, review,
+    research, retrieval, review, source_catalog, tutorials,
 )
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
@@ -49,6 +49,7 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         stop.set()
+        await research.shutdown_investigations()
         await cleaner
 
 
@@ -61,6 +62,7 @@ app.include_router(imports_api.router)
 app.include_router(library.router)
 app.include_router(research.router)
 app.include_router(review.router)
+app.include_router(tutorials.router)
 
 
 class SearchRequest(BaseModel):
@@ -160,6 +162,8 @@ def workspace_data(request: Request, catalog: bool = True) -> dict:
         notice = str(exc)
     collections = {key: name for key, name in retrieval.COLLECTIONS.items()
                    if key in ready and (elevated or key != "imported")}
+    if elevated:
+        collections.update(source_catalog.imported_titles(ready))
     documents = library.searchable(user["username"]) if catalog else {}
     return {"mode": "live", "collections": collections, "collections_notice": notice,
             "documents": {key: doc["title"] for key, doc in documents.items()},
@@ -174,13 +178,14 @@ def _requested_sources(request: SearchRequest, user: dict) -> list[str]:
         raise HTTPException(422, "Enter a question to search.")
     requested = request.collections
     explicit = "collections" in request.model_fields_set
-    if (not requested and not request.document_ids) or set(requested) - retrieval.COLLECTIONS.keys():
+    if (not requested and not request.document_ids) or any(
+            key not in retrieval.COLLECTIONS and not retrieval.is_import(key) for key in requested):
         raise HTTPException(422, "Select a supported source collection.")
     elevated = user["role"] == "elevated"
-    if not elevated and "imported" in requested:
+    if not elevated and any(map(retrieval.is_import, requested)):
         if explicit:
             raise HTTPException(403, "Imported files require elevated access.")
-        requested = [key for key in requested if key != "imported"]
+        requested = [key for key in requested if not retrieval.is_import(key)]
     return requested
 
 
@@ -191,8 +196,10 @@ def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
     if not requested and not (request.expand and request.follow_other_sources):
         return [], []
     ready = retrieval.ready_collections()
-    allowed = [key for key in retrieval.COLLECTIONS
-               if key in ready and (user["role"] == "elevated" or key != "imported")]
+    allowed = retrieval.ready_scope(list(retrieval.COLLECTIONS), ready)
+    if user["role"] != "elevated":
+        allowed = [key for key in allowed if not retrieval.is_import(key)]
+    requested = retrieval.expand_imports(requested, allowed)
     selected = [key for key in requested if key in allowed]
     if "collections" in request.model_fields_set and len(selected) != len(requested):
         raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
@@ -247,6 +254,8 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
         if graph_documents:
             settings["graph_documents"] = graph_documents
         settings.update(collections=selected, graph_collections=allowed if request.expand else [])
+        if labels := source_catalog.imported_titles(selected + settings["graph_collections"]):
+            settings["import_titles"] = labels
         return research.begin(owner, request.question, settings, role=user["role"])
 
     try:

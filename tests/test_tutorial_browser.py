@@ -1,0 +1,239 @@
+"""Run with PONDER_BROWSER_TESTS=1 after installing Playwright and Chromium."""
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from scraper.study_ui import auth, research, tutorials
+from test_study_auth import PASSWORD, workspace
+
+pytestmark = pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium tests")
+record = json.loads((Path(tutorials.__file__).parent / "static/alma.json").read_text())
+
+
+@pytest.fixture
+def browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("PONDER_CHROMIUM"))
+        yield browser
+        browser.close()
+
+
+def login(page, base, user):
+    page.goto(base + "/login")
+    page.fill("#username", user)
+    page.fill("#password", PASSWORD)
+    page.click("#sign-in-form button")
+    page.wait_for_selector("#tutorial-help:enabled")
+
+
+def ready(page, i):
+    page.wait_for_function("""i => document.querySelector('#tour').classList.contains('ready')
+        && document.querySelector('#tour-count').textContent.startsWith('Step ' + i + ' of ')""", arg=i, timeout=11000)
+
+
+@pytest.mark.parametrize("width,user", [(1250, "reader"), (355, "editor")])
+def test_every_lesson(browser, workspace, width, user):
+    page = browser.new_page(viewport={"width":width, "height":780}, reduced_motion="reduce")
+    page.set_default_timeout(4000)
+    errors, calls = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: print(m.type, m.text[:230]) if m.type in ("warning","error") else None)
+    login(page, workspace, user)
+    page.click('button:has-text("Explore on my own")')
+    page.fill("#question", "My private draft")
+    page.uncheck("#source-filters input[value='book-of-mormon']")
+    page.on("request", lambda req: calls.append(urlsplit(req.url).path))
+    for lesson in tutorials.LESSONS:
+        page.click("#tutorial-help")
+        page.click('[data-lesson="'+lesson['id']+'"] button')
+        for i, step in enumerate(lesson["steps"], 1):
+            ready(page, i)
+            assert page.locator("#tour-title").inner_text() == step["title"]
+            f = page.frame_locator("#tour iframe")
+            box = f.locator(".demo-target").bounding_box()
+            if os.getenv("TOUR_SCREENSHOTS"):
+                page.screenshot(path=f"/tmp/tour-{width}-{lesson['id']}-{i}.png")
+            assert box and box["height"] > 1 and box["width"] > 1
+            assert not errors, errors
+            assert_visible(page, step)
+            if step.get("action"):
+                action = f.locator(".demo-action")
+                if step["state"] == "select":
+                    action.select_option(record["faith"])
+                else:
+                    action.click()
+            else:
+                page.click("#tour-next")
+        page.wait_for_selector("#tour",state="hidden")
+        assert page.input_value("#question") == "My private draft"
+        assert not page.is_checked("#source-filters input[value='book-of-mormon']")
+    assert not [x for x in calls if x != "/api/tutorials" and not x.startswith("/assets/")]
+    with auth.connection() as db:
+        assert not db.execute("select count(*) from research_sessions").fetchone()[0]
+
+
+def assert_visible(page, step):
+    w, h = page.viewport_size.values()
+    bubble = page.locator("#tour-bubble").bounding_box()
+    frame = page.frame_locator("#tour iframe")
+    obj = frame.locator(".demo-action" if "action" in step else ".demo-target").bounding_box()
+    assert obj["x"] > -1 and obj["y"] > -1, (step["id"],obj)
+    assert obj["x"] + obj["width"] <= w+1 and obj["y"] + obj["height"] <= h+1, obj
+    horizontal = obj["x"] >= bubble["x"]+bubble["width"] or obj["x"]+obj["width"] <= bubble["x"]
+    vertical = obj["y"]+obj["height"] <= bubble["y"] or obj["y"] >= bubble["y"]+bubble["height"]
+    assert horizontal or vertical, (step["id"], obj, bubble)
+    for control in ("back","next","pause","exit"):
+        rect = page.locator("#tour-"+control).bounding_box()
+        assert rect["x"] >= 0 and rect["x"]+rect["width"] <= w+1
+        assert rect["y"] >= 0 and rect["y"]+rect["height"] <= h+1
+
+
+def test_keyboard_reset_resume_and_other_device(browser, workspace):
+    page = browser.new_page(viewport={"width":1250,"height":800}, reduced_motion="reduce")
+    page.set_default_timeout(4000)
+    login(page, workspace, "reader")
+    page.wait_for_selector("#tutorial-menu[open]")
+    page.keyboard.press("Enter")
+    ready(page, 1)
+    page.click("#tour-pause")
+    page.fill("#question","Unsent on first device")
+    other = browser.new_page(viewport={"width":320,"height":640})
+    other.set_default_timeout(4000)
+    login(other, workspace, "reader")
+    other.click("#tutorial-help")
+    other.click('[data-lesson="intro"] button:has-text("Resume")')
+    for i,step in enumerate(tutorials.LESSONS[0]["steps"],1):
+        ready(other, i)
+        if i in (6,9):
+            for w,h in [(760,360),(320,640)]:
+                other.set_viewport_size({"width":w,"height":h})
+                other.wait_for_timeout(150)
+                assert_visible(other,step)
+        assert other.evaluate("document.activeElement.id") == "tour-instructions"
+        assert_visible(other,step)
+        for _ in range(4):
+            other.keyboard.press("Tab")
+            if other.evaluate("document.activeElement.id") == "tour-next":
+                break
+        assert other.evaluate("document.activeElement.id") == "tour-next"
+        other.keyboard.press("Enter")
+    other.wait_for_selector("#tour",state="hidden")
+    assert not other.input_value("#question")
+    page.click("#tutorial-help")
+    page.click('[data-lesson="intro"] button:has-text("Replay")')
+    ready(page,1)
+    page.keyboard.press("Escape")
+    assert page.input_value("#question") == "Unsent on first device"
+    assert page.evaluate("document.activeElement.id") == "question"
+    page.click("#tutorial-help")
+    page.click('[data-lesson="passage"] button')
+    ready(page,1)
+    page.click("#tour-next")
+    ready(page,2)
+    page.click("#tour-pause")
+    page.reload()
+    page.click("#tutorial-help")
+    page.click('[data-lesson="passage"] button:has-text("Resume")')
+    ready(page,2)
+    page.click("#tour-back")
+    ready(page,1)
+    page.click("#tour-next")
+    ready(page,2)
+    page.click("#tour-pause")
+    page.click("#sign-out")
+    login(page, workspace, "editor")
+    page.click('button:has-text("Explore on my own")')
+    page.click("#tutorial-help")
+    assert page.get_by_text("Resume",exact=True).count() == 0
+
+
+def test_missing_step_delayed_frame_and_failed_target(browser, workspace):
+    page = browser.new_page()
+    page.set_default_timeout(4000)
+    login(page, workspace, "reader")
+    page.click('button:has-text("Explore on my own")')
+    with auth.connection() as db:
+        db.execute("UPDATE tutorials SET progress=? WHERE username='reader'",
+                   (json.dumps({"intro":{"step":"removed","version":1,"status":"paused"}}),))
+    page.click("#history-nav")
+    page.click("#tutorial-help")
+    assert "lesson changed" in page.inner_text("[data-lesson=intro]")
+    held = []
+    page.route("**/assets/alma.json*",lambda route:held.append(route))
+    page.click('[data-lesson="intro"] button:has-text("Restart")')
+    page.wait_for_timeout(180)
+    assert held
+    page.click("#tour-exit")
+    held.pop().continue_()
+    page.wait_for_timeout(150)
+    assert page.url.endswith("#history") and not page.is_visible("#tour")
+    page.unroute("**/assets/alma.json*")
+    page.click("#tutorial-help")
+    page.click('[data-lesson="intro"] button')
+    ready(page,1)
+    page.evaluate("""() => {
+      const w=document.querySelector('#tour iframe').contentWindow;
+      w.demoElements = () => ({target:null});
+    }""")
+    page.click("#tour-next")
+    page.wait_for_selector("#tour-next:has-text('Retry')", timeout=11000)
+    assert page.inner_text("#tour-pause") == "Skip step"
+    page.click("#tour-next")
+    ready(page,2)
+    page.evaluate("""() => {
+      const w=document.querySelector('#tour iframe').contentWindow;
+      w.renderDemonstration = () => {throw Error("missing view")};
+    }""")
+    page.click("#tour-next")
+    page.wait_for_selector("#tour-next:has-text('Retry')")
+    page.click("#tour-pause")
+    ready(page,4)
+    page.click("#tour-exit")
+    assert page.url.endswith("#history")
+
+
+def test_restore_saved_investigation_and_restart_lessons(browser, workspace):
+    root = record["root"]
+    run = research.begin("editor", "PRIVATE ORIGINAL", root["settings"], role="elevated")
+    run.checkpoint(result={"passages": [record["passages"][pid] for pid in root["ids"]],
+                           "graph": root["graph"], "graph_expanded": True}, status="complete")
+    page = browser.new_page(viewport={"width":1120, "height":740}, device_scale_factor=2)
+    page.set_default_timeout(5000)
+    login(page, workspace, "editor")
+    page.click('button:has-text("Explore on my own")')
+    saved = "#history/" + run.session_id
+    for i, lesson in enumerate(tutorials.LESSONS[1:]):
+        view = (saved, "#history", "#ask")[i % 3]
+        page.goto(workspace + "/" + view)
+        if view == saved:
+            page.wait_for_selector("#revision-panel")
+            page.select_option("#saved-selection", record["relationship"])
+            page.evaluate("document.querySelector('#saved-selection').focus({preventScroll:true})")
+            page.evaluate("window.scrollTo(0,270)")
+        page.wait_for_load_state("networkidle")
+        state = "() => [location.href, scrollY, document.activeElement.id, document.querySelector('#saved-selection').value]"
+        original = page.evaluate(state)
+        if view == saved:
+            assert original[1:] == [270, "saved-selection", record["relationship"]]
+        calls = []
+        def capture(req):
+            calls.append(urlsplit(req.url).path)
+        page.on("request", capture)
+        for label, start in [("Start",1), ("Resume",2), ("Restart",1)]:
+            page.evaluate("document.querySelector('#tutorial-help').click()")
+            page.click(f'[data-lesson="{lesson["id"]}"] button:has-text("{label}")')
+            ready(page, start)
+            assert "PRIVATE ORIGINAL" not in page.frame_locator("#tour iframe").locator("body").inner_text()
+            if label == "Start":
+                page.click("#tour-next")
+                ready(page,2)
+            page.click("#tour-exit" if label == "Restart" else "#tour-pause")
+            assert page.evaluate(state) == original
+        page.remove_listener("request", capture)
+        assert not [x for x in calls if x != "/api/tutorials" and not x.startswith("/assets/")]
+    with auth.connection() as db:
+        assert db.execute("SELECT count(*) FROM research_sessions").fetchone()[0] == 1

@@ -111,12 +111,12 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Guided walkthroughs
 
-- [ ] [D076 Replay a demonstration investigation](walkthrough.md#d076-replay-a-demonstration-investigation)
-- [ ] [D077 Guide the reader across workspace views](walkthrough.md#d077-guide-the-reader-across-workspace-views)
-- [ ] [D078 Walk through the Alma investigation](walkthrough.md#d078-walk-through-the-alma-investigation)
-- [ ] [D079 Offer the tour and remember progress](walkthrough.md#d079-offer-the-tour-and-remember-progress)
-- [ ] [D080 Add focused lessons to Help and Tutorials](walkthrough.md#d080-add-focused-lessons-to-help-and-tutorials)
-- [ ] [D081 Verify accessible walkthroughs across devices](walkthrough.md#d081-verify-accessible-walkthroughs-across-devices)
+- [x] [D076 Replay a demonstration investigation](walkthrough.md#d076-replay-a-demonstration-investigation) · [Test it](../../guides/workspace.md#verify-d076)
+- [x] [D077 Guide the reader across workspace views](walkthrough.md#d077-guide-the-reader-across-workspace-views) · [Test it](../../guides/workspace.md#verify-d077)
+- [x] [D078 Walk through the Alma investigation](walkthrough.md#d078-walk-through-the-alma-investigation) · [Test it](../../guides/workspace.md#verify-d078)
+- [x] [D079 Offer the tour and remember progress](walkthrough.md#d079-offer-the-tour-and-remember-progress) · [Test it](../../guides/workspace.md#verify-d079)
+- [x] [D080 Add focused lessons to Help and Tutorials](walkthrough.md#d080-add-focused-lessons-to-help-and-tutorials) · [Test it](../../guides/workspace.md#verify-d080)
+- [x] [D081 Verify accessible walkthroughs across devices](walkthrough.md#d081-verify-accessible-walkthroughs-across-devices) · [Test it](../../guides/workspace.md#verify-d081)
 
 ### Notes, pins, and synthesis
 

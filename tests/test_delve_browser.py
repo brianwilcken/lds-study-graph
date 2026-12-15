@@ -1,0 +1,80 @@
+"""Browser regression for a lost Delve acknowledgment and a temporary progress outage."""
+import asyncio
+import json
+import os
+from pathlib import Path
+from threading import Event
+
+import pytest
+
+from scraper.study_ui import delve_run, research, tutorials
+from test_study_auth import PASSWORD, workspace
+
+
+@pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")
+def test_delve_reconnects_to_single_run(workspace, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    recording = json.loads((Path(tutorials.__file__).parent / "static/alma.json").read_text())
+    root, example = recording["root"], recording["first"]
+    run = research.begin("reader", root["question"], root["settings"])
+    run.checkpoint(result={"passages": [recording["passages"][pid] for pid in root["ids"]],
+                           "graph": root["graph"], "graph_expanded": True}, status="complete")
+    finish = Event()
+    starts, accepted, polls, errors = [], [], [], []
+
+    async def slow_run(snapshot, entry, user, scope, control, checkpoint):
+        starts.append(entry["revision_id"])
+        control.report("Reviewing evidence")
+        while not finish.is_set() and not control.stop.is_set():
+            await asyncio.sleep(.05)
+        return example["search"] | {
+            "revision_id": entry["revision_id"], "status": "complete", "graph": example["graph"],
+            "commentary": example["commentary"],
+            "passages": [recording["passages"][pid] for pid in example["ids"] if pid not in root["ids"]],
+        }
+
+    def lose_ack(route):
+        response = route.fetch(timeout=3000)
+        accepted.append(response.status)
+        route.fulfill(status=524, content_type="text/html", body="Timeout")
+
+    def progress(route):
+        polls.append(1)
+        if len(polls) == 1:
+            route.abort()
+        else:
+            route.continue_()
+
+    monkeypatch.setattr(delve_run, "investigate", slow_run)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv("PONDER_CHROMIUM"))
+        page = browser.new_page()
+        page.set_default_timeout(7000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/branches/*/run?background=true", lose_ack)
+        page.route("**/branches/*/progress", progress)
+        try:
+            page.goto(workspace + "/login")
+            page.fill("#username", "reader")
+            page.fill("#password", PASSWORD)
+            page.click("#sign-in-form button")
+            page.click('button:has-text("Explore on my own")')
+            page.goto(workspace + "/#history/" + run.session_id)
+            page.click("#saved-passage-" + recording["seed"] + " .delve-button")
+            page.click("#delve-run")
+            page.wait_for_selector("#branch-start :text('Reviewing evidence')")
+            assert accepted == [202] and len(polls) >= 2
+            assert page.is_disabled("#delve-start")
+            page.reload()
+            page.wait_for_selector("#branch-start :text('Reviewing evidence')")
+            finish.set()
+            page.wait_for_selector("#saved-meta:has-text('Complete')")
+            assert len(starts) == 1
+            assert page.inner_text("#saved-answer-heading") == "Delve commentary"
+            assert example["commentary"]["paragraphs"][0]["text"][:32] in page.inner_text("#saved-answer")
+            assert "could not complete" not in page.inner_text("body")
+            assert not errors, errors
+        finally:
+            finish.set()
+            browser.close()

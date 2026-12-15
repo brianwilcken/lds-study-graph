@@ -58,7 +58,7 @@ investigations, branch from evidence, and share findings. The
 [user story checklist](delve/stories/README.md) tracks implementation across
 nine milestones, starting with private Ask history.
 
-- The planned [guided walkthroughs](delve/walkthrough.md) introduce the
+- The [guided walkthroughs](guides/workspace.md#help-and-guided-walkthroughs) introduce the
   workspace through a recorded Alma 32 investigation and six focused lessons.
 - The [research ledger](delve/research-ledger.md) records prior work and
   design decisions. Its [running bibliography](delve/research-ledger.md#running-bibliography)

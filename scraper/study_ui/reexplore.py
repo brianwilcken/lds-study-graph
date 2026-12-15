@@ -15,8 +15,14 @@ async def root(state, user, control):
     settings = state["settings"]
     collections = settings["collections"]
     allowed = settings.get("graph_collections", [])
-    if user["role"] != "elevated" and "imported" in collections + allowed:
-        raise HTTPException(403, "The original source scope is no longer accessible.")
+    if any(map(retrieval.is_import, collections + allowed)):
+        if user["role"] != "elevated":
+            raise HTTPException(403, "The original source scope is no longer accessible.")
+        ready = await asyncio.to_thread(retrieval.ready_collections)
+        collections = retrieval.expand_imports(collections, ready)
+        allowed = retrieval.expand_imports(allowed, ready)
+        if any(retrieval.is_import(key) and key not in ready for key in collections + allowed):
+            raise HTTPException(409, "An imported file from the original search is unavailable.")
     question = state["question"]
     record = state["run_record"] = audit.begin(state["revision_id"], question, settings, audit.now())
 

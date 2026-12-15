@@ -497,7 +497,7 @@ dialog::backdrop { background: #10271f70; }
   .delve-settings { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   #delve-controls { grid-template-columns: minmax(0, 1fr); }
 }
-#research-tree, #branch-start { padding: 14px 18px; margin-bottom: 16px; }
+#research-tree, #branch-start, #revision-panel { padding: 14px 18px; margin-bottom: 16px; }
 #research-tree ol { list-style: none; padding: 0; margin: 4px 0; }
 #research-tree > ol { max-height: 32vh; overflow: auto; padding: 4px; }
 #research-tree ol ol { border-left: 1px solid var(--line); margin-left: 9px; padding-left: 10px; }
@@ -523,12 +523,20 @@ dialog::backdrop { background: #10271f70; }
 .finding-sources { margin-bottom: 16px; font-size: 14px; }
 .finding-sources blockquote, #saved-support blockquote { margin: 8px 0; white-space: pre-wrap; padding-left: 10px; border-left: 2px solid var(--green); }
 
-#revision-panel { margin: 1rem 0; overflow-wrap: anywhere; }
-#revision-panel h2 { margin: 0 0 .65rem; font: 600 1.32rem var(--serif); }
-#revision-panel details { border-top: 1px solid var(--line); padding: .7rem 0; }
+#revision-panel { overflow-wrap: anywhere; }
+#revision-panel h2 { margin-bottom: 12px; }
+#revision-panel details { border-top: 1px solid var(--line); }
+#revision-panel details[open] { padding-bottom: 10px; }
 #revision-panel details details { margin: .5rem 0 0 .75rem; }
-#revision-panel summary { cursor: pointer; color: var(--green); font-weight: 600; }
-#revision-panel button, #revision-panel select { margin: .35rem .4rem .35rem 0; }
+#revision-panel summary {
+  padding: 11px 0; margin-inline-start: 1.1em; list-style-position: outside; cursor: pointer;
+  color: var(--green); font-size: 14px; font-weight: 600; text-wrap: pretty;
+}
+#revision-panel summary:hover { color: var(--green-dark); }
+#revision-panel:has(> details:last-child:not([open])) { padding-bottom: 4px; }
+#revision-panel button, #revision-panel select { margin: .35rem .4rem .35rem 0; vertical-align: middle; max-width: 100%; }
+#revision-panel button, #revision-panel .count { white-space: normal; }
+#revision-panel > select, #revision-panel > select + button { min-height: 38px; font-size: 14px; margin-block: 10px; }
 #revision-panel label { display: block; margin-block: .6rem; font-weight: 600; }
 #revision-panel input[type=checkbox] { accent-color: var(--green); width: 1rem; height: 1rem; vertical-align: middle; }
 #revision-panel select, #revision-panel input[type=number] { color: var(--ink); background: var(--surface); padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; max-width: 100%; }
@@ -543,6 +551,10 @@ dialog::backdrop { background: #10271f70; }
 .coverage-list { padding-inline-start: 1rem; }
 #saved-paragraphs p:focus, .version-view p:focus { background: var(--green-soft); outline: 2px solid var(--focus); }
 @media (max-width: 720px) { .review-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 410px) {
+  #revision-panel > select, #revision-panel > select + button { width: 100%; margin-inline: 0; }
+  #revision-panel > select + button { margin-top: 0; }
+}
 
 /* Demo applications and review */
 .login-switch { margin-top: 20px; text-align: center; color: var(--muted); }

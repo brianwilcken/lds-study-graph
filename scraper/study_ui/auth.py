@@ -34,7 +34,8 @@ LOGIN_LIMITS = (8, 100)
 LOGIN_SLOTS = BoundedSemaphore(2)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 LOGIN_ASSETS = {"/assets/login.js", "/assets/register.js", "/assets/styles.css"}
-NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout"}
+NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout",
+                "/api/tutorials"}
 
 
 @contextmanager
@@ -94,6 +95,14 @@ def initialize() -> None:
             );
             CREATE INDEX IF NOT EXISTS requests_by_status ON access_requests(status, submitted);
         """)
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tutorials'").fetchone():
+            db.execute("""CREATE TABLE tutorials (
+                username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+                invitation TEXT NOT NULL, progress TEXT NOT NULL DEFAULT '{}'
+            )""")
+            # Returning users can start from Help without an interrupting welcome dialog.
+            db.execute("INSERT INTO tutorials(username, invitation) SELECT username, 'existing' FROM users")
 
 
 def password_hash(password: str, salt: bytes) -> bytes:

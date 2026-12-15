@@ -163,7 +163,8 @@ def write_answer(snapshot, branch, record, context, control):
         metadata.update(focus=record["focus"], context=context)
     else:
         metadata["context"] = _surroundings(context, {p["quote"] for p in selected})
-    inputs = {"question": branch["question"], "passages": selected, "graph": record["graph"], "delve": metadata}
+    priority = evidence_review.priority_ids(record, selected)
+    inputs = {"priority_ids": priority, "question": branch["question"], "passages": selected, "graph": record["graph"], "delve": metadata}
     record["retained_context"] = metadata["context"]
     if branch.get("prior"):
         inputs["prior_interpretation"] = branch["prior"]["text"]
@@ -199,5 +200,6 @@ def write_answer(snapshot, branch, record, context, control):
     answer = record["commentary"]
     answer["selection"] = record["included"].copy()
     answer["question"] = branch["question"]
-    answer["coverage"] = evidence_review.checklist(answer, [record["seed_id"]] if record["seed_id"] else [])
+    required = [pid for pid in record["included"] if pid == record["seed_id"] or pid in priority]
+    answer["coverage"] = evidence_review.checklist(answer, required)
     answer["operation_id"] = audit.version([branch["revision_id"], "commentary", events])

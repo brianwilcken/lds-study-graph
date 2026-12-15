@@ -1,0 +1,409 @@
+[
+  {
+    "id": "intro",
+    "title": "Getting started with PONDER",
+    "minutes": 5,
+    "goal": "Follow a claim back to Alma’s words, then open a new question without losing the original.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "method",
+        "view": "ask",
+        "state": "method",
+        "target": ".research-method",
+        "title": "Follow one question",
+        "text": "We’ll check a claim against Alma’s words, then follow a question the passage raises. Choose Next to begin."
+      },
+      {
+        "id": "question",
+        "view": "ask",
+        "state": "question",
+        "target": "#question",
+        "title": "Pose a question",
+        "text": "“How does Alma distinguish faith from knowledge?” names the speaker and the distinction we want to investigate."
+      },
+      {
+        "id": "sources",
+        "view": "ask",
+        "state": "question",
+        "target": "#source-section",
+        "title": "Choose the sources",
+        "text": "We’ll search just the Book of Mormon. Leave “Follow connections into other sources” off to keep the graph within that collection too."
+      },
+      {
+        "id": "depth",
+        "view": "ask",
+        "state": "question",
+        "target": ".composer-options",
+        "title": "Set the depth",
+        "text": "Low follows one graph hop. Higher effort can follow more connections. Choose Next to see the saved results for this example."
+      },
+      {
+        "id": "match",
+        "view": "ask",
+        "state": "results",
+        "target": "#passage-{seed}",
+        "title": "Observe the wording",
+        "text": "Read the words around “perfect in that thing” in Alma 32:34. What does “that thing” refer to?"
+      },
+      {
+        "id": "citation",
+        "view": "ask",
+        "state": "results",
+        "target": "#explanation p:has(a[href=\"#passage-{seed}\"])",
+        "title": "Check the interpretation",
+        "text": "This paragraph is model commentary. Select the highlighted citation to see the words behind the claim, or choose Show me.",
+        "action": "a[href=\"#passage-{seed}\"]"
+      },
+      {
+        "id": "context",
+        "view": "ask",
+        "state": "context",
+        "target": "#passage-{seed} .context-reader",
+        "title": "Read in context",
+        "text": "Read verse 34 and the verses on either side. What have the listeners actually experienced? Scroll within the passage to compare them."
+      },
+      {
+        "id": "faith",
+        "view": "history",
+        "state": "faith",
+        "target": "#saved-inspector",
+        "title": "Navigate the graph",
+        "text": "The faith node is selected. A connection gives you a lead. Read the quotation beneath the selected connection before drawing a conclusion."
+      },
+      {
+        "id": "follow-up",
+        "view": "history",
+        "state": "dialog",
+        "target": "#delve-form",
+        "title": "Ask a narrower question",
+        "text": "“What does the listener know after the seed begins to grow?” Choose Run Delve or Show me to open the recorded branch.",
+        "action": "#delve-run"
+      },
+      {
+        "id": "branches",
+        "view": "history",
+        "state": "first",
+        "target": "#research-tree",
+        "title": "Keep both questions",
+        "text": "The selected branch holds the follow-up. Original Ask takes you back to the first question and its evidence."
+      },
+      {
+        "id": "decision",
+        "view": "history",
+        "state": "decision",
+        "target": "#run-body [data-pid=\"{excluded}\"]",
+        "title": "Evaluate a decision",
+        "text": "Compare this excerpt with the question. The score describes relevance. Would you have included the passage?"
+      },
+      {
+        "id": "routes",
+        "view": "history",
+        "state": "combined",
+        "target": "#saved-support",
+        "title": "Compare discovery routes",
+        "text": "Both branches found Alma 32:38–42. Under Contributing branches, compare the searches and graph hops that led to it."
+      },
+      {
+        "id": "return",
+        "view": "history",
+        "state": "index",
+        "target": "#history-list [data-session=\"alma\"]",
+        "title": "Return to your research",
+        "text": "In your own workspace, Ask saves your question and results here. Open an answer to revisit its citations and branches."
+      },
+      {
+        "id": "library",
+        "view": "library",
+        "state": "document",
+        "target": "#library-view",
+        "title": "Bring your own sources",
+        "text": "Use Choose files or Import URL to add a document like these example notes. Choose Finish to leave the demonstration and return to your workspace."
+      }
+    ]
+  },
+  {
+    "id": "passage",
+    "title": "Investigating a passage",
+    "minutes": 2,
+    "goal": "Follow a citation, read nearby verses and frame a follow-up question.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "citation",
+        "view": "ask",
+        "state": "results",
+        "target": "#explanation p:has(a[href=\"#passage-{seed}\"])",
+        "title": "Check the interpretation",
+        "text": "This paragraph is model commentary. Select the highlighted citation to see the words behind the claim, or choose Show me.",
+        "action": "a[href=\"#passage-{seed}\"]"
+      },
+      {
+        "id": "context",
+        "view": "ask",
+        "state": "context",
+        "target": "#passage-{seed} .context-reader",
+        "title": "Read in context",
+        "text": "Read verse 34 and the verses on either side. What have the listeners actually experienced? Scroll within the passage to compare them."
+      },
+      {
+        "id": "follow-up",
+        "view": "history",
+        "state": "dialog",
+        "target": "#delve-form",
+        "title": "Ask a narrower question",
+        "text": "“What does the listener know after the seed begins to grow?” Choose Run Delve or Show me to open the recorded branch.",
+        "action": "#delve-run"
+      },
+      {
+        "id": "branches",
+        "view": "history",
+        "state": "first",
+        "target": "#research-tree",
+        "title": "Keep both questions",
+        "text": "The selected branch holds the follow-up. Original Ask takes you back to the first question and its evidence."
+      }
+    ]
+  },
+  {
+    "id": "graph",
+    "title": "Understanding the knowledge graph",
+    "minutes": 3,
+    "goal": "Select an entity, inspect its evidence and trace a match back to its starting excerpt.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "select",
+        "view": "history",
+        "state": "select",
+        "target": "#saved-results .graph-card",
+        "title": "Select an entity",
+        "text": "Select faith in the list or on the graph. The list also works with a keyboard. Choose Show me to make the selection automatically.",
+        "action": "#saved-selection"
+      },
+      {
+        "id": "inspect",
+        "view": "history",
+        "state": "faith",
+        "target": "#saved-support",
+        "title": "Look for support",
+        "text": "Find the words “strengthen your faith.” A graph label summarizes a connection. The quotation lets you check it."
+      },
+      {
+        "id": "trace",
+        "view": "history",
+        "state": "combined",
+        "target": "#saved-support",
+        "title": "Trace a passage",
+        "text": "Select the first branch under Contributing branches to see where it found Alma 32:38–42.",
+        "action": "a[href$=\"/{first}\"]"
+      },
+      {
+        "id": "match",
+        "view": "history",
+        "state": "match",
+        "target": "#saved-passage-{match} .match-routes",
+        "title": "Read the match labels",
+        "text": "The same excerpt appeared in the local search and the selected sources. The graph also connected it to the investigation."
+      },
+      {
+        "id": "origin",
+        "view": "history",
+        "state": "first",
+        "target": "#branch-start",
+        "title": "Find the starting excerpt",
+        "text": "Alma 32:34–38 prompted this search. Compare its language about nourishing the tree with the match in verses 38–42."
+      }
+    ]
+  },
+  {
+    "id": "relationship",
+    "title": "Investigating a relationship",
+    "minutes": 2,
+    "goal": "Read the arrow direction and check the finding against its quotation.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "arrow",
+        "view": "history",
+        "state": "edge",
+        "target": "#saved-inspector",
+        "title": "Read the arrow",
+        "text": "Read from the seed toward faith. “Strengthens” describes the proposed relationship. Would reversing the arrow change its meaning?"
+      },
+      {
+        "id": "quote",
+        "view": "history",
+        "state": "edge",
+        "target": "#saved-support",
+        "title": "Check the wording",
+        "text": "Read the quotation, then choose Go to passage to compare the statement with the full excerpt.",
+        "action": "button[data-support=\"{support}\"]"
+      },
+      {
+        "id": "compare",
+        "view": "history",
+        "state": "support",
+        "target": "#saved-passage-{support}",
+        "title": "Compare with Alma’s words",
+        "text": "Verse 30 asks what strengthens faith. Which observation about the seed comes just before that question?"
+      }
+    ]
+  },
+  {
+    "id": "tree",
+    "title": "Managing a research tree",
+    "minutes": 2,
+    "goal": "Compare follow-ups, remove a subtree and recover it from the Recycle Bin.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "compare",
+        "view": "history",
+        "state": "subtree",
+        "target": "#research-tree",
+        "title": "Compare the questions",
+        "text": "The first branch asks what the listener knows. Select the question about nourishment to compare its answer.",
+        "action": "a[href$=\"/{second}\"]"
+      },
+      {
+        "id": "other",
+        "view": "history",
+        "state": "second",
+        "target": "#saved-answer",
+        "title": "Compare the answers",
+        "text": "This branch looks at what helps the tree take root. Next, return to the first branch and its nested follow-up."
+      },
+      {
+        "id": "remove",
+        "view": "history",
+        "state": "subtree",
+        "target": "#research-tree",
+        "title": "Remove a subtree",
+        "text": "Choose Remove branch to move the first question and its nested follow-up together. In live research you’ll be asked to confirm.",
+        "action": "#prune-branch"
+      },
+      {
+        "id": "restore",
+        "view": "history",
+        "state": "bin",
+        "target": "#recycle-bin",
+        "title": "Restore the questions",
+        "text": "The other branch is still in place. Choose Restore subtree in the Recycle Bin to bring both removed questions back.",
+        "action": "#recycle-bin button"
+      },
+      {
+        "id": "restored",
+        "view": "history",
+        "state": "subtree",
+        "target": "#research-tree",
+        "title": "Check the restored tree",
+        "text": "The questions have returned to their original positions. Compare the indentation to see which question depends on which parent."
+      }
+    ]
+  },
+  {
+    "id": "review",
+    "title": "Reviewing evidence selection",
+    "minutes": 3,
+    "goal": "Inspect an exclusion, change the selection and compare two commentary versions.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "decision",
+        "view": "history",
+        "state": "decision",
+        "target": "#run-body [data-pid=\"{excluded}\"]",
+        "title": "Evaluate a decision",
+        "text": "Compare this excerpt with the question. The score describes relevance. Would you have included the passage?"
+      },
+      {
+        "id": "inspect",
+        "view": "history",
+        "state": "exclude",
+        "target": ".review-row[data-pid=\"{excluded}\"]",
+        "title": "Inspect the exclusion",
+        "text": "Choose Inspect to read Alma 12. The model gave it a low score for the question about the growing seed.",
+        "action": "button[data-inspect]"
+      },
+      {
+        "id": "include",
+        "view": "history",
+        "state": "inspect",
+        "target": ".review-row[data-pid=\"{excluded}\"]",
+        "title": "Include the passage",
+        "text": "The passage discusses losing knowledge. Check its box to test whether it adds a useful contrast.",
+        "action": "input"
+      },
+      {
+        "id": "apply",
+        "view": "history",
+        "state": "checked",
+        "target": "button[data-apply]",
+        "title": "Save the selection",
+        "text": "Choose Apply evidence changes. Your decision is recorded separately from the model’s score.",
+        "action": "button[data-apply]"
+      },
+      {
+        "id": "revise",
+        "view": "history",
+        "state": "changed",
+        "target": "#revision-panel",
+        "title": "Revise the commentary",
+        "text": "The original answer still reflects the earlier selection. Choose Revise commentary to see the recorded revision.",
+        "action": "button[data-revise]"
+      },
+      {
+        "id": "compare",
+        "view": "history",
+        "state": "versions",
+        "target": ".review-columns",
+        "title": "Compare the interpretations",
+        "text": "Compare the first answer with the revision. Including a passage does not guarantee a citation. Does the revised paragraph address Alma 12?"
+      }
+    ]
+  },
+  {
+    "id": "library",
+    "title": "Working with private collections",
+    "minutes": 3,
+    "goal": "Simulate a URL import, then limit a question to the example document.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "add",
+        "view": "library",
+        "state": "import",
+        "target": "#library-url-form",
+        "title": "Try an example URL",
+        "text": "Choose Import URL. The sample address is already filled in. This practice step sends no request to the address.",
+        "action": "#library-url-submit"
+      },
+      {
+        "id": "ready",
+        "view": "library",
+        "state": "document",
+        "target": "#library-list",
+        "title": "Wait for Searchable",
+        "text": "These example notes are ready. With your own documents, wait until the Searchable label appears before using them in Ask."
+      },
+      {
+        "id": "choose",
+        "view": "ask",
+        "state": "choose",
+        "target": "#source-section",
+        "title": "Select the notes",
+        "text": "Central sources are cleared. Select Notes on the seed experiment under My library.",
+        "action": "input[value=\"practice\"]"
+      },
+      {
+        "id": "limit",
+        "view": "ask",
+        "state": "limited",
+        "target": "#source-section",
+        "title": "Check your scope",
+        "text": "Only your example notes are checked. Keep connections into other sources off to stay within the document. No search has been submitted."
+      }
+    ]
+  }
+]

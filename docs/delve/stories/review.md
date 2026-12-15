@@ -55,12 +55,13 @@ As a researcher, I want to verify the model engaged with each passage I chose.
 
 **Acceptance criteria**
 
-- Persist a checklist for each answer version listing the included seed and each manual
-  selection, its treatment, and links to relevant paragraphs. Allow several passages to share
-  a paragraph.
+- Persist a checklist for each answer version listing the included seed, manual selections,
+  direct scripture matches and included 5/5 passages, with treatments and paragraph links.
+  Allow several passages to share a paragraph.
 - Test a bare citation, an omission, and an explicit explanation of irrelevance. Mark the
-  first two **Unaddressed**. Reopen the original checklist after a revision. No automatic
-  retry occurs.
+  first two **Unaddressed**. A new draft can request more analysis once for missed priority
+  passages or insufficient depth. Reopening the original checklist after a revision never
+  triggers inference.
 
 ## D029 Compare and restore commentary
 

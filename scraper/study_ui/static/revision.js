@@ -164,7 +164,11 @@ function reviewSelection(panel, session, data, passages, path, query, save) {
         detail.replaceChildren(text);
       }
     }
-    if (!row.unavailable) card.append(reviewButton("Inspect", () => inspect(0)), reviewButton("Context", () => inspect(2)));
+    if (!row.unavailable) {
+      const inspectButton = reviewButton("Inspect", () => inspect(0));
+      inspectButton.dataset.inspect = "";
+      card.append(inspectButton, reviewButton("Context", () => inspect(2)));
+    }
     if (selected.has(pid)) card.append(reviewButton("Move up", () => {
       if (card.previousElementSibling) included.insertBefore(card, card.previousElementSibling);
     }));
@@ -174,12 +178,14 @@ function reviewSelection(panel, session, data, passages, path, query, save) {
   for (const row of data.skipped) excluded.append(element("p", [decision(row), row.collection, row.edge_id,
     row.passage_id || row.source_ids?.join(", ")].filter(Boolean).join(" · ")));
   if (excluded.childElementCount === 1) excluded.append(element("p", "No other candidates were recorded."));
-  area.append(reviewButton("Apply evidence changes", () => {
+  const apply = reviewButton("Apply evidence changes", () => {
     const changes = {};
     for (const [pid, input] of boxes) if (input.checked !== selected.has(pid)) changes[pid] = input.checked;
     const order = [...area.querySelectorAll(".review-row")].map(card => card.dataset.pid).filter(id => boxes.get(id).checked);
     return save("evidence", {changes, order});
-  }, true));
+  }, true);
+  apply.dataset.apply = "";
+  area.append(apply);
 }
 
 function reviewHistory(panel, data, fetchVersion, save) {

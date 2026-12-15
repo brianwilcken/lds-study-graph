@@ -2,7 +2,9 @@
 
 [Workspace design](design.md#guided-walkthroughs) · [Decision](research-ledger.md#entry-076) · [Implementation stories](stories/walkthrough.md)
 
-**Planned after evidence review and revision.** The opening tour teaches one
+[Try the walkthroughs](../guides/workspace.md#help-and-guided-walkthroughs) · D076–D081
+
+The opening tour teaches one
 research skill throughout the investigation. A reader should be able to follow
 a claim back to the words that support it and open a new question without
 losing the original.
@@ -38,7 +40,8 @@ resume at the same lesson and step.
 ## Opening tour script
 
 The middle column tells PONDER what to display automatically. The last column
-is draft text for the researcher. The two practice steps teach actions the
+illustrates the instructions. The [lesson catalog](../../scraper/study_ui/tutorials.json)
+contains the current text. The two practice steps teach actions the
 reader can repeat on their own research.
 
 | Step | Page and highlighted target | Bubble |
@@ -105,3 +108,28 @@ the bubble when the viewport changes. On small screens, dock it clear of the
 target. Support keyboard navigation, visible focus, screen reader announcements
 and reduced motion. For graph targets, select the matching text item in the
 evidence selector as an alternative to pointing at the canvas.
+
+## Recording notes
+
+The [demonstration recording](../../scraper/study_ui/static/alma.json)
+was prepared on 14 December 2026 from the public Book of Mormon collection
+in a separate research database. The broad question initially missed Alma
+32:34. To include it, we took the first five matches for “faith is not to
+have a perfect knowledge of things” and used them for Low graph exploration
+and commentary on the original question. These are curated results. A live
+Ask can return different passages and commentary.
+
+The recording includes Alma 32:34–38 with two neighboring excerpts on each
+side, the relationship from the seed to faith in verse 30, and two Delve
+branches. Both found Alma 32:38–42 at different ranks. The review lesson
+includes Alma 12:11–14 after a relevance score of 1/5. The recorded revision
+illustrates how a passage can be available to the model without being cited.
+The tree lesson adds a sample child to illustrate restoring a subtree. The
+library notes and their address are fictional.
+
+The workspace loads a fresh copy of its static markup for each replay.
+The demonstration disables live startup and network requests inside the
+frame. Each step rebuilds the view using recorded identities. When changing
+a lesson, keep stable step IDs and increase its version for incompatible
+changes. Run the [browser checks](../guides/workspace.md#verify-d081)
+after editing workspace controls or refreshing the recording.

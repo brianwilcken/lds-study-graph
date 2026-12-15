@@ -9,7 +9,7 @@ from fastapi import HTTPException
 import requests
 
 from scraper.import_store import import_root, source_titles
-from scraper.study_ui import audit, auth, branches, document_access, locations, retrieval
+from scraper.study_ui import audit, auth, branches, document_access, locations, retrieval, source_catalog
 
 _LOG = logging.getLogger(__name__)
 
@@ -68,18 +68,23 @@ def authorized_scope(snapshot, start, user, *, graph=False):
             raise locations._unavailable()
         allowed[identifier] = doc
     access = document_access.Access.from_settings(owner, {"documents": allowed})
-    collections = [key for key in settings["collections"] if key in retrieval.COLLECTIONS
-                   and (key != "imported" or user["role"] == "elevated")]
+
+    def permitted(key):
+        if retrieval.is_import(key):
+            return user["role"] == "elevated"
+        return key in retrieval.COLLECTIONS
+
+    collections = [key for key in settings["collections"] if permitted(key)]
     omitted = len(selected) - len(documents) + len(settings["collections"]) - len(collections)
     graph_collections = [key for key in settings.get("graph_collections", []) if expand
-                         and key in retrieval.COLLECTIONS and (cross or key in collections)
-                         and (key != "imported" or user["role"] == "elevated")]
+                         and permitted(key) and (cross or key in collections)]
     return Scope(collections, documents, access, omitted, graph_collections, graph_docs)
 
 
 def _corpus(scope, ready):
-    collections = [key for key in scope.collections if key in ready]
-    filters = [{"must": [{"key": "collection", "match": {"any": collections}}]}] if collections else []
+    requested = retrieval.expand_imports(scope.collections, ready)
+    collections = [key for key in requested if key in ready]
+    filters = retrieval.central_filters(collections)
     # Keep IDs paired with their authorized revisions, even before ranking.
     for identifier, doc in scope.documents.items():
         filters.append({"must": _match(collection="personal", document_id=identifier,
@@ -89,18 +94,18 @@ def _corpus(scope, ready):
 
     def accepts(row):
         if row["collection"] != "personal":
-            return row["collection"] in collections
+            return source_catalog.source_key(row["collection"], row.get("document_id")) in collections
         doc = scope.documents.get(row.get("document_id"))
         return doc and row["source_revision"] == doc["revision"]
 
     return {"should": filters}, accepts, {"collections": collections, "documents": list(scope.documents),
-                                          "omitted": scope.omitted + len(scope.collections) - len(collections)}
+                                          "omitted": scope.omitted + len(requested) - len(collections)}
 
 
 def _local(snapshot, branch, user, ready):
     start = branch["start"]
     source, collection = start["source"], start["collection"]
-    if collection != "personal" and collection not in ready:
+    if collection != "personal" and source_catalog.source_key(collection, source.get("document_id")) not in ready:
         raise retrieval.RetrievalUnavailable("The starting collection is unavailable.")
     owner = "talk_id" if collection == "general-conference" else "document_id"
     chunks = None
@@ -225,6 +230,34 @@ async def _counterarguments(snapshot, branch, user, scope, ready, deadline, canc
     return result
 
 
+async def references(branch, scope, ready, deadline):
+    """Search the current question independently of the starting quotation."""
+    step = {"route": "reference", "started_at": audit.now(), "outcome": "complete"}
+    hits = []
+    try:
+        async with asyncio.timeout(deadline - monotonic()):
+            ids = await asyncio.to_thread(source_catalog.scripture_ids, branch.get("question", ""),
+                                          set(scope.collections).intersection(ready))
+            if not ids:
+                return []
+            step["scope"] = {"requested": len(ids)}
+            with requests.Session() as session:
+                session.trust_env = False
+                points = await asyncio.to_thread(retrieval.reference_points, session, ids, deadline=deadline)
+            for rank, point in enumerate(points, 1):
+                row = point["payload"]
+                if row.get("source_revision"):
+                    hits.append((row, {"route": "reference", "rank": rank, "point_id": str(point["id"])}))
+            if len(hits) < len(ids):
+                step["outcome"] = "partial"
+    except (TimeoutError, requests.Timeout):
+        step["outcome"] = "timeout"
+    except retrieval._SERVICE_ERRORS:
+        step["outcome"] = "unavailable"
+    step.update(ended_at=audit.now(), count=len(hits))
+    return [(step, hits)]
+
+
 async def search(snapshot, branch, user, scope, *, ready=None, deadline=None, cancelled=None):
     settings = branch["retrieval"]["effective"]
     deadline = deadline or monotonic() + settings["time_limit_seconds"]
@@ -232,26 +265,30 @@ async def search(snapshot, branch, user, scope, *, ready=None, deadline=None, ca
     record = {"revision_id": branch["revision_id"], "started_at": audit.now(),
               "counterarguments": branch.get("counterarguments", False),
               "input_version": audit.version(start), "matches": [], "passages": []}
+    direct = []
     with document_access.watch(scope.access):
         try:
             async with asyncio.timeout(deadline - monotonic()):
                 if ready is None:
                     ready = (await asyncio.to_thread(retrieval.ready_collections)
                              if scope.collections or start["collection"] != "personal" else set())
+                direct = await references(branch, scope, ready, deadline)
                 vectors = await asyncio.to_thread(_encode, start, deadline, cancelled)
         except (TimeoutError, requests.Timeout):
             record["error"] = "timeout"
         except retrieval._SERVICE_ERRORS:
             record["error"] = "unavailable"
         if "error" in record:
-            return record | {"status": "failed", "ended_at": audit.now(), "operations": []}
+            record["matches"], record["passages"] = _merge(snapshot, direct)
+            return record | {"status": "partial" if record["matches"] else "failed",
+                             "ended_at": audit.now(), "operations": [step for step, _ in direct]}
         record["encoding"] = {**retrieval._MODEL_METADATA, "dense_model_digest": vectors[2],
                               "method": "reciprocal rank fusion" if vectors[1]["indices"] else "dense"}
         queries = [_route(name, deadline, snapshot, branch, user, scope, ready, vectors)
                    for name in ("local", "corpus")]
         if branch.get("counterarguments"):
             queries.append(_counterarguments(snapshot, branch, user, scope, ready, deadline, cancelled))
-        results = await asyncio.gather(*queries)
+        results = direct + await asyncio.gather(*queries)
     record["operations"] = [step for step, hits in results]
     record["matches"], record["passages"] = _merge(snapshot, results)
     completed = sum(op["outcome"] == "complete" for op in record["operations"])

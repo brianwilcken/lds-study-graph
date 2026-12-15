@@ -6,7 +6,7 @@ function branchLink(sessionId, branchId) {
 
 function inheritedSettings(parent, parentQuestion, showRetrieval = false) {
   const settings = parent.settings;
-  const names = (ids) => (ids || []).map(id => collectionNames[id] || id);
+  const names = (ids) => (ids || []).map(id => settings.import_titles?.[id] || collectionNames[id] || id);
   const documents = (docs) => Object.values(docs || {}).map(doc => doc.title);
   const sources = [...names(settings.collections), ...documents(settings.documents)];
   const graph = [...names(settings.graph_collections), ...documents(settings.graph_documents)];
@@ -258,37 +258,61 @@ function searchButton(session, edit) {
     stop.hidden = true;
   }
 
-  async function monitor(reopened) {
+  // A lost launch response is ambiguous. Check this revision without
+  // submitting another investigation or replacing a different open page.
+  async function monitor(uncertain = false) {
     if (!current() || !busy) return;
     try {
       const info = await request(path + "/progress");
       if (!current() || !busy) return;
-      if (info.running) {
-        stop.hidden = false;
-        status.textContent = [
-          info.phase, info.hop && "Hop " + info.hop,
-          info.batches && info.completed + "/" + info.batches + " batches",
-          Number.isInteger(info.workers) && info.workers > 0 && info.workers + " in progress",
-        ].filter(Boolean).join(" · ");
-      } else if (reopened) {
-        const latest = await request(path);
-        if (current() && latest.status !== "running") return openEvidence(session.session_id);
+      if (!info.running || info.revision_id !== revision.revision_id) {
+        if (uncertain) {
+          const latest = await request(path);
+          if (!current() || !busy) return;
+          if (latest.revision_id === revision.revision_id && latest.status === "pending") {
+            pending(false);
+            status.textContent = "The branch is saved, but the search didn’t start. Try again.";
+            return;
+          }
+        }
+        busy = false;
+        return openEvidence(session.session_id);
       }
+      stop.hidden = !info.can_stop;
+      status.textContent = [
+        info.phase, info.hop && "Hop " + info.hop,
+        info.batches && info.completed + "/" + info.batches + " batches",
+        Number.isInteger(info.workers) && info.workers > 0 && info.workers + " in progress",
+      ].filter(Boolean).join(" · ");
+      uncertain = false;
     } catch (error) {
-      status.textContent = error.message;
+      if (!current() || !busy) return;
+      if (error.status && error.status < 500 && error.status !== 429) {
+        status.textContent = error.message;
+        return;
+      }
+      status.textContent = "Reconnecting to check this branch. You can also reopen it from History.";
     }
-    if (current() && busy) setTimeout(() => monitor(reopened), 900);
+    if (current() && busy) setTimeout(() => monitor(uncertain), 1000);
   }
 
   async function start(full) {
+    if (busy) return;
     pending(true);
-    status.textContent = session.start.kind ? "Investigating the selected connection…" : "Searching the original section and selected sources…";
+    status.textContent = full ? "Starting Delve…" : "Starting passage search…";
+    const body = full ? { ...revision, prior_version: chosenPrior() } : revision;
     try {
-      if (full) setTimeout(() => monitor(false), 250);
-      await request(path + (full ? "/run" : "/search"), full ? { ...revision, prior_version: chosenPrior() } : revision);
+      const result = await request(path + (full ? "/run" : "/search") + "?background=true", body);
+      if (!current()) return;
+      if (result.status === "running") return monitor();
       busy = false;
-      if (current()) await openEvidence(session.session_id);
+      return openEvidence(session.session_id);
     } catch (error) {
+      if (!current()) return;
+      if (!error.status || error.status >= 500) {
+        status.textContent = "Checking whether the search started…";
+        return monitor(true);
+      }
       status.textContent = error.message;
       pending(false);
     }
@@ -307,7 +331,7 @@ function searchButton(session, edit) {
   };
   if (session.status === "running") {
     pending(true);
-    queueMicrotask(() => monitor(true));
+    queueMicrotask(() => monitor());
   } else if (queuedDelve === session.revision_id) {
     queuedDelve = null;
     queueMicrotask(() => { if (current()) run.click(); });
@@ -339,6 +363,7 @@ function renderReview(session, numbers) {
   const list = element("ol");
   for (const item of items.sort((a, b) => (b.score || 0) - (a.score || 0))) {
     const row = element("li");
+    row.dataset.pid = item.id;
     if (item.relationship) row.append(element("strong", item.relationship.join(" → ") + " "));
     for (const pid of item.evidence || [item.id]) {
       const ref = record.decisions[pid].reference;
@@ -358,10 +383,10 @@ function renderMatches(session, numbers) {
   const matched = new Set();
   if (!record) return matched;
   const local = record.operations.find(op => op.route === "local");
-  const names = { local: local?.scope?.window_chunks ? "Nearby passages" : "Same section",
+  const names = { reference: "Scripture reference", local: local?.scope?.window_chunks ? "Nearby passages" : "Same section",
     corpus: "Selected sources", counterarguments: "Counterarguments", claim: "Claim", support: "Original wording" };
   const outcomes = record.operations.map(op => {
-    const result = op.outcome === "complete" ? String(op.count) : op.outcome === "timeout" ? "timed out" : "unavailable";
+    const result = op.outcome === "complete" ? String(op.count) : op.outcome === "partial" ? op.count + " of " + op.scope.requested : op.outcome === "timeout" ? "timed out" : "unavailable";
     const via = numbers.has(op.via) ? " from passage " + numbers.get(op.via) : "";
     return names[op.route] + via + " · " + result + (op.scope?.omitted ? " (some sources unavailable)" : "");
   });

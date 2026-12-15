@@ -353,4 +353,5 @@ class Exploration:
             "deadline": "Exploration reached its time limit.",
             "stopped": "Exploration stopped.",
         }.get(reason, "")
+        notice = " ".join(filter(None, [result.get("graph_notice"), notice]))
         return result | {"graph_notice": notice, "exploration_reason": reason}

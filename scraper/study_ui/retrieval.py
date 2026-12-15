@@ -48,6 +48,7 @@ COLLECTIONS = {
 }
 _EMBEDDING_ENDPOINTS = embedding_endpoints((*EMBEDDING_PRIMARY, *EMBEDDING_FALLBACK))
 _DIRECT_LIMIT = 8
+_REFERENCE_LIMIT = 24
 _EXPANSION_LIMIT = 6
 _SERVICE_ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError)
 _LOG = logging.getLogger(__name__)
@@ -130,15 +131,45 @@ def ready_collections() -> frozenset[str]:
         raise RetrievalUnavailable("Source availability could not be verified. Check Neo4j and Qdrant.") from exc
 
 
-def _source_filter(collections: list[str], document_ids: list[str]) -> dict:
-    if "personal" in collections or not (collections or document_ids):
+def is_import(key: str) -> bool:
+    return key == "imported" or key.startswith("imported:")
+
+
+def expand_imports(keys, ready) -> list[str]:
+    # Resolve the legacy group selector before saving the scope or querying either store.
+    if "imported" not in keys:
+        return list(keys)
+    imports = sorted(key for key in ready if is_import(key))
+    return list(dict.fromkeys(key for selected in keys
+                              for key in (imports if selected == "imported" and imports else [selected])))
+
+
+def ready_scope(keys, ready) -> list[str]:
+    return [key for key in expand_imports(keys, ready) if key in ready]
+
+
+def central_filters(collections: list[str]) -> list[dict]:
+    if "personal" in collections or "imported" in collections:
         raise ValueError("A scoped selection is required for passage search")
-    central = {"must": [{"key": "collection", "match": {"any": collections}}]}
-    if not document_ids:
-        return central
-    private = {"must": [{"key": "collection", "match": {"value": "personal"}},
-                        {"key": "document_id", "match": {"any": document_ids}}]}
-    return {"should": [central, private]} if collections else private
+    central = [key for key in collections if not is_import(key)]
+    imported = [key.removeprefix("imported:") for key in collections if is_import(key)]
+    filters = []
+    if central:
+        filters.append({"must": [{"key": "collection", "match": {"any": central}}]})
+    if imported:
+        filters.append({"must": [{"key": "collection", "match": {"value": "imported"}},
+                                 {"key": "document_id", "match": {"any": imported}}]})
+    return filters
+
+
+def _source_filter(collections: list[str], document_ids: list[str]) -> dict:
+    filters = central_filters(collections)
+    if document_ids:
+        filters.append({"must": [{"key": "collection", "match": {"value": "personal"}},
+                                 {"key": "document_id", "match": {"any": document_ids}}]})
+    if not filters:
+        raise ValueError("A scoped selection is required for passage search")
+    return filters[0] if len(filters) == 1 else {"should": filters}
 
 
 def encode_query(session, question, *, deadline=None, cancelled=None):
@@ -186,21 +217,75 @@ def query_points(session, query, *, deadline=None):
     return response.json()["result"]["points"]
 
 
+def reference_points(session, ids, *, deadline=None):
+    """Fetch by manifest ID, then verify live identity, scope and publication."""
+    if not ids:
+        return []
+    document_access.check()
+    ordered = list(ids)[:_REFERENCE_LIMIT]
+    response = session.post(f"{_index_url()}/points", json={"ids": ordered, "with_payload": True},
+                            timeout=_timeout(deadline))
+    response.raise_for_status()
+    document_access.check()
+    found = {}
+    for point in response.json()["result"]:
+        pid, row = str(point["id"]), point["payload"]
+        if (pid in ids and ids[pid] == row["collection"] and row.get("chunk_id") == pid
+                and row["kind"] == "scripture" and not row.get("section_archived")):
+            found[pid] = point | {"explicit_reference": True}
+    return [found[pid] for pid in ordered if pid in found]
+
+
 def _retrieve(session: requests.Session, question: str, collections: list[str],
               document_ids: list[str] | None = None) -> list[dict]:
     source_filter = _source_filter(collections, document_ids or [])
     source_filter["must_not"] = [{"key": "section_archived", "match": {"value": True}}]
-
-    dense, sparse, _ = encode_query(session, question)
-    query = passage_query(dense, sparse, source_filter, _DIRECT_LIMIT)
-    audit.report("search_settings", settings={
-        "method": "reciprocal rank fusion" if "prefetch" in query else "dense",
-        "prefetch_limit": query["prefetch"][0]["limit"] if "prefetch" in query else None,
-    })
     try:
+        dense, sparse, _ = encode_query(session, question)
+        query = passage_query(dense, sparse, source_filter, _DIRECT_LIMIT)
+        audit.report("search_settings", settings={
+            "method": "reciprocal rank fusion" if "prefetch" in query else "dense",
+            "prefetch_limit": query["prefetch"][0]["limit"] if "prefetch" in query else None,
+        })
         return query_points(session, query)
     except _SERVICE_ERRORS as exc:
+        if isinstance(exc, RetrievalUnavailable):
+            raise
         raise RetrievalUnavailable("Passage search is unavailable. Check Qdrant and try again.") from exc
+
+
+def _ranked_points(session, question, collections, document_ids):
+    notices = []
+    try:
+        ids = source_catalog.scripture_ids(question, collections)
+    except _SERVICE_ERRORS:
+        _LOG.warning("Scripture manifest unavailable", exc_info=True)
+        ids = {}
+        notices.append("Direct scripture lookup was unavailable.")
+    exact = []
+    if ids:
+        try:
+            exact = reference_points(session, ids)
+        except _SERVICE_ERRORS:
+            _LOG.warning("Scripture lookup unavailable", exc_info=True)
+        if len(exact) < len(ids):
+            notices.append(f"Direct scripture lookup returned {len(exact)} of {len(ids)} requested passages.")
+        audit.report("search_settings", settings={"reference_matches": len(exact), "reference_requested": len(ids),
+                                                  "passage_limit": max(_DIRECT_LIMIT, len(exact))})
+    if len(exact) >= _DIRECT_LIMIT:
+        audit.report("search_settings", settings={"method": "scripture reference only"})
+        return exact, notices
+    try:
+        points = _retrieve(session, question, collections, document_ids)
+    except RetrievalUnavailable:
+        if not exact:
+            raise
+        audit.report("search_settings", settings={"method": "scripture reference only"})
+        notices.append("Similarity search was unavailable. Showing direct scripture matches.")
+        return exact, notices
+    seen = {str(p["id"]) for p in exact}
+    other = [p for p in points if str(p["id"]) not in seen]
+    return exact + other[:_DIRECT_LIMIT - len(exact)], notices
 
 
 def _source(payload: dict) -> dict:
@@ -266,12 +351,12 @@ class EvidenceGraph:
         self.paths = {}
 
     def load_titles(self):
-        if "imported" in self.collections:
+        if any(map(is_import, self.collections)):
             self.titles = source_titles(import_root())
 
     def permits(self, excerpt: dict) -> bool:
         if excerpt["collection"] != "personal":
-            return excerpt["collection"] in self.collections
+            return source_catalog.source_key(excerpt["collection"], excerpt.get("document_id")) in self.collections
         document = self.documents.get(excerpt.get("document_id"))
         return bool(document and document["revision"] == excerpt.get("source_revision"))
 
@@ -370,11 +455,12 @@ def lookup(question: str, collections: list[str], expand: bool, *,
     if not collections and not documents:
         return result, []
     audit.report("search_settings", settings={"passage_limit": _DIRECT_LIMIT})
-    titles = source_titles(import_root()) if "imported" in collections else {}
+    titles = source_titles(import_root()) if any(map(is_import, collections)) else {}
     personal_titles = {key: doc["title"] for key, doc in (documents or {}).items()}
     with requests.Session() as session:
         session.trust_env = False
-        points = _retrieve(session, question.strip(), collections, list(personal_titles))
+        points, notices = _ranked_points(session, question.strip(), collections, list(personal_titles))
+        result["graph_notice"] = " ".join(notices)
     hits = []
     for point in points:
         payload = point["payload"]
@@ -385,9 +471,11 @@ def lookup(question: str, collections: list[str], expand: bool, *,
                 if doc.get("graph_ready"):
                     hits.append({"id": str(point["id"]), "chunk_id": payload["chunk_id"],
                                  "document_id": payload["document_id"]})
-        elif payload["collection"] in collections:
+        elif source_catalog.source_key(payload["collection"], payload.get("document_id")) in collections:
             passage_id = str(point["id"])
             result["passages"].append(_passage(passage_id, payload, "search", titles))
+            if point.get("explicit_reference"):
+                result["passages"][-1]["explicit_reference"] = True
             hits.append({"id": passage_id, **{k: payload.get(k) for k in ("chunk_id", "talk_id", "start", "end")}})
     return result, hits
 

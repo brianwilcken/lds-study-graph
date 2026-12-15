@@ -7,6 +7,107 @@ to guide your inquiry. You can revisit any step as the evidence changes.
 The existing `lds-study-graph` checkout, service names and account database
 remain in use.
 
+## Help and guided walkthroughs
+
+Choose **Help & Tutorials** in the workspace header. Start **Getting started
+with PONDER** for a five-minute investigation of Alma 32. New accounts also
+get a one-time invitation. **Explore on my own** dismisses it. You can come
+back through Help whenever you like.
+
+While **Demonstration** is visible, the example uses saved public passages
+and fictional library notes. Follow the highlighted citation and try **Run
+Delve**. Neither action submits research. PONDER saves your invitation
+choice and lesson progress to your account. It leaves your own draft,
+history, source selections and library alone.
+
+- **Next** opens the next view. **Back** reconstructs the previous step.
+  On a practice step, try the highlighted action or choose **Show me**.
+- **Pause** returns you to work. Open Help on any device signed into the
+  same account and choose **Resume**. Your live draft stays on its device.
+- **Exit tour** or Escape ends the lesson. **Restart** begins at step one.
+  **Finish** marks it complete and makes **Replay** available.
+- If a step fails to load, choose **Retry**, **Skip step** or **Exit tour**.
+  If a saved step has changed, Help offers a restart.
+- Use Tab and Shift+Tab to move between the example and the controls.
+  Use Enter to activate a button. The graph has a keyboard-accessible
+  **Explore the saved evidence** list. Long passages scroll within their highlight.
+
+Each shorter lesson has its own progress. You can start any of them first.
+
+| Lesson | Time | Try it |
+| --- | --- | --- |
+| Investigating a passage | 2 min | Follow a citation into context and open a branch. |
+| Understanding the knowledge graph | 3 min | Select faith and trace a shared passage to its starting excerpt. |
+| Investigating a relationship | 2 min | Check an arrow against the words of verse 30. |
+| Managing a research tree | 2 min | Remove a branch and restore its subtree. |
+| Reviewing evidence selection | 3 min | Include an excluded excerpt and compare two answers. |
+| Working with private collections | 3 min | Simulate an import and limit a question to the example notes. |
+
+### Verify D076
+
+Start from an empty account, then try with a saved investigation open.
+The same Alma example should play without inference. Check the network
+requests during practice. Only static assets and `/api/tutorials` are needed.
+Check that History and My library are unchanged after replay.
+
+### Verify D077
+
+Advance past the graph to the Delve dialog, go back, and resize the
+window. The highlight should follow each target. Block the recording
+request in browser developer tools and restart. Unblock it and choose
+**Retry**. Also try **Skip step** and exiting while the example loads.
+
+### Verify D078
+
+Type a draft and change a source before starting. Use **Show me** on
+steps 6 and 9. Replay using the citation and **Run Delve**. Both routes
+should reveal Alma 32:34 in context and the same follow-up branch.
+Inspect the exclusion and both contributing branches, then finish at
+My library. Check the original draft and sources.
+
+### Verify D079
+
+Dismiss the invitation on a new account. Sign in again and start from Help.
+Pause on step 7 and resume on a second device. Check the same step opens
+without the draft. Sign in as a different researcher and check that the
+first account's progress is absent.
+
+### Verify D080
+
+Start each short lesson from Help. Pause, resume and restart independently.
+Try removing and restoring the example subtree, revising commentary and
+importing the example URL. On exit, verify the original page, selection
+and scroll position. Replay to see the original example each time.
+
+### Verify D081
+
+Use the keyboard alone with a screen reader. Check the step number,
+title and instructions, then Tab to the highlighted control. Test the graph
+list and the Delve dialog. Verify Escape restores focus. Try reduced motion,
+a narrow screen, rotation and browser zoom. Check that the controls and
+target remain reachable.
+
+Chromium kept the citation and Run Delve targets clear of the bubble
+when zooming from 100% to 250% and back during steps 6 and 9. The
+browser suite also covers phone widths down to 320 CSS pixels and a
+landscape viewport of 760 by 360.
+
+The Chromium and Orca 46.1 check on 14 December 2026 used Orca's speech
+output log. It confirmed spoken step numbers, headings and instructions,
+the Delve dialog and **Run Delve** button, and the graph selector with its
+selected passage. This check covered generated announcements only. Audio
+playback and other screen readers remain unverified.
+
+For repeatable checks with isolated accounts, install Playwright and
+Chromium in the development environment. Set `PONDER_CHROMIUM` if using
+a separate Chromium executable.
+
+```bash
+.venv/bin/python -m pip install playwright
+.venv/bin/python -m playwright install chromium
+PONDER_BROWSER_TESTS=1 .venv/bin/python -m pytest -q tests/test_tutorials.py tests/test_tutorial_browser.py
+```
+
 ## Start live search
 
 ### Hosted workspace
@@ -57,6 +158,13 @@ fails, a fallback can supply dense embeddings when its model digest
 matches the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. The workspace displays those matches
 before looking up connections in Neo4j.
+
+For a specific scripture passage, use the book and chapter, for example
+**Zechariah chapter 8**, **3 Nephi 11:1–8** or **D&C 107:22–24**. Ask and
+Delve look up references in the current question within your checked sources.
+Ask puts the matching passages first and fills any remaining space in the
+usual eight results by similarity. A long reference can return up to 24
+passages. Delve records the direct matches under **Scripture reference**.
 
 Under **Search sources**, select individual searchable documents from
 **My library** or **Shared with me** to include them alongside central sources.
@@ -775,6 +883,18 @@ boundaries, timeouts, and revoked grants, run
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k delve
 ```
 
+### Following a running Delve
+
+**Run Delve** and **Find passages only** start work on the server. You
+can leave the page or reload it. To return, open the original Ask in
+**History** and select the same branch in **Research tree**. PONDER
+resumes progress updates and opens the saved result when the run ends.
+A brief connection failure can show **Reconnecting** while the work
+continues. Check the existing branch before starting another one.
+
+**Stop** ends a full Delve early and preserves completed work. A server
+restart can interrupt a running branch. Reopen it to see any saved results.
+
 ### Verify D018
 
 1. Ask “What does Alma 32 teach about faith and planting a seed?” with
@@ -985,8 +1105,13 @@ decisions, launch versions and result differences.
 2. Review any **Unaddressed** rows. A citation alone or an omission leaves
    that item open for your judgment. The checklist records explicit model
    assessments and cannot establish that the explanation is correct.
-3. Revise and reopen the first version's checklist. No additional answer is
-   generated to repair omissions.
+3. Revise and reopen the first version's checklist. Opening an existing
+   version never triggers generation. While drafting a new answer, PONDER
+   can ask once for further analysis if a substantial question received only
+   a short treatment or if direct scripture matches or selected 5/5 passages
+   went unexplained. The model uses the same evidence. Any gaps left after
+   that attempt remain visible. An explicit request for a brief answer
+   bypasses the length check.
 
 ### Verify D029
 
@@ -1113,7 +1238,20 @@ a model. Repeat publication of the same mapping is idempotent.
 
 The source picker lists central collections after their passages are indexed in Qdrant
 and their extraction is published in Neo4j. Check the **Imports** page for
-queued material. Use the [indexing command](qdrant.md)
+queued material. With elevated access, return from **Imports** to **Ask**
+and scroll down to **Search sources → Imported files**. Each completed
+upload appears under its own title. An unfinished upload affects only
+that file. Prepared collections such as the historical conference reports
+still require the complete collection.
+
+To check a single book, choose **Clear** for Central sources and Imported
+files. Leave any personal or shared documents unchecked, select the book
+and keep **Follow connections into other sources** off. Check the passage
+links and the source list in History. Changing a title in Imports updates
+the picker when you return to Ask. Saved searches retain the titles they
+had when you submitted them.
+
+For a new installation, use the [indexing command](qdrant.md)
 to populate Qdrant and the [graph import](neo4j.md) to load Neo4j.
 Live results display source text, relationship evidence, and links to the
 original publications. The live graph inspector is read-only.
