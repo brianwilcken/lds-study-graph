@@ -57,7 +57,7 @@ def build(db, session_id, owner, root):
     tree = branches.tree(db, session_id, owner)
     result = root["result"]
     contribute(tree["root"], result, result["graph"],
-               {p["id"]: [{"route": p["origin"]}] for p in result["passages"]})
+               {p["id"]: [{"route": p["origin"]}] for p in result["passages"] if "included" not in root or p["id"] in root["included"]})
     for entry in tree["branches"]:
         if entry["status"] == "pending":
             continue
@@ -70,6 +70,11 @@ def build(db, session_id, owner, root):
         routes = {m["passage_id"]: m["routes"] for m in search["matches"]}
         if search.get("seed_id"):
             routes[search["seed_id"]] = [{"route": "start"}]
+        if "evidence_changed" in snapshot:
+            routes = {pid: path for pid, path in routes.items() if pid in snapshot["included"]}
+            for pid, chosen in snapshot.get("manual", {}).items():
+                if chosen:
+                    routes.setdefault(pid, [{"route": "manual"}])
         result = snapshot["result"]
         graph = result["graph"] if search.get("mode") == "delve" else {"nodes": [], "edges": []}
         contribute(entry, result, graph, routes)

@@ -2,10 +2,10 @@
 
 [Documentation](../../README.md#delve) · [Design](../design.md) · [Decision record](../research-ledger.md#delve-design-record) · [Acceptance scenarios](../design.md#acceptance-scenarios)
 
-Each checkbox represents one implementation and review. The numbers give
-a suggested delivery order. **Needs**
-lists direct prerequisites, so work on one area can proceed independently once
-its prerequisites are met. Keep IDs stable when refining the plan.
+Each checkbox represents one implementation and review. Follow checklist order
+for the suggested sequence. **Needs** lists direct prerequisites. IDs stay
+stable as the plan changes. The guided walkthroughs, D076–D081, follow D036
+and precede D037 in this sequence.
 
 | Stories | Milestone | What a researcher can verify |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ its prerequisites are met. Keep IDs stable when refining the plan.
 | D006–D014 | [Private libraries and source context](sources.md) | Search an authorized collection and read the surrounding passage. |
 | D015–D024 | [Starting a Delve](branching.md) | Investigate passages, entities, and claims without losing the original question. |
 | D025–D036 | [Evidence review and revision](review.md) | Change evidence and decide what to revisit downstream. |
+| D076–D081 | [Guided walkthroughs](walkthrough.md) | Practice in a recorded investigation, pause and resume without changing personal research. |
 | D037–D043 | [Notes, pins, and synthesis](synthesis.md) | Combine selected evidence into findings that survive later edits. |
 | D044–D052 | [Sharing and peer review](collaboration.md) | Share selected work and exchange changes without giving up ownership. |
 | D053–D066 | [Historical provenance and authority](provenance.md) | Verify attributions before using them to interpret a doctrinal claim. |
@@ -48,6 +49,9 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - **History.** Save stable input and output references from the first story
   that creates them. Keep the branch tree, evidence dependencies, and corpus
   graph distinct. Protect original citations during migrations and retries.
+- **Guided walkthroughs.** The [tutorials](../walkthrough.md) replay demonstration
+  data in the workspace. Keep live research and processing isolated from tutorial
+  actions. New research features can add focused lessons as they become available.
 - **Historical provenance.** The metadata audit can begin after [D013](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits). Keep authority-based
   interpretation disabled until [D066](provenance.md#d066-enable-verified-interpretation-in-delve). Branching, synthesis, and publication
   can proceed without that interpretation.
@@ -92,18 +96,27 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Evidence review and revision
 
-- [ ] [D025 Inspect excluded candidates](review.md#d025-inspect-excluded-candidates)
-- [ ] [D026 Decide which evidence belongs in a branch](review.md#d026-decide-which-evidence-belongs-in-a-branch)
-- [ ] [D027 Revise only the commentary](review.md#d027-revise-only-the-commentary)
-- [ ] [D028 Check whether selected passages were discussed](review.md#d028-check-whether-selected-passages-were-discussed)
-- [ ] [D029 Compare and restore commentary](review.md#d029-compare-and-restore-commentary)
-- [ ] [D030 Choose whether to supply prior analysis](review.md#d030-choose-whether-to-supply-prior-analysis)
-- [ ] [D031 See which conclusions a change may affect](review.md#d031-see-which-conclusions-a-change-may-affect)
-- [ ] [D032 Accept selected parent updates](review.md#d032-accept-selected-parent-updates)
-- [ ] [D033 Re-explore one branch](review.md#d033-re-explore-one-branch)
-- [ ] [D034 Re-explore only affected descendants](review.md#d034-re-explore-only-affected-descendants)
-- [ ] [D035 Compare a corrected source](review.md#d035-compare-a-corrected-source)
-- [ ] [D036 Adopt a source correction selectively](review.md#d036-adopt-a-source-correction-selectively)
+- [x] [D025 Inspect excluded candidates](review.md#d025-inspect-excluded-candidates) · [Test it](../../guides/workspace.md#verify-d025)
+- [x] [D026 Decide which evidence belongs in a branch](review.md#d026-decide-which-evidence-belongs-in-a-branch) · [Test it](../../guides/workspace.md#verify-d026)
+- [x] [D027 Revise only the commentary](review.md#d027-revise-only-the-commentary) · [Test it](../../guides/workspace.md#verify-d027)
+- [x] [D028 Check whether selected passages were discussed](review.md#d028-check-whether-selected-passages-were-discussed) · [Test it](../../guides/workspace.md#verify-d028)
+- [x] [D029 Compare and restore commentary](review.md#d029-compare-and-restore-commentary) · [Test it](../../guides/workspace.md#verify-d029)
+- [x] [D030 Choose whether to supply prior analysis](review.md#d030-choose-whether-to-supply-prior-analysis) · [Test it](../../guides/workspace.md#verify-d030)
+- [x] [D031 See which conclusions a change may affect](review.md#d031-see-which-conclusions-a-change-may-affect) · [Test it](../../guides/workspace.md#verify-d031)
+- [x] [D032 Accept selected parent updates](review.md#d032-accept-selected-parent-updates) · [Test it](../../guides/workspace.md#verify-d032)
+- [x] [D033 Re-explore one branch](review.md#d033-re-explore-one-branch) · [Test it](../../guides/workspace.md#verify-d033)
+- [x] [D034 Re-explore only affected descendants](review.md#d034-re-explore-only-affected-descendants) · [Test it](../../guides/workspace.md#verify-d034)
+- [x] [D035 Compare a corrected source](review.md#d035-compare-a-corrected-source) · [Test it](../../guides/workspace.md#verify-d035)
+- [x] [D036 Adopt a source correction selectively](review.md#d036-adopt-a-source-correction-selectively) · [Test it](../../guides/workspace.md#verify-d036)
+
+### Guided walkthroughs
+
+- [ ] [D076 Replay a demonstration investigation](walkthrough.md#d076-replay-a-demonstration-investigation)
+- [ ] [D077 Guide the reader across workspace views](walkthrough.md#d077-guide-the-reader-across-workspace-views)
+- [ ] [D078 Walk through the Alma investigation](walkthrough.md#d078-walk-through-the-alma-investigation)
+- [ ] [D079 Offer the tour and remember progress](walkthrough.md#d079-offer-the-tour-and-remember-progress)
+- [ ] [D080 Add focused lessons to Help and Tutorials](walkthrough.md#d080-add-focused-lessons-to-help-and-tutorials)
+- [ ] [D081 Verify accessible walkthroughs across devices](walkthrough.md#d081-verify-accessible-walkthroughs-across-devices)
 
 ### Notes, pins, and synthesis
 

@@ -906,6 +906,21 @@ graph, **Delve** for branching from evidence, **Synthesize** for combining
 findings, and **Publish** for preparing scholarly work. The
 [story checklist](stories/README.md) tracks which features are available.
 
+## Entry 076
+
+**December 14, 2026 · Optional guided walkthroughs**
+
+The researcher requested instructional bubbles that explain each control
+and navigate automatically between workspace pages. They accepted a first-use
+invitation, a recorded example using Alma 32, and replayable task-specific
+lessons under **Help & Tutorials**. Replaying saved results lets someone
+with an empty account practice without waiting for inference or adding
+demonstration results to their research.
+
+Schedule the [walkthrough stories](stories/README.md#guided-walkthroughs)
+after evidence review and revision. The [script and lesson durations](walkthrough.md)
+are design proposals. Their clarity and timing still need user testing.
+
 ## Running bibliography
 
 All online sources were consulted on **December 13, 2026**. Claims C01–C10

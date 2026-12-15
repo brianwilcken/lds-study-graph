@@ -934,6 +934,181 @@ after restart, identical names, reversed claims and multiple source versions.
 .venv/bin/python -m pytest -q tests/test_delve_graph.py
 ```
 
+## Evidence review and revision
+
+Open a saved question or completed Delve from **History**. The evidence review
+panel belongs to that branch. An edit creates a revision in the workspace
+database. It leaves the original corpus, other branches and earlier versions
+intact. Open **Compare versions → Revision record** for revision IDs, saved
+decisions, launch versions and result differences.
+
+### Verify D025
+
+1. Run a Delve with a high relevance threshold and a small candidate limit.
+   Open **Choose evidence → Review excluded evidence**.
+2. Check the source, routes, recorded score, model and reason. A candidate cap,
+   duplicate or timeout can explain missing scores. An omission without a
+   reason is not a negative judgment.
+3. Choose **Inspect** and **Context**. A compact reference must resolve to the
+   original edition, offsets and text fingerprint before it can be included.
+   An older record with only an ID may be unavailable. Withdrawing a document
+   grant prevents new reads.
+
+### Verify D026
+
+1. Open the same saved question in two tabs. Clear several checkboxes in
+   **Choose evidence**, restore an excluded passage and choose **Apply evidence changes**.
+   Try a second edit on a Delve, including clearing its starting excerpt.
+2. Check the manual labels, changed connections and **Evidence changed** on a
+   previously answered branch. Read the original commentary and open its
+   citations. No search or generation should start.
+3. Apply a change from the stale tab. Reopen to see the newer decisions before
+   trying again.
+
+### Verify D027
+
+1. On a branch with at least five exclusions, restore five, clear the seed and
+   apply. Choose a model and **Revise commentary**.
+2. Check the resulting citations, coverage and the previous answer under
+   **Compare versions**. This operation uses the exact question, saved excerpts
+   and available retained context. Earlier runs that stored only context IDs
+   cannot supply the missing words without re-exploration.
+3. A model failure or a selection too large to fit leaves the earlier answer
+   available. The controlled tests below check the actual prompt and verify
+   that retrieval and ranking did not run.
+
+### Verify D028
+
+1. Open **Commentary coverage** and follow its paragraph links. Check whether
+   each discussion supports the reported treatment, especially grouped sources.
+   A recorded explanation of irrelevance counts as discussion.
+2. Review any **Unaddressed** rows. A citation alone or an omission leaves
+   that item open for your judgment. The checklist records explicit model
+   assessments and cannot establish that the explanation is correct.
+3. Revise and reopen the first version's checklist. No additional answer is
+   generated to repair omissions.
+
+### Verify D029
+
+1. Request answers from two available models on the same selection. Move a
+   passage up in **Choose evidence**, apply and revise again.
+2. Under **Compare versions**, select the first and latest answers and choose
+   **Compare**. Check both questions, models, coverage, selections and citation
+   buttons. Each citation opens that version's wording.
+3. **Restore this commentary** on the first answer. Check the current evidence
+   order, the difference notice and the intervening versions.
+
+### Verify D030
+
+1. Save a pending child of an answered question. Open **Prior interpretation**,
+   choose a parent version and preview its paragraphs. Run without opting in.
+2. Preview again and check **Supply this interpretation to the next operation
+   only** before revising. Compare the answers and the prior version reference.
+   The next operation starts unchecked, including after synchronization.
+
+### Verify D031
+
+1. Create a child using passage C, another using a different excerpt, and a
+   grandchild using a parent interpretation that discusses C.
+2. Exclude C on the original question. Inspect **Re-explore** on that question
+   and **Review changes** on each child. Follow paragraph, interpretation and
+   discovery links. Compare the operation and revision IDs.
+3. An inherited-only difference requires no rerun. Exposure without citation
+   indicates possible influence. A local discovery can remain relevant even
+   after the parent excludes it.
+
+### Verify D032
+
+1. Add two sources to the parent, remove a locally rediscovered passage and
+   revise the parent answer. In the child, open **Review changes**.
+2. Check only the two additions and **Save decisions**. Confirm the independent
+   discovery, manual choices and earlier parent interpretation remain available.
+   Inspect the revision record. No inference or descendant edit follows.
+3. Try **Keep previous snapshot**. Declined updates remain available to reconsider.
+
+### Verify D033
+
+1. Expand **Re-explore**. Adjust effort or a Delve limit and choose
+   **Re-explore this branch**. Check added, retained and lost passages, the
+   manual decisions and the prior version.
+2. While another run is active, edit evidence in a second tab. The result of
+   the earlier launch is listed separately in **Compare versions**. The newer
+   selection remains current.
+3. Start another run and choose **Stop re-exploration**. Check the stopped
+   result and any evidence already found. An absent new answer leaves the last
+   commentary readable.
+
+### Verify D034
+
+1. With an affected grandchild, unrelated sibling and removed branch, inspect
+   the affected list and the reasons for each entry.
+2. Check **Also re-explore the affected branches below** and launch. Compare
+   each reported outcome to the preview. Each descendant uses its own saved
+   inputs and model. Removed and unaffected branches keep their versions.
+3. Use the controlled failure test below to verify a failed branch leaves its
+   history intact and work continues on the next one.
+
+### Verify D035
+
+1. After a corrected source is indexed, an operator can register the exact
+   correspondence using the [edition mapping procedure](#register-a-corrected-edition).
+2. Reopen an affected investigation. Choose **Source corrections → Compare
+   wording**. Verify the locators, old text and each new span in order. An
+   unresolved match offers no adoption. Recheck access with a withdrawn grant
+   using the isolated test below.
+3. Follow a historical citation. It must show its original wording.
+
+### Verify D036
+
+1. In one branch choose **Adopt correction**. In a sibling choose **Keep
+   original**. Check each revision record for the edition and decision.
+2. Compare the two branches and their earlier versions. Check **Uses of
+   removed evidence** on an answered branch and downstream dependency notices.
+   The existing commentary and citations are unchanged. Choose whether to
+   revise or repeat retrieval.
+
+Run the isolated scenarios for these twelve stories from the project root.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_evidence_review.py
+```
+
+### Register a corrected edition
+
+Use the same workspace database as the web service. Index the corrected
+edition through the normal source pipeline first. Record a JSON array of
+verified mappings. The following example uses illustrative identifiers.
+
+```json
+[
+  {
+    "collection": "book-of-mormon",
+    "old_revision": "original-source-revision",
+    "old": {"chunk_id": "old-chunk", "start": 0, "end": 40},
+    "edition": "Corrected transcription",
+    "new_revision": "new-source-revision",
+    "replacements": [
+      {"chunk_id": "new-chunk-a", "start": 0, "end": 15},
+      {"chunk_id": "new-chunk-b", "start": 0, "end": 28}
+    ]
+  }
+]
+```
+
+```bash
+.venv/bin/python -m scraper.study_ui.corrections edition-mappings.json
+```
+
+Use the indexed collection, source revisions and chunk IDs. Offsets are
+zero-based with an exclusive end, absolute within conference talks and
+relative to the chunk elsewhere. Whole replacement chunks can omit both
+offsets. An optional `text_sha256` checks the exact span. Give a precise old
+span or digest for graph quotations. Use an empty replacement list to mark
+an unresolved public match. For personal sources specify `document_id` on
+the old span and every replacement. The workspace checks access to both.
+The command registers metadata only. It neither imports documents nor calls
+a model. Repeat publication of the same mapping is idempotent.
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant

@@ -285,7 +285,7 @@ function searchButton(session, edit) {
     status.textContent = session.start.kind ? "Investigating the selected connection…" : "Searching the original section and selected sources…";
     try {
       if (full) setTimeout(() => monitor(false), 250);
-      await request(path + (full ? "/run" : "/search"), revision);
+      await request(path + (full ? "/run" : "/search"), full ? { ...revision, prior_version: chosenPrior() } : revision);
       busy = false;
       if (current()) await openEvidence(session.session_id);
     } catch (error) {
@@ -516,7 +516,8 @@ function renderBranch(session) {
       const quote = card.querySelector("blockquote");
       quote.id = "saved-passage-" + passage.id;
       quote.tabIndex = -1;
-      card.append(element("p", "Always included · " + assessment(session.search.decisions[passage.id]), "dialog-note"));
+      card.append(element("p", (session.included.includes(passage.id) ? "Included" : "Excluded") +
+        (session.search.decisions[passage.id] ? " · " + assessment(session.search.decisions[passage.id]) : " · Corrected edition"), "dialog-note"));
     }
     if (passage.source_deleted || passage.access_revoked) {
       card.append(element("p", passage.source_deleted ? "Original source no longer available" : "Access withdrawn"));

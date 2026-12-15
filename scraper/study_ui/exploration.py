@@ -128,8 +128,13 @@ class Exploration:
                 refs = [e["excerpt"]["id"] for e in row["excerpts"]
                         if self.graph.permits(e["excerpt"])]
                 if refs:
+                    spans = (support["excerpt"] for support in row["excerpts"]
+                             if self.graph.permits(support["excerpt"]) and not support.get("direct_id"))
+                    unranked = [self.graph.passage("evidence-" + span["id"], span) for span in spans
+                                  if span.get("source_revision") and span.get("text")]
                     skipped.append({"edge_id": f'relationship-{row["relationship_id"]}', "source_ids": refs,
-                                    "decision": "duplicate" if duplicate else "candidate_limit"})
+                                    "decision": "duplicate" if duplicate else "candidate_limit",
+                                    **audit.unranked(row, unranked)})
                 continue
             evidence = {}
             for support in row["excerpts"]:
@@ -202,7 +207,7 @@ class Exploration:
             row = item.row
             via = row["target"]["id"] if item.neighbor == row["source"]["id"] else row["source"]["id"]
             return {"number": key, "relationship": _relationship(row), "edge_id": f'relationship-{row["relationship_id"]}',
-                    "via": f"entity-{via}", "paths": self.graph.paths.get(via, []),
+                    "endpoints": [row["source"], row["target"]], "via": f"entity-{via}", "paths": self.graph.paths.get(via, []),
                     "evidence": [audit.reference(p) | {"number": n} for n, p in item.evidence.items()]}
 
         audit.report("plan", known_ids=[p["id"] for p in recent],

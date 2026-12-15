@@ -18,6 +18,7 @@ will cite in a Delve publication.
 
 | Research task | Design sections |
 | --- | --- |
+| Learn the workspace | [Guided walkthroughs](#guided-walkthroughs), [opening tour script](walkthrough.md#opening-tour-script), [focused lessons](walkthrough.md#focused-lessons) |
 | Save, share, and collaborate | [Sessions and ownership](#sessions-and-ownership), [merging updates](#merging-updates-into-a-fork), [contributions and review](#contributing-to-the-original-research), [private libraries](#private-research-libraries) |
 | Investigate a source | [Navigation](#exploring-and-navigating), [starting a Delve](#starting-a-delve), [retrieval settings](#retrieval-effort), [doctrinal authority](#doctrinal-authority-over-time) |
 | Review and revise | [Evidence and commentary](#evidence-review-and-commentary), [branch changes](#how-changes-travel-through-a-research-tree), [source revisions](#source-revisions) |
@@ -44,6 +45,21 @@ where the passage was used and lets the researcher decide what to change.
 Finally, the researcher chooses two branches, pins an especially important
 excerpt, and asks for a synthesis. They review the citations and export a
 document that distinguishes quotations, their own notes, and model analysis.
+
+## Guided walkthroughs
+
+[Decision record](research-ledger.md#entry-076) · [Walkthrough design and script](walkthrough.md) · [Stories](stories/walkthrough.md)
+
+Offer an optional first-sign-in tour of a recorded Alma 32 investigation.
+PONDER navigates between pages, reveals the relevant control and explains
+one step in a bubble. Researchers can practice an action, ask PONDER to
+show it, go back, pause or exit. **Help & Tutorials** offers the full tour
+and short lessons on individual tasks.
+
+Tutorials use the workspace with isolated demonstration data. A new
+researcher needs no saved sessions, private documents or inference workers.
+Only tutorial preferences and progress persist. Leaving a walkthrough
+restores the researcher's workspace.
 
 ## Sessions and ownership
 
@@ -732,12 +748,16 @@ and merging so that the first shared snapshot can enforce all selection rules.
    and commentary. Establish ownership, private libraries, document grants,
    section boundaries, and access checks.
 2. **Branching research.** Add the three starting paths, the tree and graph
-   views, discovery history, pruning, restoration, sharing, and forks.
+   views, discovery history, pruning and restoration.
 3. **Review and revision.** Add the audit interface, dependency warnings,
-   selective synchronization, independent commentary, scoped reruns,
-   three-way merges, and peer review of contributions.
-4. **Synthesis and publication.** Add notes, pins, branch selection, synthesis
-   history, publication preview, and exports.
+   selective synchronization, independent commentary, scoped reruns and
+   source corrections.
+4. **Guided walkthroughs.** After D036, deliver the [opening tour and focused
+   lessons](stories/walkthrough.md) using the recorded investigation.
+5. **Synthesis and collaboration.** Add notes, pins, branch selection,
+   synthesis history, sharing, forks, three-way merges and peer review.
+6. **Provenance and publication.** Verify historical authority, then add
+   publication preview and exports.
 
 Record input and output IDs from the first phase so the later review interface
 can explain earlier decisions.
@@ -746,6 +766,8 @@ can explain earlier decisions.
 
 | Test | Observable result | Stories |
 | --- | --- | --- |
+| A new researcher takes the tour with workers offline | PONDER opens the right views, shows the citation and branch, and leaves personal history and library contents unchanged. | [D076](stories/walkthrough.md#d076-replay-a-demonstration-investigation), [D077](stories/walkthrough.md#d077-guide-the-reader-across-workspace-views), [D078](stories/walkthrough.md#d078-walk-through-the-alma-investigation) |
+| Pause a lesson on a desktop and resume on a phone | The same account can resume at the saved step, reach the highlighted control and return to the workspace. Another account sees its own progress. | [D079](stories/walkthrough.md#d079-offer-the-tour-and-remember-progress), [D080](stories/walkthrough.md#d080-add-focused-lessons-to-help-and-tutorials), [D081](stories/walkthrough.md#d081-verify-accessible-walkthroughs-across-devices) |
 | Two researchers import documents into their respective private libraries | Both can search the central collection and their own imports. Neither sees the other’s private documents or graph evidence through cross-source exploration. | [D008](stories/sources.md#d008-follow-graph-connections-without-exposing-private-material) |
 | Share documents A and B, keep C private, then revoke A | The recipient can initially read, search, Delve into, and cite A and B without editing either. After revocation, new searches and graph traversal can still use B but cannot retrieve A or C. Session invitations remain unchanged. | [D009](stories/sources.md#d009-grant-and-withdraw-document-access), [D020](stories/branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt) |
 | Revoke access to a manuscript cited in a saved synthesis | The recipient can read the saved commentary and synthesis and follow citations to the exact saved excerpts. Opening the manuscript or fetching more context is unavailable. | [D042](stories/synthesis.md#d042-review-synthesis-changes) |

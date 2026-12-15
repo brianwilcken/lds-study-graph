@@ -45,6 +45,17 @@ def reference(passage):
                                            "text_sha256", "acquisition") if key in source}}
 
 
+def unranked(row, passages):
+    """Keep enough information to inspect a capped candidate without storing new text."""
+    refs = [reference(p) for p in passages if p["source"].get("chunk_id") and p["source"].get("source_revision")]
+    if not refs:
+        return {}
+    return {"candidate": {"edge_id": "relationship-" + row["relationship_id"],
+                          "endpoints": [row["source"], row["target"]],
+                          "relationship": [row["source"]["name"], row["predicate"], row["target"]["name"]],
+                          "evidence": refs}}
+
+
 def operation(kind, at, inputs, settings):
     return {"operation_id": uuid4().hex, "kind": kind, "started_at": at, "ended_at": None,
             "input_version": inputs, "output_version": None, "settings": settings,
@@ -99,7 +110,11 @@ def observe(record, event):
         op.update(hop=event["hop"], batches=[], skipped=[], seed_ids=event["seed_ids"])
         operations.append(op)
     elif action == "skipped":
-        op["skipped"].extend(event["items"])
+        for skipped in event["items"]:
+            entry = skipped.copy()
+            if candidate := entry.pop("candidate", None):
+                op.setdefault("unranked", []).append(candidate | {"decision": entry["decision"]})
+            op["skipped"].append(entry)
     elif action == "plan":
         op["known_ids"] = event["known_ids"]
         for number, item in enumerate(event["batches"], 1):

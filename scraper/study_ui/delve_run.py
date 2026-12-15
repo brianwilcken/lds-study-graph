@@ -8,7 +8,8 @@ from time import monotonic
 from fastapi import HTTPException
 
 from scraper.study_ui import (
-    ask_workers, audit, commentary, delve_graph, delve_review, delve_search, document_access, locations, retrieval,
+    ask_workers, audit, commentary, delve_graph, delve_review, delve_search, document_access,
+    evidence_review, locations, retrieval,
 )
 
 _LOG = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ class Control:
         return default
 
 
-async def investigate(snapshot, branch, user, scope, control, checkpoint):
+async def investigate(snapshot, branch, user, scope, control, checkpoint, *, write=True):
     settings = branch["retrieval"]["effective"]
     deadline = monotonic() + settings["time_limit_seconds"]
     start = branch["start"]
@@ -75,10 +76,14 @@ async def investigate(snapshot, branch, user, scope, control, checkpoint):
             review, record, context = await _passage(snapshot, branch, user, scope, ready, control, deadline, started_at)
         reason = control.reason(deadline)
         review.export(record, reason)
+        for operation in [*record["operations"], *record["batches"], *record["hops"]]:
+            operation["operation_id"] = audit.version([branch["revision_id"], operation])
         record["status"] = "partial" if reason or review.partial else "complete"
         record.pop("ended_at", None)
         record["retrieved_at"] = audit.now()
-        if not control.stop.is_set() and record["included"]:
+        if not write:
+            record["retained_context"] = context if record.get("focus") else _surroundings(context, set())
+        if write and not control.stop.is_set() and record["included"]:
             await asyncio.to_thread(checkpoint, record, scope)
             control.report("Preparing commentary")
             await asyncio.to_thread(write_answer, snapshot, branch, record, context, control)
@@ -159,6 +164,9 @@ def write_answer(snapshot, branch, record, context, control):
     else:
         metadata["context"] = _surroundings(context, {p["quote"] for p in selected})
     inputs = {"question": branch["question"], "passages": selected, "graph": record["graph"], "delve": metadata}
+    record["retained_context"] = metadata["context"]
+    if branch.get("prior"):
+        inputs["prior_interpretation"] = branch["prior"]["text"]
     events = []
     try:
         with audit.capture(events.append):
@@ -182,7 +190,14 @@ def write_answer(snapshot, branch, record, context, control):
         record["status"] = "partial"
     record["commentary"] = {"model": generated.get("model") or branch["model"], "created_at": audit.now(),
                             "evidence_ids": ids, "paragraphs": paragraphs, "notice": notice.strip(),
-                            "prior_commentary_used": False,
+                            "prior_commentary_used": bool(branch.get("prior")),
                             "revision_id": branch["revision_id"], "events": events}
+    if branch.get("prior"):
+        record["commentary"]["prior"] = {k: v for k, v in branch["prior"].items() if k != "text"}
     if record["seed_id"]:
         record["commentary"]["discussion_paragraph"] = discussion
+    answer = record["commentary"]
+    answer["selection"] = record["included"].copy()
+    answer["question"] = branch["question"]
+    answer["coverage"] = evidence_review.checklist(answer, [record["seed_id"]] if record["seed_id"] else [])
+    answer["operation_id"] = audit.version([branch["revision_id"], "commentary", events])

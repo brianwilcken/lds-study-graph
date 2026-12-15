@@ -194,6 +194,7 @@ class Review:
             self.relations[key] = (row, via, evidence)
             self.decisions[key] = {
                 "id": key, "kind": "relationship", "hop": hop, "decision": "pending",
+                "endpoints": [row["source"], row["target"]],
                 "relationship": [row["source"]["name"], row["predicate"], row["target"]["name"]],
                 "evidence": list(evidence), "paths": [path + [key] for node in via for path in self.graph.paths[node]],
             }

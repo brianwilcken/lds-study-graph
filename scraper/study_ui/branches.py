@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from scraper.study_ui import audit, delve_settings, locations
+from scraper.study_ui import audit, delve_settings, locations, versions
 
 
 SCHEMA = """
@@ -133,6 +133,13 @@ def tree(db, session_id, owner):
     result = {"root": dict(root), "branches": [], "recycle_bin": []}
     for row in rows:
         result["recycle_bin" if row["pruned_by"] else "branches"].append(dict(row))
+    heads = {r["branch"]: r for r in db.execute("""
+        SELECT branch, version_id, json_extract(details, '$.status') AS status FROM research_versions
+        WHERE session_id=? AND detached=0 ORDER BY rowid
+    """, (session_id,))}
+    for item in [result["root"], *result["branches"], *result["recycle_bin"]]:
+        if current := heads.get(item.get("branch_id", "")):
+            item.update(revision_id=current["version_id"], status=current["status"])
     return result
 
 
@@ -147,7 +154,7 @@ def move(db, session_id, branch_id, owner, revision_id, *, restore):
     """, (session_id, branch_id, owner)).fetchone()
     if not row:
         raise HTTPException(404, "Research branch not found.")
-    if row["revision_id"] != revision_id or row["pruned_by"] != (branch_id if restore else None):
+    if versions.head(db, session_id, branch_id, row["revision_id"]) != revision_id or row["pruned_by"] != (branch_id if restore else None):
         raise HTTPException(409, "Reopen the research tree to review this branch.")
     if restore:
         if row["parent_bin"]:
@@ -202,9 +209,12 @@ def load(db, session_id, branch_id, owner, *, historical=False):
             snapshot["commentary"] = search.pop("commentary", None)
             snapshot["commentary_ref"] = audit.version(snapshot["commentary"]) if snapshot["commentary"] else None
             snapshot["included"] = search["included"]
+            snapshot.pop("manual", None)
+            snapshot.pop("evidence_changed", None)
         if search.get("mode") == "delve" or branch["status"] not in ("running", "interrupted"):
             branch["search"] = search
             snapshot["result"]["passages"].extend(search.pop("passages"))
+    versions.overlay(db, session_id, snapshot, branch)
     return snapshot, branch
 
 
@@ -296,7 +306,7 @@ def create(db, session_id, user, data, root=None):
     if data.parent_id:
         snapshot, parent = load(db, session_id, data.parent_id, user["username"])
         snapshot_id = parent["snapshot_id"]
-        if parent.get("search"):
+        if parent.get("search") or versions.head(db, session_id, data.parent_id, None):
             # Descendants can start from new passages, without modifying
             # the frozen evidence of siblings created before retrieval.
             snapshot_id = audit.version(snapshot)
@@ -306,7 +316,7 @@ def create(db, session_id, user, data, root=None):
         # row is needed to reconstruct this version, even during a live Ask.
         snapshot = root | {
             "original_question": root["question"], "root_revision_id": root["revision_id"],
-            "included": [p["id"] for p in root["result"]["passages"]],
+            "included": root.get("included", [p["id"] for p in root["result"]["passages"]]),
             "overrides": root["settings"].get("overrides", {}),
             "commentary_ref": audit.version(root["commentary"]) if root["commentary"] else None,
         }

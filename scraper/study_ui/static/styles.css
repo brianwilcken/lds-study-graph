@@ -522,3 +522,24 @@ dialog::backdrop { background: #10271f70; }
 #saved-support .contributor-link { margin: 10px 0 3px; }
 .finding-sources { margin-bottom: 16px; font-size: 14px; }
 .finding-sources blockquote, #saved-support blockquote { margin: 8px 0; white-space: pre-wrap; padding-left: 10px; border-left: 2px solid var(--green); }
+
+#revision-panel { margin: 1rem 0; overflow-wrap: anywhere; }
+#revision-panel h2 { margin: 0 0 .65rem; font: 600 1.32rem var(--serif); }
+#revision-panel details { border-top: 1px solid var(--line); padding: .7rem 0; }
+#revision-panel details details { margin: .5rem 0 0 .75rem; }
+#revision-panel summary { cursor: pointer; color: var(--green); font-weight: 600; }
+#revision-panel button, #revision-panel select { margin: .35rem .4rem .35rem 0; }
+#revision-panel label { display: block; margin-block: .6rem; font-weight: 600; }
+#revision-panel input[type=checkbox] { accent-color: var(--green); width: 1rem; height: 1rem; vertical-align: middle; }
+#revision-panel select, #revision-panel input[type=number] { color: var(--ink); background: var(--surface); padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; max-width: 100%; }
+#revision-panel input[type=number] { width: 6rem; }
+#revision-panel pre, #revision-panel blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+#revision-panel blockquote { font: 1.05rem/1.55 var(--serif); margin: .7rem 0; }
+#revision-panel p { margin-block: .45rem; }
+.review-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.review-row, .version-view { background: var(--background); margin-block: .6rem; padding: .8rem; border-radius: .5rem; }
+.manual-status { color: #744610; display: inline-block; font-size: .9rem; }
+.review-quote { border-left: 3px solid var(--gold); padding-left: .85rem; margin-block: .8rem; }
+.coverage-list { padding-inline-start: 1rem; }
+#saved-paragraphs p:focus, .version-view p:focus { background: var(--green-soft); outline: 2px solid var(--focus); }
+@media (max-width: 720px) { .review-columns { grid-template-columns: minmax(0, 1fr); } }

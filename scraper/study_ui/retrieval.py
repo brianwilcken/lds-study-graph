@@ -354,7 +354,8 @@ def expand_low(result: dict, hits: list[dict], collections: list[str], skipped=N
                     elif skipped is not None:
                         skipped.append({"edge_id": f'relationship-{row["relationship_id"]}',
                                         "decision": "passage_limit", "passage_id": passage_id,
-                                        "collection": extra["collection"]})
+                                        "collection": extra["collection"],
+                                        **audit.unranked(row, [graph.passage(passage_id, extra)])})
                 if evidence:
                     graph.connect(row, evidence)
     return graph.snapshot()

@@ -9,7 +9,9 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth, branches, combined, commentary, delve_run, delve_search, document_access
+from scraper.study_ui import (
+    audit, auth, branches, combined, commentary, corrections, delve_run, delve_search, document_access, versions,
+)
 
 router = APIRouter(prefix="/api/research")
 
@@ -55,6 +57,8 @@ def initialize() -> None:
             );
         """)
         branches.initialize(db)
+        versions.initialize(db)
+        corrections.initialize(db)
         # The workspace runs one server process. No prior runs survive its restart.
         for row in db.execute("""
             SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)
@@ -196,12 +200,17 @@ def begin(owner: str, question: str, settings: dict, *, role: str = "normal") ->
 
 
 _ROOT = """
-    SELECT s.session_id, s.created_at, r.revision_id, r.question, r.settings, r.model, r.status,
+    SELECT s.session_id, s.created_at, COALESCE(v.version_id, r.revision_id) AS revision_id,
+           r.question, r.settings, COALESCE(json_extract(v.details, '$.model'), r.model) AS model,
+           COALESCE(json_extract(v.details, '$.status'), r.status) AS status,
            EXISTS (SELECT 1 FROM research_runs a WHERE a.revision_id = r.revision_id) AS has_record,
            EXISTS (SELECT 1 FROM research_evidence e WHERE e.revision_id = r.revision_id) AS has_evidence,
-           EXISTS (SELECT 1 FROM research_commentary c
+           json_extract(v.details, '$.answer') IS NOT NULL OR EXISTS (SELECT 1 FROM research_commentary c
                    WHERE c.revision_id = r.revision_id AND c.paragraphs != '[]') AS has_answer
     FROM research_sessions s JOIN research_revisions r USING (session_id)
+    LEFT JOIN research_versions v ON v.rowid = (
+        SELECT rowid FROM research_versions WHERE session_id=s.session_id AND branch='' AND detached=0
+        ORDER BY rowid DESC LIMIT 1)
     WHERE s.owner = ? AND r.revision_number = 1
 """
 
@@ -255,13 +264,14 @@ def _saved_record(raw, deleted):
         # Preserve the audit decision and stable IDs. Candidate labels and
         # locators are not part of the saved excerpts.
         for operation in record["operations"]:
-            for batch in operation.get("batches", []):
+            for batch in [*operation.get("batches", []), {"candidates": operation.get("unranked", [])}]:
                 for candidate in batch["candidates"]:
                     for ref in candidate["evidence"]:
                         if ref.get("document_id") in deleted:
                             ref.pop("locator", None)
                             if candidate.get("decision") != "retained":
                                 candidate["relationship"] = ["Original source no longer available"]
+                                candidate.pop("endpoints", None)
     return record
 
 
@@ -296,8 +306,10 @@ def _root_evidence(db, session_id, owner):
     requested = next((op["settings"].get("requested_model") for op in (record or {}).get("operations", [])
                       if op["kind"] == "commentary"), None)
     model = settings.get("model") or requested or row["model"] or row["used_model"] or commentary.default_model()
-    return metadata | {"settings": settings, "model": model, "result": result, "commentary": answer,
+    state = metadata | {"settings": settings, "model": model, "result": result, "commentary": answer,
                        "run_record": record}
+    versions.overlay(db, session_id, state)
+    return state
 
 
 def _visible(saved, owner):
@@ -371,13 +383,16 @@ def edit_settings(session_id: str, branch_id: str, data: branches.Edit, request:
         return branches.edit(db, session_id, branch_id, request.state.user["username"], data)
 
 
-def _start_search(session_id, branch_id, revision_id, user, full):
+def _start_search(session_id, branch_id, revision_id, user, full, prior_version=None):
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         snapshot, entry = branches.load(db, session_id, branch_id, user["username"])
         if (entry["revision_id"] != revision_id or entry["status"] not in ("pending", "failed", "interrupted")
                 or entry.get("search", {}).get("mode") == "delve"):
             raise HTTPException(409, "Reopen this branch to see its current settings and search status.")
+        if prior_version:
+            from scraper.study_ui.review import prior
+            entry["prior"] = prior(db, session_id, entry, user, prior_version)
         scope = delve_search.authorized_scope(snapshot, entry["start"], user, graph=full)
         scope.access.check(db)
         db.execute("UPDATE research_branches SET status='running' WHERE revision_id=?", (revision_id,))
@@ -433,8 +448,12 @@ async def stop_branch(session_id: str, branch_id: str, data: branches.Search, re
     return {"stopping": True}
 
 
+class Launch(branches.Search):
+    prior_version: str | None = None
+
+
 @router.post("/{session_id}/branches/{branch_id}/run")
-async def run_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
+async def run_branch(session_id: str, branch_id: str, data: Launch, request: Request):
     return await _execute(session_id, branch_id, data, request.state.user, full=True)
 
 
@@ -447,7 +466,7 @@ async def _execute(session_id, branch_id, data, user, *, full):
     key = (user["username"], session_id, branch_id)
     try:
         snapshot, entry, scope = await asyncio.to_thread(
-            _start_search, session_id, branch_id, data.revision_id, user, full)
+            _start_search, session_id, branch_id, data.revision_id, user, full, getattr(data, "prior_version", None))
         control = delve_run.Control()
         if full:
             _active[key] = (data.revision_id, control)

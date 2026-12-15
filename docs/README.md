@@ -56,8 +56,10 @@ includes results, limitations, and [reproduction commands](retrieval/evaluation.
 The [Delve design](delve/design.md) describes how researchers can save
 investigations, branch from evidence, and share findings. The
 [user story checklist](delve/stories/README.md) tracks implementation across
-eight milestones, starting with private Ask history.
+nine milestones, starting with private Ask history.
 
+- The planned [guided walkthroughs](delve/walkthrough.md) introduce the
+  workspace through a recorded Alma 32 investigation and six focused lessons.
 - The [research ledger](delve/research-ledger.md) records prior work and
   design decisions. Its [running bibliography](delve/research-ledger.md#running-bibliography)
   shares citation keys with the [BibTeX file](delve/delve.bib).

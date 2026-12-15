@@ -282,6 +282,9 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
     : element("span", library || (passage.origin === "semantic" ? "Delve match" : "Search match"), "origin");
   top.append(heading, origin);
   card.append(top);
+  if (saved && parent?.manual && Object.hasOwn(parent.manual, passage.id)) {
+    card.append(element("strong", parent.manual[passage.id] ? "Manually included" : "Manually excluded", "manual-status"));
+  }
   if (passage.source_deleted) {
     const source = passage.source;
     const locator = source.reference || source.chunk_id || passage.title;
@@ -540,6 +543,7 @@ function renderSavedCommentary(session, numbers) {
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
     paragraph.tabIndex = -1;
+    paragraph.id = "saved-paragraph-" + (answer.paragraphs.indexOf(item) + 1);
     if (item.finding) {
       if (item.context) paragraphs.append(element("p", item.context));
       paragraphs.append(element("strong", item.finding[0].toUpperCase() + item.finding.slice(1)));
@@ -642,6 +646,7 @@ async function openEvidence(id) {
     if (current !== historyRequest || location.hash !== hash) return;
     const { result } = session;
     byId("saved-heading").textContent = session.question;
+    byId("revision-panel").hidden = true;
     renderBranch(session);
     byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
@@ -674,6 +679,7 @@ async function openEvidence(id) {
     byId("saved-empty").hidden = other.length > 0;
     byId("saved-passages").replaceChildren(...other.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
     renderSavedCommentary(session, numbers);
+    renderRevisions(session, current);
     if (session.search?.mode === "delve") renderReview(session, numbers);
     else renderRunRecord(session, numbers);
     content.hidden = false;

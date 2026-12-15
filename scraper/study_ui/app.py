@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from scraper.study_ui import (
-    audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library, research, retrieval,
+    audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library, research, retrieval, review,
 )
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
@@ -58,6 +58,7 @@ app.include_router(auth.router)
 app.include_router(imports_api.router)
 app.include_router(library.router)
 app.include_router(research.router)
+app.include_router(review.router)
 
 
 class SearchRequest(BaseModel):
