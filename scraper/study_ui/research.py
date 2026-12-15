@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth, branches, commentary, delve_run, delve_search, document_access
+from scraper.study_ui import audit, auth, branches, combined, commentary, delve_run, delve_search, document_access
 
 router = APIRouter(prefix="/api/research")
 
@@ -333,6 +333,27 @@ def tree(session_id: str, request: Request):
         return branches.tree(db, session_id, request.state.user["username"])
 
 
+@router.get("/{session_id}/graph")
+def combined_graph(session_id: str, request: Request):
+    owner = request.state.user["username"]
+    with auth.connection() as db:
+        # The tree and all contributors must belong to one SQLite snapshot.
+        db.execute("BEGIN")
+        return combined.build(db, session_id, owner, _root_evidence(db, session_id, owner))
+
+
+@router.post("/{session_id}/branches/{branch_id}/prune")
+def prune(session_id: str, branch_id: str, data: branches.Search, request: Request):
+    with auth.connection() as db:
+        return branches.move(db, session_id, branch_id, request.state.user["username"], data.revision_id, restore=False)
+
+
+@router.post("/{session_id}/branches/{branch_id}/restore")
+def restore(session_id: str, branch_id: str, data: branches.Search, request: Request):
+    with auth.connection() as db:
+        return branches.move(db, session_id, branch_id, request.state.user["username"], data.revision_id, restore=True)
+
+
 @router.post("/{session_id}/branches", status_code=201)
 def delve(session_id: str, data: branches.Start, request: Request):
     user = request.state.user
@@ -455,7 +476,7 @@ async def _execute(session_id, branch_id, data, user, *, full):
 def branch(session_id: str, branch_id: str, request: Request):
     owner = request.state.user["username"]
     with auth.connection() as db:
-        snapshot, entry = branches.load(db, session_id, branch_id, owner)
+        snapshot, entry = branches.load(db, session_id, branch_id, owner, historical=True)
     saved = _visible(snapshot, owner)
     decisions = entry.get("search", {}).get("decisions", {})
     if decisions:

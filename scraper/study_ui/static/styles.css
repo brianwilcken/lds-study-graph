@@ -512,3 +512,13 @@ dialog::backdrop { background: #10271f70; }
 .match-routes p { flex-basis: 100%; font-size: 13px; }
 #run-body ol { padding-left: 20px; }
 #run-body li { margin: 8px 0; overflow-wrap: anywhere; }
+#graph-scope { margin-top: 8px; padding: 6px; color: var(--green); background: white; border: 1px solid var(--line); border-radius: 6px; }
+#recycle-bin { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+#recycle-bin summary, .finding-sources summary { color: var(--green); font-weight: 600; cursor: pointer; }
+.bin-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.bin-row a { flex: 1 1 240px; }
+#saved-support, .finding-sources { overflow-wrap: anywhere; }
+#saved-support button, .graph-delve { margin: 6px 6px 6px 0; }
+#saved-support .contributor-link { margin: 10px 0 3px; }
+.finding-sources { margin-bottom: 16px; font-size: 14px; }
+.finding-sources blockquote, #saved-support blockquote { margin: 8px 0; white-space: pre-wrap; padding-left: 10px; border-left: 2px solid var(--green); }

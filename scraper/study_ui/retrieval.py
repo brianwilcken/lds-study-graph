@@ -313,7 +313,8 @@ class EvidenceGraph:
         paths = [[*path, key] for root in roots for path in self.paths.get(root, [])]
         self.edges[key] = {
             "id": key, "source": self.entity(row["source"]), "target": self.entity(row["target"]),
-            "label": row["predicate"].replace("_", " "), "evidence": list(evidence),
+            "label": row["predicate"].replace("_", " "), "predicate": row["predicate"],
+            "evidence": list(evidence),
             "paths": paths,
             "spans": [{"passage_id": pid, "text": passage["quote"], "source": passage["source"]}
                       for pid, passage in evidence.items()],

@@ -263,7 +263,8 @@ function passageLocation(session, passage, edgeId, parent) {
   details.addEventListener("toggle", load);
   count.addEventListener("change", load);
   const actions = document.createDocumentFragment();
-  actions.append(details, delveButton(session, passage, edgeId, parent,
+  actions.append(details);
+  if (!parent?.pruned_by) actions.append(delveButton(session, passage, edgeId, parent,
     () => count.value === initialWindow ? undefined : Number(count.value)));
   return actions;
 }
@@ -371,7 +372,13 @@ function itemsInEditor() {
 
 function labelFor(item, graph = editorResult.graph) {
   const node = (id) => graph.nodes.find((entry) => entry.id === id);
-  return item.kind ? item.label : `${node(item.source).label} → ${item.label} → ${node(item.target).label}`;
+  function name(n) {
+    if (n.kind === "entity" && graph.nodes.some(other => other.id !== n.id && other.label === n.label)) {
+      return n.label + " · " + n.id.slice(7, 17);
+    }
+    return n.label;
+  }
+  return item.kind ? name(item) : `${name(node(item.source))} → ${item.label} → ${name(node(item.target))}`;
 }
 
 function renderInspector() {
@@ -401,6 +408,8 @@ function renderInspector() {
   inspector.append(element("p", item.kind
     ? `${item.type || item.kind} · ${evidence.length} related passage${evidence.length === 1 ? "" : "s"}`
     : `${item.label} · ${evidence.length} supporting passage${evidence.length === 1 ? "" : "s"}`));
+  const delve = graphDelveButton(liveSession, null, editorResult.graph, item);
+  if (delve) inspector.append(delve);
   for (const sourceId of evidence) {
     const passage = editorResult.passages.find((row) => row.id === sourceId);
     if (!passage) continue;
@@ -531,9 +540,23 @@ function renderSavedCommentary(session, numbers) {
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
     paragraph.tabIndex = -1;
+    if (item.finding) {
+      if (item.context) paragraphs.append(element("p", item.context));
+      paragraphs.append(element("strong", item.finding[0].toUpperCase() + item.finding.slice(1)));
+    }
     if (item.assessment) paragraphs.append(element("strong", "Starting excerpt · " + item.assessment));
     for (const id of item.citations) paragraph.append(savedCitation(id, numbers.get(id)));
     paragraphs.append(paragraph);
+    if (item.finding) {
+      const words = element("details", "", "finding-sources");
+      words.append(element("summary", "Compare cited wording"));
+      for (const pid of item.citations) {
+        const source = session.result.passages.find(p => p.id === pid);
+        if (source) words.append(element("strong", [source.title, source.detail].filter(Boolean).join(" · ")),
+          element("blockquote", source.quote));
+      }
+      paragraphs.append(words);
+    }
   }
   const warning = answer.discussion_paragraph === null
     ? "Starting excerpt unaddressed. No explicit assessment of its relevance or limitations was recorded." : "";
@@ -548,7 +571,7 @@ function renderSavedConnections(result, numbers, session) {
   selection.replaceChildren();
   support.replaceChildren();
   byId("saved-inspector").hidden = !items.size;
-  byId("saved-jump").hidden = !items.size;
+  byId("saved-jump").hidden = !items.size && byId("graph-scope").hidden;
   byId("saved-graph-count").textContent = `${graph.nodes.length} nodes · ${graph.edges.length} relationships`;
   for (const item of items.values()) selection.append(new Option(labelFor(item, graph), item.id));
 
@@ -559,11 +582,18 @@ function renderSavedConnections(result, numbers, session) {
     const item = items.get(id);
     const edges = item.kind ? graph.edges.filter((edge) => edge.source === id || edge.target === id) : [item];
     support.replaceChildren();
+    const delve = graphDelveButton(session.session_id, session, graph, item);
+    if (delve) support.append(delve);
+    if (item.kind === "entity") support.append(element("p", item.type + " · " + item.id.slice(7, 17)));
     for (const edge of edges) {
       support.append(element("h3", labelFor(edge, graph)));
+      if (edge.lead) support.append(element("p", "Claim under investigation · " +
+        (edge.evidence.length ? "Check the original wording below." : "No direct support recorded.")));
       for (const path of edge.paths || []) {
         const seed = items.get(path[0]);
-        let node = seed.source;
+        if (!seed) continue;
+        const initial = session.start?.entity?.id;
+        let node = initial && seed.target === initial ? initial : seed.source;
         const labels = [items.get(node).label];
         for (const key of path) {
           const step = items.get(key);
@@ -594,7 +624,8 @@ function renderSavedConnections(result, numbers, session) {
   selection.onchange = () => inspect(selection.value);
   renderGraph("saved", graph, inspect);
   showGraphEmpty("saved", result);
-  if (selection.value) inspect(selection.value);
+  const focus = session.start?.entity?.id || (session.start?.kind === "relationship" && session.start.edge_id);
+  if (selection.value) inspect(items.has(focus) ? focus : selection.value);
 }
 
 async function openEvidence(id) {
@@ -652,9 +683,9 @@ async function openEvidence(id) {
       messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
     }
     showError("saved-message", messages.filter(Boolean).join(" "));
-    renderSavedConnections(result, numbers, session);
     byId("saved-heading").focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    graphViews(session, tree, numbers);
   } catch (error) {
     if (current === historyRequest) showError("saved-message", error.message);
   }

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 import requests
 
 from scraper.import_store import import_root, source_titles
-from scraper.study_ui import audit, auth, document_access, locations, retrieval
+from scraper.study_ui import audit, auth, branches, document_access, locations, retrieval
 
 _LOG = logging.getLogger(__name__)
 
@@ -38,7 +38,12 @@ def authorized_scope(snapshot, start, user, *, graph=False):
     # Allow its own local lookup without adding graph sources to the corpus.
     settings = snapshot["settings"]
     owner = user["username"]
-    locations.selection(snapshot["result"], user, start["passage_id"], start["edge_id"])
+    if start.get("kind") in ("entity", "relationship"):
+        if not graph:
+            raise HTTPException(422, "Use Run Delve for a graph starting point.")
+        branches.check_graph_access(snapshot["result"], user, start)
+    else:
+        locations.selection(snapshot["result"], user, start["passage_id"], start["edge_id"])
     selected = settings.get("documents", {})
     expand = graph and settings.get("expand")
     graph_docs = settings.get("graph_documents", {}) if expand else {}
@@ -56,7 +61,7 @@ def authorized_scope(snapshot, start, user, *, graph=False):
                     allowed[row["id"]] = doc
     documents = {key: allowed[key] for key in selected if key in allowed}
     graph_docs = {key: allowed[key] for key in graph_docs if key in allowed}
-    if start["collection"] == "personal":
+    if start.get("collection") == "personal":
         identifier = start["source"]["document_id"]
         doc = (selected.get(identifier) or settings.get("graph_documents", {}).get(identifier))
         if not doc or doc["revision"] != start["source"]["source_revision"]:
@@ -139,11 +144,14 @@ def _search(route, snapshot, branch, user, scope, ready, vectors, deadline):
         filters, accepts, details = _corpus(scope, ready)
     if details.get("window_chunks") == []:
         return details, []
-    seed = {"collection": start["collection"]}
-    for key in ("document_id", "talk_id", "source_revision", "chunk_id"):
-        if start["source"].get(key) is not None:
-            seed[key] = start["source"][key]
-    filters["must_not"] = [*_match(section_archived=True), {"must": _match(**seed)}]
+    filters["must_not"] = _match(section_archived=True)
+    seed = {}
+    if "collection" in start:
+        seed["collection"] = start["collection"]
+        for key in ("document_id", "talk_id", "source_revision", "chunk_id"):
+            if start["source"].get(key) is not None:
+                seed[key] = start["source"][key]
+        filters["must_not"].append({"must": _match(**seed)})
     limit = branch["retrieval"]["effective"]["semantic_depth"]
     dense, sparse, _ = vectors
     query = retrieval.passage_query(dense, sparse, filters, limit)
@@ -155,7 +163,7 @@ def _search(route, snapshot, branch, user, scope, ready, vectors, deadline):
     for rank, point in enumerate(points[:limit], 1):
         row = point["payload"]
         if (row.get("section_archived") or not row.get("source_revision") or not accepts(row)
-                or all(row.get(k) == v for k, v in seed.items())):
+                or (seed and all(row.get(k) == v for k, v in seed.items()))):
             continue
         hits.append((row, {"route": route, "rank": rank, "score": point.get("score"),
                            "point_id": str(point["id"])}))
@@ -197,7 +205,7 @@ def _merge(snapshot, results):
                     passages.append(retrieval._passage(pid, row, "semantic", titles))
                 matches[key] = {"passage_id": pid, "routes": []}
             routes = matches[key]["routes"]
-            if not any(r["route"] == route["route"] for r in routes):
+            if not any(r["route"] == route["route"] and r.get("via") == route.get("via") for r in routes):
                 routes.append(route)
     return list(matches.values()), passages
 

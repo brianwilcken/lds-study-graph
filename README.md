@@ -30,6 +30,11 @@ enabled graph connections, and writes cited commentary about the excerpt.
 [Review the scores](docs/guides/workspace.md#verify-d018) or
 [request a counterargument search](docs/guides/workspace.md#verify-d019)
 when exploring a question from another perspective.
+
+From **History**, investigate [an entity](docs/guides/workspace.md#verify-d021)
+or [a directed claim](docs/guides/workspace.md#verify-d022). Follow shared
+discoveries in the [combined graph](docs/guides/workspace.md#verify-d023)
+and [set branches aside or restore them](docs/guides/workspace.md#verify-d024).
 The [implementation checklist](docs/delve/stories/README.md)
 tracks the remaining work, including **Synthesize** and **Publish**.
 

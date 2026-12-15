@@ -85,10 +85,10 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - [x] [D018 Explore and score the associated graph](branching.md#d018-explore-and-score-the-associated-graph) · [Test it](../../guides/workspace.md#verify-d018)
 - [x] [D019 Choose whether to seek counterarguments](branching.md#d019-choose-whether-to-seek-counterarguments) · [Test it](../../guides/workspace.md#verify-d019)
 - [x] [D020 Receive a cited answer about the starting excerpt](branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt) · [Test it](../../guides/workspace.md#verify-d020)
-- [ ] [D021 Delve from an entity](branching.md#d021-delve-from-an-entity)
-- [ ] [D022 Delve from a relationship](branching.md#d022-delve-from-a-relationship)
-- [ ] [D023 Navigate the combined research graph](branching.md#d023-navigate-the-combined-research-graph)
-- [ ] [D024 Prune and restore a subtree](branching.md#d024-prune-and-restore-a-subtree)
+- [x] [D021 Delve from an entity](branching.md#d021-delve-from-an-entity) · [Test it](../../guides/workspace.md#verify-d021)
+- [x] [D022 Delve from a relationship](branching.md#d022-delve-from-a-relationship) · [Test it](../../guides/workspace.md#verify-d022)
+- [x] [D023 Navigate the combined research graph](branching.md#d023-navigate-the-combined-research-graph) · [Test it](../../guides/workspace.md#verify-d023)
+- [x] [D024 Prune and restore a subtree](branching.md#d024-prune-and-restore-a-subtree) · [Test it](../../guides/workspace.md#verify-d024)
 
 ### Evidence review and revision
 

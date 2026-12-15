@@ -10,6 +10,7 @@
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js"></script>
   <script defer src="/assets/delve.js"></script>
+  <script defer src="/assets/combined.js"></script>
   <script defer src="/assets/workspace.js"></script>
 </head>
 <body>
@@ -120,6 +121,11 @@
                   <div>
                     <h2 id="saved-graph-heading" tabindex="-1">Saved connections</h2>
                     <p class="count" id="saved-graph-count"></p>
+                    <select id="graph-scope" aria-label="Graph view" hidden>
+                      <option value="branch">Branch graph</option>
+                      <option value="combined">Combined graph</option>
+                    </select>
+                    <p id="graph-message" role="status" hidden></p>
                   </div>
                   <button class="button quiet compact" type="button" data-fit="saved">Fit view</button>
                 </div>

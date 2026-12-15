@@ -50,8 +50,11 @@ _SYSTEM_PROMPT = (
     "distinctions and qualifications, and draw a supported conclusion. Keep simple answers concise. "
     "Use complete sentences in plain-text paragraphs. Finish each thought with terminal punctuation. "
     "For each paragraph put the numbers of its supporting excerpts in citations, "
-    "with no citation markers in the paragraph text. If the excerpts do not support an answer, "
-    "return an empty paragraphs list. Where the support is partial, state the specific gap."
+    "with no citation markers in the paragraph text. "
+)
+_NO_SUPPORT = (
+    "If the excerpts do not support an answer, return an empty paragraphs list. "
+    "Where the support is partial, state the specific gap."
 )
 
 
@@ -62,6 +65,15 @@ class _Paragraph(BaseModel):
 
 class _Commentary(BaseModel):
     paragraphs: list[_Paragraph] = Field(max_length=_MAX_PARAGRAPHS)
+
+
+class _Finding(_Paragraph):
+    finding: Literal["direct support", "qualification", "alternative reading", "potential conflict", "unresolved"]
+    context: str = Field(max_length=800)
+
+
+class _Comparison(BaseModel):
+    paragraphs: list[_Finding] = Field(min_length=1, max_length=_MAX_PARAGRAPHS)
 
 
 class _Discussion(BaseModel):
@@ -93,10 +105,28 @@ _DELVE_INSTRUCTIONS = (
 )
 
 
+_GRAPH_INSTRUCTIONS = (
+    "Focus on the selected graph item, the current question and its research path. Even when "
+    "inconclusive, explain what the provided excerpts can and cannot establish. Use the original "
+    "question as context. Consider qualifications and alternative readings. Seek counterarguments only "
+    "when counterarguments_requested is true. Only cite supplied numbered excerpts."
+)
+_CLAIM_INSTRUCTIONS = (
+    " Check the exact subject, predicate and object in that direction. Treat the relationship as an "
+    "investigative lead. The first support_count excerpts are its recorded source wording. When that "
+    "count is zero, acknowledge the missing direct attribution. Distinguish speakers and dates. "
+    "For each finding cite the words that justify it. Discuss direct support, qualifications, "
+    "alternative readings and potential conflicts only where warranted. In context, explain any "
+    "differences in speaker, audience, time, scope or wording before suggesting a conflict. "
+    "Use unresolved when the wording does not establish the claim. Avoid duplicating context in text."
+)
+
+
 class _ParagraphStream:
     """Read complete JSON objects from the commentary array as tokens arrive."""
 
-    def __init__(self):
+    def __init__(self, paragraph_type=_Paragraph):
+        self.paragraph_type = paragraph_type
         self.text = ""
         self.offset = None
         self.count = 0
@@ -122,7 +152,7 @@ class _ParagraphStream:
                 return
             self.offset = end
             self.count += 1
-            yield _Paragraph.model_validate(raw)
+            yield self.paragraph_type.model_validate(raw)
 
 
 def _excerpt(text: str, terms: set[str], limit: int = _EXCERPT_CHARS) -> str:
@@ -162,7 +192,7 @@ def _encoded(prompt):
 def _estimated_tokens(prompt):
     # Plan conservatively for English prose and charge extra for digits,
     # punctuation and multibyte text. Actual counts come from the worker.
-    text = _SYSTEM_PROMPT + _encoded(prompt)
+    text = _SYSTEM_PROMPT + _NO_SUPPORT + _encoded(prompt)
     return (len(text.encode()) + len(re.findall(r"[^A-Za-z\s]", text))) * 2 // 5
 
 
@@ -171,7 +201,7 @@ def _prompt(result: dict, context: int = 32768) -> dict:
     labels = {node["id"]: node["label"] for node in result["graph"]["nodes"]}
     relationships = []
     for edge in result["graph"]["edges"]:
-        if edge["id"].startswith("relationship-"):
+        if edge["id"].startswith("relationship-") and edge["evidence"]:
             relationships.append({
                 "subject": labels[edge["source"]][:120], "predicate": edge["label"][:100],
                 "object": labels[edge["target"]][:120],
@@ -212,29 +242,33 @@ def _prompt(result: dict, context: int = 32768) -> dict:
 def _delve_prompt(result, edges, available):
     # Preserve the exact span, including whitespace. Reduce surrounding
     # detail before removing lower-ranked evidence from a small window.
-    seed, *others = result["passages"]
     metadata = result["delve"]
+    focus = metadata.get("focus")
+    fixed = focus.get("support_count", 0) if focus else 1
+    required, others = result["passages"][:fixed], result["passages"][fixed:]
     context = metadata["context"]
     prompt = {"question": result["question"], "original_question": metadata["original_question"],
               "counterarguments_requested": metadata["counterarguments"],
-              "excerpts": [{"number": 1, "title": seed["title"], "source_detail": seed.get("detail", "")[:180],
-                            "text": seed["quote"]}],
-              "related_graph_edges": edges}
+              "excerpts": [{"number": i, "title": p["title"], "source_detail": p.get("detail", "")[:180],
+                            "text": p["quote"]} for i, p in enumerate(required, 1)]}
+    if focus:
+        prompt["investigation"] = focus
     terms = set(_WORDS.findall(result["question"].casefold())) - _STOP_WORDS
-    limit = min(_EXCERPT_CHARS, max(256, (_TOTAL_CHARS - len(seed["quote"])) // max(1, len(others))))
+    room = _TOTAL_CHARS - sum(len(p["quote"]) for p in required)
+    limit = min(_EXCERPT_CHARS, max(256, room // max(1, len(others))))
     while True:
-        prompt["context"] = {side: text[-limit:] if side == "before" else text[:limit]
+        prompt["context"] = {side: text[-limit:] if side.endswith("before") else text[:limit]
                              for side, text in context.items()}
-        prompt["excerpts"][1:] = [
+        prompt["excerpts"][fixed:] = [
             {"number": i, "title": p["title"][:180], "source_detail": p.get("detail", "")[:180],
              "text": _excerpt(p["quote"], terms, limit)}
-            for i, p in enumerate(others, 2)]
-        prompt["related_graph_edges"] = [e for e in edges if max(e["citations"]) <= len(others) + 1]
+            for i, p in enumerate(others, fixed + 1)]
+        prompt["related_graph_edges"] = [e for e in edges if max(e["citations"]) <= len(others) + fixed]
         if _estimated_tokens(prompt) + 256 <= available:
             return prompt
         if limit > 256:
             limit = max(256, limit * 2 // 3)
-        elif others:
+        elif len(others) > (0 if required else 1):
             others = others[:len(others) * 3 // 4]
         else:
             raise ValueError("The selected excerpt cannot fit in this worker's context window.")
@@ -313,9 +347,20 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
     model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
     prompt, options = _plan(result, model, url)
     delve = "delve" in result
-    system = _SYSTEM_PROMPT + (_DELVE_INSTRUCTIONS if delve else "")
+    focus = result.get("delve", {}).get("focus")
+    claim = focus and focus["kind"] == "relationship"
+    system = _SYSTEM_PROMPT + ("" if focus else _NO_SUPPORT)
+    output_type = _Commentary
+    if focus:
+        system += _GRAPH_INSTRUCTIONS
+        if claim:
+            system += _CLAIM_INSTRUCTIONS
+            output_type = _Comparison
+    elif delve:
+        system += _DELVE_INSTRUCTIONS
+        output_type = _DelveCommentary
     passage_ids = [row["id"] for row in result["passages"][:len(prompt["excerpts"])]]
-    edges = [e for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
+    edges = [e for e in result["graph"]["edges"] if e["id"].startswith("relationship-") and e["evidence"]]
     edge_ids = [e["id"] for e in edges[:12] if set(e["evidence"]) <= set(passage_ids)]
     paragraphs = []
 
@@ -325,10 +370,12 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                      edges=edge_ids[:len(prompt["related_graph_edges"])])
 
     def attempt(request):
-        stream = _ParagraphStream()
+        stream = _ParagraphStream(_Finding if claim else _Paragraph)
         unfinished = ""
         previous = len(paragraphs)
-        schema = (_DelveCommentary if delve else _Commentary).model_json_schema()
+        schema = output_type.model_json_schema()
+        if focus:
+            schema["properties"]["paragraphs"]["minItems"] = 1
         schema["properties"]["paragraphs"]["maxItems"] = _MAX_PARAGRAPHS - previous
         payload = {
             "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
@@ -344,6 +391,11 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             paragraph = _resolve_paragraph(entry, passage_ids)
             if not paragraph:
                 return
+            if claim:
+                context = entry.context.strip()
+                if entry.finding == "potential conflict" and not context:
+                    return
+                paragraph.update(finding=entry.finding, context=context)
             if delve:
                 paragraph["text"] = _TRAILING_VERSES.sub("", paragraph["text"])
             text = paragraph["text"]
@@ -373,10 +425,10 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             if reply.get("done_reason") == "length":
                 outcome = "output_limit"
                 return unfinished or stream.text[stream.offset or 0:].strip()[:800]
-            parsed = _Commentary.model_validate_json(stream.text)
+            parsed = (_Comparison if claim else _Commentary).model_validate_json(stream.text)
             for entry in parsed.paragraphs[stream.count:]:
                 accept(entry)
-            if delve and not any(p.get("assessment") for p in paragraphs):
+            if delve and not focus and not any(p.get("assessment") for p in paragraphs):
                 # A generic paragraph citing #1 is not a discussion. Require
                 # an independent explanation, including for negative findings.
                 raw = json.loads(stream.text).get("starting_excerpt")

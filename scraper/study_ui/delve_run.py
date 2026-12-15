@@ -7,7 +7,9 @@ from time import monotonic
 
 from fastapi import HTTPException
 
-from scraper.study_ui import ask_workers, audit, commentary, delve_review, delve_search, document_access, locations, retrieval
+from scraper.study_ui import (
+    ask_workers, audit, commentary, delve_graph, delve_review, delve_search, document_access, locations, retrieval,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -57,60 +59,26 @@ async def investigate(snapshot, branch, user, scope, control, checkpoint):
     started_at = audit.now()
     with document_access.watch(scope.access):
         ready = set()
-        if scope.collections or scope.graph_collections or start["collection"] != "personal":
+        if scope.collections or scope.graph_collections or start.get("collection", "personal") != "personal":
             ready = await control.lookup(asyncio.to_thread(retrieval.ready_collections), deadline, set())
-        review = delve_review.Review(snapshot, branch, scope, ready, control, deadline)
-        control.report("Searching passages and connections")
-        fallback = {"revision_id": branch["revision_id"], "input_version": audit.version(start),
-                    "matches": [], "passages": [], "operations": [], "status": "failed"}
-        semantic = delve_search.search(snapshot, branch, user, scope, ready=ready, deadline=deadline,
-                                       cancelled=control.cancelled)
-        # Give individual semantic routes time to return their partial
-        # results when they hit the common deadline.
-        record, graph, models, context = await asyncio.gather(
-            control.lookup(semantic, deadline + 0.1, fallback),
-            control.lookup(asyncio.to_thread(review.fetch, set()), deadline, None),
-            control.lookup(asyncio.to_thread(ask_workers.commentary_models, commentary.preferred_worker(),
-                                            branch["model"], None), deadline, {}),
-            control.lookup(asyncio.to_thread(locations.resolve, snapshot["result"], user, start["passage_id"],
-                                            start["edge_id"], window=branch["context_window"]), deadline, None),
-        )
-        if record is fallback:
-            record["error"] = control.reason(deadline) or "unavailable"
-        record["started_at"] = started_at
-        review.semantic(record)
-        review.hosts = list(models)[:4]
-        frontier = set()
-        partial = record["status"] != "complete"
-        for hop in range(1, settings["graph_hops"] + 1):
-            if hop > 1:
-                control.report("Following connections", hop=hop)
-                graph = await control.lookup(asyncio.to_thread(review.fetch, frontier), deadline, None)
-            if graph is None:
-                partial = True
-                record["graph_error"] = control.reason(deadline) or "unavailable"
-                graph = ([], [])
-            edges = review.discover(hop, frontier, *graph)
-            reserve = bool(edges and hop < settings["graph_hops"])
-            await review.assess(hop, edges, reserve)
-            frontier = review.connect()
-            if control.reason(deadline) or not review.hosts or review.used >= settings["candidate_limit"]:
-                break
-            if not frontier:
-                if reserve:
-                    await review.assess(hop, [], False)
-                    frontier = review.connect()
-                if not frontier or review.used >= settings["candidate_limit"]:
-                    break
+        if start.get("kind") in ("entity", "relationship"):
+            review = delve_graph.GraphReview(snapshot, branch, scope, ready, control, deadline)
+            record = {"revision_id": branch["revision_id"], "input_version": audit.version(start),
+                      "started_at": started_at, "operations": [], "context_available": True}
+            models = await control.lookup(asyncio.to_thread(ask_workers.commentary_models,
+                                          commentary.preferred_worker(), branch["model"], None), deadline, {})
+            review.hosts = list(models)[:4]
+            review.partial = not models
+            context = await review.context(snapshot, user, record)
+            await review.explore(snapshot, user, scope, ready, record)
+        else:
+            review, record, context = await _passage(snapshot, branch, user, scope, ready, control, deadline, started_at)
         reason = control.reason(deadline)
         review.export(record, reason)
-        record["context_available"] = context is not None
-        if context:
-            record["context"] = {side: [p["chunk_id"] for p in context[side]] for side in ("before", "after")}
-        record["status"] = "partial" if reason or partial or review.partial or context is None else "complete"
+        record["status"] = "partial" if reason or review.partial else "complete"
         record.pop("ended_at", None)
         record["retrieved_at"] = audit.now()
-        if not control.stop.is_set():
+        if not control.stop.is_set() and record["included"]:
             await asyncio.to_thread(checkpoint, record, scope)
             control.report("Preparing commentary")
             await asyncio.to_thread(write_answer, snapshot, branch, record, context, control)
@@ -118,6 +86,58 @@ async def investigate(snapshot, branch, user, scope, control, checkpoint):
             record["status"] = "stopped"
         record["ended_at"] = audit.now()
         return record
+
+
+async def _passage(snapshot, branch, user, scope, ready, control, deadline, started_at):
+    start, settings = branch["start"], branch["retrieval"]["effective"]
+    review = delve_review.Review(snapshot, branch, scope, ready, control, deadline)
+    control.report("Searching passages and connections")
+    fallback = {"revision_id": branch["revision_id"], "input_version": audit.version(start),
+                "matches": [], "passages": [], "operations": [], "status": "failed"}
+    semantic = delve_search.search(snapshot, branch, user, scope, ready=ready, deadline=deadline,
+                                   cancelled=control.cancelled)
+    # Give individual semantic routes time to return their partial
+    # results when they hit the common deadline.
+    record, graph, models, context = await asyncio.gather(
+        control.lookup(semantic, deadline + 0.1, fallback),
+        control.lookup(asyncio.to_thread(review.fetch, set()), deadline, None),
+        control.lookup(asyncio.to_thread(ask_workers.commentary_models, commentary.preferred_worker(),
+                                        branch["model"], None), deadline, {}),
+        control.lookup(asyncio.to_thread(locations.resolve, snapshot["result"], user, start["passage_id"],
+                                        start["edge_id"], window=branch["context_window"]), deadline, None),
+    )
+    if record is fallback:
+        record["error"] = control.reason(deadline) or "unavailable"
+    record["started_at"] = started_at
+    review.semantic(record)
+    review.hosts = list(models)[:4]
+    frontier = set()
+    partial = record["status"] != "complete"
+    for hop in range(1, settings["graph_hops"] + 1):
+        if hop > 1:
+            control.report("Following connections", hop=hop)
+            graph = await control.lookup(asyncio.to_thread(review.fetch, frontier), deadline, None)
+        if graph is None:
+            partial = True
+            record["graph_error"] = control.reason(deadline) or "unavailable"
+            graph = ([], [])
+        edges = review.discover(hop, frontier, *graph)
+        reserve = bool(edges and hop < settings["graph_hops"])
+        await review.assess(hop, edges, reserve)
+        frontier = review.connect()
+        if control.reason(deadline) or not review.hosts or review.used >= settings["candidate_limit"]:
+            break
+        if not frontier:
+            if reserve:
+                await review.assess(hop, [], False)
+                frontier = review.connect()
+            if not frontier or review.used >= settings["candidate_limit"]:
+                break
+    record["context_available"] = context is not None
+    if context:
+        record["context"] = {side: [p["chunk_id"] for p in context[side]] for side in ("before", "after")}
+    review.partial |= partial or context is None
+    return review, record, context
 
 
 def _surroundings(context, selected):
@@ -133,10 +153,12 @@ def _surroundings(context, selected):
 def write_answer(snapshot, branch, record, context, control):
     indexed = {p["id"]: p for p in snapshot["result"]["passages"] + record["passages"]}
     selected = [indexed[pid] for pid in record["included"]]
-    inputs = {"question": branch["question"], "passages": selected, "graph": record["graph"],
-              "delve": {"original_question": snapshot["original_question"],
-                        "counterarguments": branch["counterarguments"],
-                        "context": _surroundings(context, {p["quote"] for p in selected})}}
+    metadata = {"original_question": snapshot["original_question"], "counterarguments": branch["counterarguments"]}
+    if record.get("focus"):
+        metadata.update(focus=record["focus"], context=context)
+    else:
+        metadata["context"] = _surroundings(context, {p["quote"] for p in selected})
+    inputs = {"question": branch["question"], "passages": selected, "graph": record["graph"], "delve": metadata}
     events = []
     try:
         with audit.capture(events.append):
@@ -156,9 +178,11 @@ def write_answer(snapshot, branch, record, context, control):
     notice = generated.get("notice", "")
     if len(ids) < len(selected) and paragraphs:
         notice += " Some lower-ranked passages did not fit in the model context."
-    if not discussion or notice or not paragraphs:
+    if (record["seed_id"] and not discussion) or notice or not paragraphs:
         record["status"] = "partial"
     record["commentary"] = {"model": generated.get("model") or branch["model"], "created_at": audit.now(),
                             "evidence_ids": ids, "paragraphs": paragraphs, "notice": notice.strip(),
-                            "discussion_paragraph": discussion, "prior_commentary_used": False,
+                            "prior_commentary_used": False,
                             "revision_id": branch["revision_id"], "events": events}
+    if record["seed_id"]:
+        record["commentary"]["discussion_paragraph"] = discussion

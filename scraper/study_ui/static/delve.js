@@ -116,8 +116,21 @@ function delveButton(sessionId, passage, edgeId, parent, readerWindow) {
   return button;
 }
 
+function graphDelveButton(sessionId, parent, graph, item) {
+  if (!sessionId || parent?.pruned_by) return null;
+  const entity = item.kind === "entity";
+  if (!entity && !item.id.startsWith("relationship-")) return null;
+  const button = element("button", entity ? "Delve from entity" : "Investigate relationship", "button primary compact graph-delve");
+  button.type = "button";
+  button.onclick = () => openDelve(sessionId, parent, {
+    id: item.id, title: labelFor(item, graph), graphKind: entity ? "entity" : "relationship",
+  });
+  return button;
+}
+
 async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
   const editing = !passage;
+  const kind = passage?.graphKind;
   const dialog = byId("delve-dialog");
   const save = byId("delve-save");
   const run = byId("delve-run");
@@ -136,7 +149,7 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
   byId("delve-options").hidden = true;
   byId("delve-title").textContent = editing ? parent.question : passage.title;
   byId("delve-quote").textContent = "";
-  byId("delve-quote").hidden = editing;
+  byId("delve-quote").hidden = editing || kind === "entity";
   byId("delve-inherited").textContent = "Loading the saved starting point…";
   byId("delve-note").textContent = editing
     ? "Changes apply to this pending branch and future children. Existing children keep their settings."
@@ -151,7 +164,21 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
     // Ask can still be streaming. Preview the server's saved evidence.
     const source = parent || await request(path + "/evidence");
     if (controller.signal.aborted) return;
-    if (!editing) {
+    if (kind) {
+      const items = kind === "entity" ? source.result.graph.nodes : source.result.graph.edges;
+      const target = items.find(item => item.id === passage.id);
+      if (!target) throw new Error("Reopen the saved graph to select this item.");
+      if (kind === "entity") {
+        byId("delve-note").textContent = "Delve will search from excerpts the model selects for this entity and question.";
+        byId("delve-title").textContent += " · " + target.type + " · " + target.id.slice(7, 17);
+      } else {
+        byId("delve-note").textContent = "Delve will compare this directed claim with its sources and related wording.";
+        byId("delve-quote").textContent = target.evidence.map(id => {
+          const p = source.result.passages.find(p => p.id === id);
+          return p.title + " — " + (target.spans?.find(span => span.passage_id === id)?.text || p.quote);
+        }).join("\n\n") || "No recorded support. This claim is an investigative lead.";
+      }
+    } else if (!editing) {
       const saved = source.result.passages.find(p => p.id === passage.id);
       const span = source.result.graph.edges.find(e => e.id === edgeId)?.spans?.find(s => s.passage_id === passage.id);
       if (!saved || saved.access_revoked || saved.source_deleted || (edgeId && !span)) {
@@ -173,8 +200,9 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
           ? await request(path + "/branches/" + source.branch_id + "/settings",
             { revision_id: source.revision_id, ...settings })
           : await request(path + "/branches", {
-            parent_id: source.branch_id, parent_revision_id: source.revision_id, passage_id: passage.id,
-            edge_id: edgeId, follow_up: question.value.trim(), ...settings,
+            parent_id: source.branch_id, parent_revision_id: source.revision_id,
+            entity_id: kind === "entity" ? passage.id : undefined, passage_id: kind ? undefined : passage.id,
+            edge_id: kind === "relationship" ? passage.id : edgeId, follow_up: question.value.trim(), ...settings,
           });
         if (controller.signal.aborted) return;
         dialog.close();
@@ -217,7 +245,8 @@ function searchButton(session, edit) {
   stop.hidden = true;
   const status = element("p", "", "dialog-note");
   status.setAttribute("role", "status");
-  controls.append(run, search);
+  controls.append(run);
+  if (!session.start.kind) controls.append(search);
   if (edit) controls.append(edit);
   controls.append(stop, status);
   const current = () => controls.isConnected && location.hash === hash;
@@ -253,7 +282,7 @@ function searchButton(session, edit) {
 
   async function start(full) {
     pending(true);
-    status.textContent = "Searching the original section and selected sources…";
+    status.textContent = session.start.kind ? "Investigating the selected connection…" : "Searching the original section and selected sources…";
     try {
       if (full) setTimeout(() => monitor(false), 250);
       await request(path + (full ? "/run" : "/search"), revision);
@@ -330,15 +359,17 @@ function renderMatches(session, numbers) {
   if (!record) return matched;
   const local = record.operations.find(op => op.route === "local");
   const names = { local: local?.scope?.window_chunks ? "Nearby passages" : "Same section",
-    corpus: "Selected sources", counterarguments: "Counterarguments" };
+    corpus: "Selected sources", counterarguments: "Counterarguments", claim: "Claim", support: "Original wording" };
   const outcomes = record.operations.map(op => {
     const result = op.outcome === "complete" ? String(op.count) : op.outcome === "timeout" ? "timed out" : "unavailable";
-    return names[op.route] + " · " + result + (op.scope?.omitted ? " (some sources unavailable)" : "");
+    const via = numbers.has(op.via) ? " from passage " + numbers.get(op.via) : "";
+    return names[op.route] + via + " · " + result + (op.scope?.omitted ? " (some sources unavailable)" : "");
   });
+  if (record.notice) outcomes.push(record.notice);
   if (record.error && record.error !== "stopped") outcomes.push(record.error === "timeout" ? "Search preparation timed out." : "Search preparation failed.");
   if (record.status === "complete" && !record.matches.length) outcomes.push("No additional passages found.");
   if (record.mode === "delve") {
-    matched.add(record.seed_id);
+    if (record.seed_id) matched.add(record.seed_id);
     if (record.graph_error) outcomes.push("Graph " + record.graph_error);
     if (!record.context_available) outcomes.push("Surrounding text unavailable");
     if (record.exploration_reason === "deadline") outcomes.push("Review time limit reached");
@@ -355,8 +386,14 @@ function renderMatches(session, numbers) {
     for (const hit of match.routes) {
       const label = hit.route === "graph"
         ? "Hop " + hit.hop + " · " + record.decisions[hit.edge_id].relationship.join(" → ")
-        : names[hit.route] + " #" + hit.rank;
-      paths.append(element("span", label));
+        : names[hit.route] + (hit.rank ? " #" + hit.rank : "");
+      const badge = element("span", label);
+      if (numbers.has(hit.via)) {
+        const via = element("button", "via passage " + numbers.get(hit.via), "button quiet compact");
+        via.onclick = () => byId("saved-passage-" + hit.via)?.focus();
+        badge.append(" ", via);
+      }
+      paths.append(badge);
     }
     if (record.decisions) paths.append(element("p", assessment(record.decisions[passage.id])));
     card.querySelector(".passage-top").after(paths);
@@ -368,7 +405,7 @@ function renderMatches(session, numbers) {
 
 function renderTree(session, tree) {
   const nav = byId("research-tree");
-  nav.hidden = !tree.branches.length;
+  nav.hidden = !tree.branches.length && !tree.recycle_bin.length;
   nav.replaceChildren();
   if (nav.hidden) return;
   const list = element("ol");
@@ -392,6 +429,56 @@ function renderTree(session, tree) {
     children.set(item.branch_id || null, { li });
   }
   nav.append(element("h2", "Research tree"), list);
+  if (session.branch_id && !session.pruned_by) {
+    const remove = element("button", "Remove branch", "button quiet compact");
+    remove.id = "prune-branch";
+    remove.onclick = () => {
+      if (window.confirm("Move this branch and all its descendants to the Recycle Bin? You can restore them later.")) {
+        moveBranch(session, session, false, remove);
+      }
+    };
+    nav.append(remove);
+  }
+  if (tree.recycle_bin.length) {
+    const bin = element("details");
+    bin.id = "recycle-bin";
+    bin.open = Boolean(session.pruned_by);
+    bin.append(element("summary", "Recycle Bin · " + tree.recycle_bin.length));
+    const archived = new Set(tree.recycle_bin.map(item => item.branch_id));
+    for (const item of tree.recycle_bin) {
+      const row = element("div", "", "bin-row");
+      const link = element("a", item.title + " · " + item.question);
+      link.href = branchLink(session.session_id, item.branch_id);
+      if (item.branch_id === session.branch_id) link.setAttribute("aria-current", "page");
+      row.append(link);
+      if (item.branch_id === item.pruned_by) {
+        if (archived.has(item.parent_id)) row.append(element("small", "Restore parent first"));
+        else {
+          const restore = element("button", "Restore subtree", "button quiet compact");
+          restore.onclick = () => moveBranch(session, item, true, restore);
+          row.append(restore);
+        }
+      } else row.append(element("small", "Restored with parent"));
+      bin.append(row);
+    }
+    nav.append(bin);
+  }
+}
+
+async function moveBranch(session, item, restore, button) {
+  button.disabled = true;
+  const current = location.hash;
+  const path = "/api/research/" + session.session_id + "/branches/" + item.branch_id;
+  try {
+    await request(path + (restore ? "/restore" : "/prune"), { revision_id: item.revision_id });
+    if (location.hash !== current) return;
+    const target = branchLink(session.session_id, restore ? item.branch_id : item.parent_id);
+    if (current === target) await openEvidence(session.session_id);
+    else location.hash = target;
+  } catch (error) {
+    button.disabled = false;
+    showError("saved-message", error.message);
+  }
 }
 
 function renderBranch(session) {
@@ -409,18 +496,33 @@ function renderBranch(session) {
   const passage = session.result.passages.find(p => p.id === (session.search?.seed_id || start.passage_id));
   const back = element("a", "↑ Parent branch");
   back.href = branchLink(session.session_id, session.parent_id);
-  card.append(back, element("h2", "Starting excerpt"), element("p", start.title, "count"),
-    element("blockquote", start.quote));
-  if (full) {
-    const quote = card.querySelector("blockquote");
-    quote.id = "saved-passage-" + passage.id;
-    quote.tabIndex = -1;
-    card.append(element("p", "Always included · " + assessment(session.search.decisions[passage.id]), "dialog-note"));
-  }
-  if (passage.source_deleted || passage.access_revoked) {
-    card.append(element("p", passage.source_deleted ? "Original source no longer available" : "Access withdrawn"));
+  card.append(back);
+  if (session.pruned_by) card.append(element("p", "In the Recycle Bin · Read-only history", "notice"));
+  if (start.kind) {
+    card.append(element("h2", start.kind === "entity" ? "Starting entity" : "Claim under investigation"),
+      element("p", start.title));
+    if (start.entity) {
+      card.append(element("p", start.entity.type + " · " + start.entity.id.slice(7, 17), "count"));
+    } else {
+      for (const support of start.supports) {
+        card.append(element("p", support.title, "count"), element("blockquote", support.quote));
+      }
+      if (!start.supports.length) card.append(element("p", "No recorded support. This claim is an investigative lead."));
+    }
   } else {
-    card.append(passageLocation(session.session_id, passage, full ? null : start.edge_id, session));
+    card.append(element("h2", "Starting excerpt"), element("p", start.title, "count"),
+      element("blockquote", start.quote));
+    if (full) {
+      const quote = card.querySelector("blockquote");
+      quote.id = "saved-passage-" + passage.id;
+      quote.tabIndex = -1;
+      card.append(element("p", "Always included · " + assessment(session.search.decisions[passage.id]), "dialog-note"));
+    }
+    if (passage.source_deleted || passage.access_revoked) {
+      card.append(element("p", passage.source_deleted ? "Original source no longer available" : "Access withdrawn"));
+    } else {
+      card.append(passageLocation(session.session_id, passage, full ? null : start.edge_id, session));
+    }
   }
   let edit;
   if (session.status === "pending") {
@@ -429,8 +531,8 @@ function renderBranch(session) {
     edit.onclick = () => openDelve(session.session_id, session);
   }
   const canStart = !full && ["pending", "failed", "interrupted"].includes(session.status)
-    && !passage.source_deleted && !passage.access_revoked;
-  if (session.status === "running" || canStart) {
+    && !passage?.source_deleted && !passage?.access_revoked;
+  if (!session.pruned_by && (session.status === "running" || canStart)) {
     card.append(searchButton(session, edit));
   }
   const info = element("details");

@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from scraper.study_ui import audit, delve_settings, locations
 
@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS research_branches (
     context_window INTEGER NOT NULL,
     counterarguments INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending',
+    pruned_by TEXT,
+    pruned_at TEXT,
     FOREIGN KEY (session_id, snapshot_id)
         REFERENCES research_snapshots(session_id, snapshot_id) ON DELETE CASCADE
 );
@@ -60,7 +62,12 @@ def _save_settings(db, branch_id, revision_id, retrieval):
 def initialize(db):
     delve_settings.presets()  # Validate operator configuration at startup.
     db.executescript(SCHEMA)
-    if "counterarguments" not in {r["name"] for r in db.execute("PRAGMA table_info(research_branches)")}:
+    columns = {r["name"] for r in db.execute("PRAGMA table_info(research_branches)")}
+    if "pruned_by" not in columns:
+        db.execute("ALTER TABLE research_branches ADD COLUMN pruned_by TEXT")
+    if "pruned_at" not in columns:
+        db.execute("ALTER TABLE research_branches ADD COLUMN pruned_at TEXT")
+    if "counterarguments" not in columns:
         db.execute("ALTER TABLE research_branches ADD COLUMN counterarguments INTEGER NOT NULL DEFAULT 0")
     db.execute("UPDATE research_branches SET status='interrupted' WHERE status='running'")
     # D015 saved the context separately. Resolve the other five controls
@@ -93,10 +100,19 @@ class Start(delve_settings.Choices):
     counterarguments: StrictBool = False
     parent_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     parent_revision_id: str = Field(pattern="^[0-9a-f]{32}$")
-    passage_id: str = Field(min_length=1)
+    passage_id: str | None = Field(default=None, min_length=1)
+    entity_id: str | None = Field(default=None, min_length=1)
     edge_id: str | None = Field(default=None, min_length=1)
     follow_up: str | None = Field(default=None, max_length=1200)
     window: int | None = Field(default=None, ge=0, le=10, strict=True)
+
+    @model_validator(mode="after")
+    def target(self):
+        if self.entity_id and (self.passage_id or self.edge_id):
+            raise ValueError("Choose one starting point.")
+        if not (self.entity_id or self.passage_id or self.edge_id):
+            raise ValueError("A starting point is required.")
+        return self
 
 
 def tree(db, session_id, owner):
@@ -111,13 +127,53 @@ def tree(db, session_id, owner):
     # orders siblings even when two requests share a timestamp.
     rows = db.execute("""
         SELECT branch_id, revision_id, parent_id, parent_revision_id, question, follow_up,
-               created_at, status, json_extract(start, '$.title') AS title
+               created_at, status, pruned_by, pruned_at, json_extract(start, '$.title') AS title
         FROM research_branches WHERE session_id = ? ORDER BY sequence
     """, (session_id,))
-    return {"root": dict(root), "branches": [dict(r) for r in rows]}
+    result = {"root": dict(root), "branches": [], "recycle_bin": []}
+    for row in rows:
+        result["recycle_bin" if row["pruned_by"] else "branches"].append(dict(row))
+    return result
 
 
-def load(db, session_id, branch_id, owner):
+def move(db, session_id, branch_id, owner, revision_id, *, restore):
+    """Each removed subtree has a separate marker, even under a later removal."""
+    db.execute("BEGIN IMMEDIATE")
+    row = db.execute("""
+        SELECT b.revision_id, b.pruned_by, parent.pruned_by AS parent_bin
+        FROM research_branches b JOIN research_sessions s USING (session_id)
+        LEFT JOIN research_branches parent ON parent.branch_id=b.parent_id
+        WHERE b.session_id=? AND b.branch_id=? AND s.owner=?
+    """, (session_id, branch_id, owner)).fetchone()
+    if not row:
+        raise HTTPException(404, "Research branch not found.")
+    if row["revision_id"] != revision_id or row["pruned_by"] != (branch_id if restore else None):
+        raise HTTPException(409, "Reopen the research tree to review this branch.")
+    if restore:
+        if row["parent_bin"]:
+            raise HTTPException(409, "Restore the parent branch first.")
+        changed = db.execute("""UPDATE research_branches SET pruned_by=NULL, pruned_at=NULL
+                                WHERE session_id=? AND pruned_by=?""", (session_id, branch_id)).rowcount
+    else:
+        subtree = """
+            WITH RECURSIVE subtree(id) AS (
+                SELECT branch_id FROM research_branches WHERE session_id=? AND branch_id=?
+                UNION ALL
+                SELECT b.branch_id FROM research_branches b JOIN subtree ON b.parent_id=subtree.id
+                WHERE b.pruned_by IS NULL
+            )
+        """
+        params = (session_id, branch_id)
+        if db.execute(subtree + """SELECT 1 FROM research_branches
+                                   WHERE branch_id IN subtree AND status='running'""", params).fetchone():
+            raise HTTPException(409, "Stop running investigations in this subtree before removing it.")
+        db.execute(subtree + "UPDATE research_branches SET pruned_by=?, pruned_at=? WHERE branch_id IN subtree",
+                   (*params, branch_id, audit.now()))
+        changed = db.execute("SELECT changes()").fetchone()[0]
+    return {"branch_id": branch_id, "changed": changed}
+
+
+def load(db, session_id, branch_id, owner, *, historical=False):
     row = db.execute("""
         SELECT b.*, f.payload, r.retrieval, q.record FROM research_branches b
         JOIN research_branch_settings r USING (branch_id, revision_id)
@@ -128,6 +184,8 @@ def load(db, session_id, branch_id, owner):
     """, (session_id, branch_id, owner)).fetchone()
     if not row:
         raise HTTPException(404, "Research branch not found.")
+    if row["pruned_by"] and not historical:
+        raise HTTPException(409, "Restore this branch before continuing your research.")
     branch = dict(row)
     branch.pop("sequence")
     branch["start"] = json.loads(branch["start"])
@@ -165,6 +223,75 @@ def edit(db, session_id, branch_id, owner, data):
     return {"revision_id": revision_id}
 
 
+def _excerpt(result, user, passage_id, edge_id):
+    passage, source, quote = locations.selection(result, user, passage_id, edge_id)
+    # A direct corpus hit covers its whole chunk. Graph and conference
+    # offsets retain their original passage-relative or talk-relative basis.
+    if "start" not in source and "end" not in source and not edge_id:
+        source = source | {"start": 0, "end": len(quote)}
+    if (type(source.get("start")) is not int or type(source.get("end")) is not int
+            or source["start"] < 0 or source["end"] - source["start"] != len(quote)):
+        raise HTTPException(409, "This saved excerpt has no reliable span.")
+    return {"passage_id": passage_id, "edge_id": edge_id, "title": passage["title"],
+            "collection": passage["collection"], "origin": "graph" if edge_id else passage["origin"],
+            "quote": quote, "source": source}
+
+
+def check_graph_access(result, user, start):
+    if start["kind"] == "relationship":
+        for support in start["supports"]:
+            locations.selection(result, user, support["passage_id"], support["edge_id"])
+        return
+    # A shared node may remain reachable through another permitted source.
+    for pid in start["evidence"]:
+        try:
+            locations.selection(result, user, pid)
+            return
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+    if start["evidence"]:
+        raise locations._unavailable()
+
+
+def _graph_start(db, snapshot, user, data):
+    result = snapshot["result"]
+    graph = result["graph"]
+    nodes = {n["id"]: n for n in graph["nodes"] if n["kind"] == "entity"}
+    if data.entity_id:
+        node = nodes.get(data.entity_id)
+        if not node or not node["id"].startswith("entity-"):
+            raise HTTPException(404, "Entity not found on this graph.")
+        incident = [e for e in graph["edges"] if node["id"] in (e["source"], e["target"])]
+        start = {"kind": "entity", "title": node["label"], "entity": node,
+                 "paths": [path for edge in incident for path in edge.get("paths") or [[edge["id"]]]],
+                 "evidence": list(dict.fromkeys(pid for edge in incident for pid in edge["evidence"]))}
+        check_graph_access(result, user, start)
+    else:
+        edge = next((e for e in graph["edges"] if e["id"] == data.edge_id), None)
+        if not edge or not edge["id"].startswith("relationship-") or not {edge["source"], edge["target"]} <= nodes.keys():
+            raise HTTPException(404, "Relationship not found on this graph.")
+        subject, obj = nodes[edge["source"]], nodes[edge["target"]]
+        spans = {span["passage_id"] for span in edge.get("spans", []) if span.get("text")}
+        supports = [_excerpt(result, user, pid, edge["id"] if pid in spans else None)
+                    for pid in dict.fromkeys(edge["evidence"])]
+        start = {"kind": "relationship", "edge_id": edge["id"], "subject": subject, "object": obj,
+                 "predicate": edge.get("predicate", edge["label"]), "label": edge["label"],
+                 "supports": supports, "paths": edge.get("paths", []),
+                 "title": " → ".join((subject["label"], edge["label"], obj["label"]))}
+    path = db.execute("""
+        WITH RECURSIVE ancestors(branch_id, parent_id, question, title, depth) AS (
+            SELECT branch_id, parent_id, question, json_extract(start, '$.title'), 0
+            FROM research_branches WHERE branch_id = ?
+            UNION ALL
+            SELECT b.branch_id, b.parent_id, b.question, json_extract(b.start, '$.title'), a.depth+1
+            FROM research_branches b JOIN ancestors a ON b.branch_id = a.parent_id
+        ) SELECT branch_id, question, title FROM ancestors ORDER BY depth DESC
+    """, (data.parent_id,))
+    start["research_path"] = [dict(row) for row in path]
+    return start
+
+
 def create(db, session_id, user, data, root=None):
     if data.parent_id:
         snapshot, parent = load(db, session_id, data.parent_id, user["username"])
@@ -187,17 +314,10 @@ def create(db, session_id, user, data, root=None):
     if parent["revision_id"] != data.parent_revision_id:
         raise HTTPException(409, "The parent revision changed. Reopen it before starting a Delve.")
 
-    passage, source, quote = locations.selection(snapshot["result"], user, data.passage_id, data.edge_id)
-    # A direct corpus hit covers its whole chunk. Graph and conference
-    # offsets retain their original passage-relative or talk-relative basis.
-    if "start" not in source and "end" not in source and not data.edge_id:
-        source = source | {"start": 0, "end": len(quote)}
-    if (type(source.get("start")) is not int or type(source.get("end")) is not int
-            or source["start"] < 0 or source["end"] - source["start"] != len(quote)):
-        raise HTTPException(409, "This saved excerpt has no reliable span.")
-    start = {"passage_id": data.passage_id, "edge_id": data.edge_id, "title": passage["title"],
-             "collection": passage["collection"], "origin": "graph" if data.edge_id else passage["origin"],
-             "quote": quote, "source": source}
+    if data.passage_id:
+        start = _excerpt(snapshot["result"], user, data.passage_id, data.edge_id)
+    else:
+        start = _graph_start(db, snapshot, user, data)
     if not data.parent_id or snapshot_id != parent["snapshot_id"]:
         db.execute("""INSERT INTO research_snapshots (session_id, snapshot_id, payload) VALUES (?, ?, ?)
                       ON CONFLICT(session_id, snapshot_id) DO NOTHING""",

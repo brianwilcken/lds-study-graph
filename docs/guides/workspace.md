@@ -848,6 +848,92 @@ failures and offline replay.
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k delve
 ```
 
+### Verify D021
+
+1. Enable **Follow graph connections** and ask “What does Alma 32 teach
+   about faith and planting a seed?” with **Book of Mormon** selected.
+   Open the result in **History** and jump to the saved connections.
+2. Select the **faith** entity. Check the displayed type and identifier,
+   especially when two nodes have the same name. Choose **Delve from
+   entity**. Enter “What role does faith play in developing knowledge?”
+   and choose **Run Delve**.
+3. Check **Delve review record** for scores on the first relationships and
+   their evidence. In **Passage matches**, choose **via passage** on a
+   semantic match to return to the excerpt that prompted the search.
+   Select a new passage node to inspect the entities it mentions.
+4. Return to the original Ask and repeat at **Medium** or **High** to allow
+   more hops. Try **Candidates to evaluate** set to **1**. When no excerpt
+   qualifies or the review budget runs out, check the explanation above
+   the matches. Delve never falls back to a search for a similar name.
+
+The graph starts at the exact selected ID. The model reviews the original
+question, follow-up and research path when choosing excerpts. Each search
+uses the branch's authorized sources. Delve interleaves the resulting
+passages by rank and keeps the routes that found them. A single review
+budget covers the initial selection, new passages and further connections.
+
+### Verify D022
+
+1. In the saved graph choose a directed relationship between two entities.
+   Choose **Investigate relationship**. Check the subject, direction,
+   predicate, object and original wording in the preview. A **mentions**
+   link leads to an excerpt and uses the passage workflow.
+2. Ask “How closely does the wording support this particular claim?” and
+   choose **Run Delve**. Check the starting claim and each cited finding.
+   Expand **Compare cited wording** and follow the citations to inspect
+   speaker details and **Locate passage**.
+3. Compare a similar teaching or a reversed relationship when available.
+   Each branch keeps the selected direction and its own supporting spans.
+   Look for the context behind a qualification or possible conflict.
+   A relationship without recorded support remains an investigative lead.
+
+The **Seek counterarguments** checkbox adds a separate search only when
+selected. The model may identify relevant tensions in either case. Check
+the wording yourself before relying on the model's interpretation.
+
+### Verify D023
+
+1. From the same original Ask, run two branches from **faith** with
+   different follow-ups. Open the **Branch graph** selector above the
+   graph and switch to **Combined graph**.
+2. Select **faith**. Under **Contributing branches**, choose one of the
+   links. Expect its question, branch graph and selected entity. Choose
+   **Parent branch**, switch back to **Combined graph**, then follow the
+   other branch's link.
+3. Select a relationship and choose **View passage**. You can also choose
+   a passage directly in the evidence selector. Check the saved quotation,
+   source revision and discovery routes. Follow a contributor link to
+   focus that passage in its own branch.
+
+The combined view reads saved discoveries in the original Ask and active
+branches. It merges entities by identity and relationships by subject,
+predicate and object. Different source revisions retain separate passage
+entries. Simply inheriting a snapshot does not count as a discovery.
+Switching views and following links require no retrieval or inference.
+
+### Verify D024
+
+1. Save a child beneath one of the branches from D023. Go back to its
+   parent, choose **Remove branch** and confirm the move. If a descendant
+   is running, finish or stop it first.
+2. Check the active tree and **Combined graph**. Both removed branches
+   should be absent. The surviving sibling still contributes its own
+   evidence and connections.
+3. Open **Recycle Bin** beneath the tree. Follow a removed branch's link
+   to read its saved answer and citations. New investigations from that
+   branch are disabled. Reload and choose **Restore subtree**. Verify the
+   original order, parent links, answers and graph contributors.
+4. Remove a child separately, then remove and restore its parent. The
+   separately removed child stays in the bin until restored on its own.
+
+The original Ask stays in place. Removing branches never edits the corpus.
+The bin has no timed purge. These checks also exercise offline restoration
+after restart, identical names, reversed claims and multiple source versions.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_delve_graph.py
+```
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant
