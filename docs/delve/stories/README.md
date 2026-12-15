@@ -80,7 +80,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 ### Starting a Delve
 
 - [x] [D015 Start a child investigation from a passage](branching.md#d015-start-a-child-investigation-from-a-passage) · [Test it](../../guides/workspace.md#verify-d015)
-- [ ] [D016 Choose how far to explore](branching.md#d016-choose-how-far-to-explore)
+- [x] [D016 Choose how far to explore](branching.md#d016-choose-how-far-to-explore) · [Test it](../../guides/workspace.md#verify-d016)
 - [ ] [D017 Find passages inside and beyond the source section](branching.md#d017-find-passages-inside-and-beyond-the-source-section)
 - [ ] [D018 Explore and score the associated graph](branching.md#d018-explore-and-score-the-associated-graph)
 - [ ] [D019 Choose whether to seek counterarguments](branching.md#d019-choose-whether-to-seek-counterarguments)

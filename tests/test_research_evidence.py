@@ -674,3 +674,130 @@ def test_delve_preserves_overrides_and_rejects_another_session_as_parent(sources
         request.update(parent_id=child["branch_id"], parent_revision_id=child["revision_id"])
         assert browser.post(second + "/branches", headers=HEADERS, json=request).status_code == 404
         assert browser.get(second + "/branches").json()["branches"] == []
+
+
+def test_delve_settings_survive_new_presets_and_parent_revisions(sources, monkeypatch):
+    monkeypatch.delenv("LDS_DELVE_PRESETS", raising=False)
+
+    def create(parent, **choices):
+        data = {"passage_id": "z", "parent_revision_id": parent["revision_id"],
+                "parent_id": parent.get("branch_id"), **choices}
+        response = browser.post(url, headers=HEADERS, json=data)
+        assert response.status_code == 201, response.text
+        return browser.get(url + "/" + response.json()["branch_id"]).json()
+
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        result = browser.post("/api/search", headers=HEADERS, json={
+            "question": QUESTION, "collections": [BOOK], "follow_other_sources": True, "model": "gemma4:12b",
+        }).json()
+        base = "/api/research/" + result["session_id"]
+        url = base + "/branches"
+        root = browser.get(base + "/evidence").json()
+        catalog = browser.get("/api/workspace?catalog=false").json()["delve"]
+        presets = catalog["presets"]
+        assert set(presets) == {"low", "medium", "high"}
+        assert len(catalog["controls"]) == 6
+        assert create(root)["retrieval"]["effective"] == presets["low"]
+        assert create(root, preset="high")["retrieval"]["effective"] == presets["high"]
+        custom = {"semantic_depth": 25, "context_window": 0}
+        parent = create(root, preset="medium", overrides=custom)
+        assert parent["retrieval"] == {
+            "preset": "medium", "defaults": presets["medium"], "overrides": custom,
+            "effective": presets["medium"] | custom, "model": "gemma4:12b",
+        }
+        original = create(parent)
+        assert original["retrieval"] == parent["retrieval"]
+        changes = {"graph_hops": 2, "candidate_limit": 52}
+        revised = create(parent, overrides=changes)
+        assert revised["retrieval"]["overrides"] == custom | changes
+        assert revised["retrieval"]["effective"] == presets["medium"] | custom | changes
+        assert browser.get(base + "/evidence").json() == root
+        edit = url + "/" + parent["branch_id"] + "/settings"
+        update = {"revision_id": parent["revision_id"], "model": "gemma4:26b",
+                  "overrides": {"time_limit_seconds": 180, "relevance_threshold": 5}}
+        assert browser.post(edit, json=update).status_code == 403
+        response = browser.post(edit, headers=HEADERS, json=update)
+        assert response.status_code == 200
+        assert response.json()["revision_id"] != parent["revision_id"]
+        assert browser.post(edit, headers=HEADERS, json=update).status_code == 409
+        assert browser.post(url, headers=HEADERS, json={
+            "parent_id": parent["branch_id"], "parent_revision_id": parent["revision_id"],
+            "passage_id": "z"}).status_code == 409
+        sign_in(browser, "other")
+        assert browser.post(edit, headers=HEADERS, json=update).status_code == 404
+
+    monkeypatch.setenv("LDS_DELVE_PRESETS", json.dumps({"medium": {"graph_hops": 6, "context_window": 6}}))
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        for child in (original, revised):
+            assert browser.get(url + "/" + child["branch_id"]).json() == child
+            assert child["settings"] == root["settings"] and child["settings"]["follow_other_sources"]
+            assert child["model"] == "gemma4:12b" and child["context_window"] == 0
+            assert child["parent_revision_id"] == parent["revision_id"]
+            assert create(child)["retrieval"] == child["retrieval"]
+        latest = browser.get(url + "/" + parent["branch_id"]).json()
+        future = create(latest)
+        assert future["model"] == "gemma4:26b"
+        assert future["retrieval"]["effective"] == presets["medium"] | custom | update["overrides"]
+        assert future["parent_revision_id"] == latest["revision_id"]
+        reset = create(revised, preset="medium")
+        assert reset["retrieval"]["overrides"] == {}
+        assert reset["retrieval"]["effective"] == presets["medium"] | {"graph_hops": 6, "context_window": 6}
+        assert reset["context_window"] == 6
+        with auth.connection() as db:
+            previous = db.execute("SELECT retrieval FROM research_branch_settings WHERE revision_id=?",
+                                  (parent["revision_id"],)).fetchone()
+            assert json.loads(previous[0]) == parent["retrieval"]
+            assert db.execute("SELECT count(*) FROM research_snapshots").fetchone()[0] == 1
+
+
+def test_delve_validates_controls_and_upgrades_legacy_context_once(sources, monkeypatch):
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        result = browser.post("/api/search", headers=HEADERS, json={
+            "question": QUESTION, "collections": [BOOK], "effort": "medium", "expand": False,
+        }).json()
+        base = "/api/research/" + result["session_id"]
+        url = base + "/branches"
+        root = browser.get(base + "/evidence").json()
+        data = {"passage_id": "z", "parent_revision_id": root["revision_id"]}
+        catalog = browser.get("/api/workspace").json()["delve"]
+        invalid = [{"preset": "huge"}, {"model": "unknown"}, {"scope": {}}, {"overrides": {"extra": 1}},
+                   {"window": 2, "overrides": {"context_window": 1}}]
+        for key, spec in catalog["controls"].items():
+            invalid.extend({"overrides": {key: value}} for value in
+                           [spec["minimum"] - 1, spec["maximum"] + 1, None, True, "3", 1.5])
+        for extra in invalid:
+            assert browser.post(url, headers=HEADERS, json=data | extra).status_code == 422, extra
+        stale = data | {"preview": catalog["presets"]["high"]}
+        assert browser.post(url, headers=HEADERS, json=stale).status_code == 409
+        assert browser.get(url).json()["branches"] == []
+        new = browser.post(url, headers=HEADERS, json=data | {"window": 7}).json()
+        child = url + "/" + new["branch_id"]
+        with auth.connection() as db:
+            db.execute("DROP TABLE research_branch_settings")
+
+    monkeypatch.setenv("LDS_DELVE_PRESETS", '{"medium":{"candidate_limit":60}}')
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        saved = browser.get(child).json()
+        assert saved["revision_id"] == new["revision_id"]
+        assert saved["retrieval"]["preset"] == "medium"
+        assert saved["retrieval"]["effective"]["candidate_limit"] == 60
+        assert saved["retrieval"]["overrides"] == {"context_window": 7}
+        assert saved["context_window"] == 7
+    monkeypatch.delenv("LDS_DELVE_PRESETS")
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        assert browser.get(child).json() == saved
+
+
+@pytest.mark.parametrize("config", ['{"low":{"unknown":3}}', '{"medium":{"graph_hops":0}}',
+                                    '{"high":{"context_window":true}}', '{"extreme":{}}', '[]'])
+def test_delve_rejects_invalid_operator_defaults(monkeypatch, config):
+    from scraper.study_ui import delve_settings
+
+    monkeypatch.setenv("LDS_DELVE_PRESETS", config)
+    with pytest.raises(ValueError):
+        delve_settings.presets()

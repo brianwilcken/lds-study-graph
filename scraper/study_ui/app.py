@@ -21,7 +21,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from scraper.study_ui import audit, auth, commentary, deletion, document_access, imports_api, library, research, retrieval
+from scraper.study_ui import (
+    audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library, research, retrieval,
+)
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
 from scraper.study_ui.sample import COLLECTIONS as SAMPLE_COLLECTIONS
@@ -153,6 +155,7 @@ def workspace_data(request: Request, catalog: bool = True) -> dict:
             "documents": {key: doc["title"] for key, doc in documents.items()},
             "shared_documents": {key: doc["grant"]["owner"] for key, doc in documents.items() if "grant" in doc},
             "models": commentary.MODEL_OPTIONS, "default_model": commentary.default_model(), "example": None,
+            "delve": delve_settings.catalog(),
             "imports": elevated, "user": user}
 
 

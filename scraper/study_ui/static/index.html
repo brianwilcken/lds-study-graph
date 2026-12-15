@@ -348,9 +348,31 @@
     <blockquote id="delve-quote"></blockquote>
     <div id="delve-inherited"></div>
     <form id="delve-form">
-      <label for="delve-question">Follow-up question (optional)</label>
-      <textarea id="delve-question" maxlength="1200" rows="3" placeholder="Leave blank to use the original question"></textarea>
-      <p class="dialog-note">This saves a child branch. Retrieval stays pending until you run it.</p>
+      <div id="delve-follow-up">
+        <label for="delve-question">Follow-up question (optional)</label>
+        <textarea id="delve-question" maxlength="1200" rows="2" placeholder="Leave blank to use the original question"></textarea>
+      </div>
+      <div id="delve-options" hidden>
+        <div class="delve-grid">
+          <label>Effort
+            <select id="delve-effort">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label>Model<select id="delve-model"></select></label>
+        </div>
+        <details id="delve-advanced">
+          <summary>Advanced retrieval settings <span id="delve-custom" class="count"></span></summary>
+          <p class="dialog-note">Changing effort replaces all six values with the selected preset.</p>
+          <div class="delve-grid" id="delve-controls"></div>
+          <p class="dialog-note">Relevance runs from 1 to 5. Higher thresholds include fewer matches automatically.</p>
+          <button id="delve-reset" type="button" class="button quiet compact">Use current preset defaults</button>
+          <button id="delve-restore" type="button" class="button quiet compact">Undo changes</button>
+        </details>
+      </div>
+      <p class="dialog-note" id="delve-note"></p>
       <p id="delve-error" class="notice notice-error" role="alert" hidden></p>
       <div class="dialog-actions"><button id="delve-save" class="button primary" type="submit">Save branch</button></div>
     </form>

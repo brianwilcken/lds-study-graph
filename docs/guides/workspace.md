@@ -643,8 +643,8 @@ boundaries and revocation during a lookup, run
    question, model, effort and source scope. Enter “What counts as evidence
    that the seed is good?” and choose **Save branch**.
 3. Expect **Retrieval pending**, the narrower question, the original Ask
-   question and the exact starting quotation. Open **Inherited evidence
-   and settings** to check the parent revision, evidence counts, commentary
+   question and the exact starting quotation. Open **Branch settings
+   and inherited evidence** to check the parent revision, evidence counts, commentary
    version and context window. The commentary, run record, passages and
    graph below come from the snapshot taken when you saved the branch.
 4. In **Research tree**, choose **Original Ask**. Select a saved graph
@@ -669,6 +669,60 @@ revocation, run
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k 'delve or trace_query'
+```
+
+### Verify D016
+
+1. Open a saved Ask in **History**. Choose **Delve** under a passage.
+   Confirm that the model, effort, sources and graph restrictions match
+   the original Ask. You can save without opening the advanced panel.
+2. Choose **Medium** and **Gemma 4 12B**. Open **Advanced retrieval
+   settings**, set **Similar passages** to **25** and **Passages on each
+   side** to **0**. Try **11** graph hops. Saving should stop at the
+   invalid field. Restore **3** hops, enter a follow-up and save the branch.
+3. From this branch, create a child without changing the settings. Return
+   to the parent in **Research tree** and create another child. In this one
+   set **Graph hops** to **2** and **Candidates to evaluate** to **52**.
+4. On the parent, choose **Edit retrieval settings**, switch to **Gemma 4
+   26B**, and save. Reload the page. Under **Branch settings and inherited
+   evidence**, both children should still show 12B, the same sources, 25
+   similar passages and zero neighbors. Only the second should show 2 hops
+   and 52 candidates. A new child of that second branch should inherit
+   those exact values. A new child of the edited parent should show 26B.
+
+Each pending branch keeps the preset values in effect when selected, its
+overrides, and the resulting six limits. Changing effort or choosing **Use
+current preset defaults** replaces all six values. **Undo changes** restores
+the model and limits from when you opened the dialog. Changing the window
+under **Locate passage** before opening **Delve** supplies a context override
+for that child. Existing D015 branches keep their saved windows and receive
+the other five limits once during upgrade.
+
+These initial Delve presets are provisional. The context window controls
+the branch reader now. Retrieval remains pending while the search and
+scoring steps are implemented in [D017 and D018](../delve/stories/branching.md#d017-find-passages-inside-and-beyond-the-source-section).
+Ordinary Ask keeps its own budgets.
+
+| Control | Low | Medium | High | Allowed integers |
+| --- | ---: | ---: | ---: | ---: |
+| Similar passages | 8 | 16 | 32 | 1–200 |
+| Graph hops | 1 | 3 | 5 | 1–10 |
+| Candidates to evaluate | 12 | 36 | 96 | 1–500 |
+| Passages on each side | 2 | 3 | 5 | 0–10 |
+| Minimum relevance | 3 | 3 | 3 | 1–5 |
+| Time limit in seconds | 30 | 90 | 240 | 1–1800 |
+
+Operators can set `LDS_DELVE_PRESETS` to a JSON object in the web service
+environment and restart the service. For example,
+`{"medium":{"graph_hops":4,"time_limit_seconds":120}}` changes only two
+Medium defaults. The supported keys are `semantic_depth`, `graph_hops`,
+`candidate_limit`, `context_window`, `relevance_threshold` and
+`time_limit_seconds` under `low`, `medium` or `high`. Invalid configuration
+prevents startup. To test a defaults change, migration, stale edits and
+inheritance in isolation, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py -k delve
 ```
 
 ## Load sources

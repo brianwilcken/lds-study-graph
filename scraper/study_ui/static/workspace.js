@@ -208,6 +208,7 @@ function passageLocation(session, passage, edgeId, parent) {
   const count = element("select");
   for (let i = 0; i <= 10; i++) count.add(new Option(String(i), String(i)));
   count.value = String(parent?.context_window ?? parent?.settings.overrides?.context_window ?? 3);
+  const initialWindow = count.value;
   control.append(count);
   const status = element("p");
   status.setAttribute("role", "status");
@@ -262,7 +263,8 @@ function passageLocation(session, passage, edgeId, parent) {
   details.addEventListener("toggle", load);
   count.addEventListener("change", load);
   const actions = document.createDocumentFragment();
-  actions.append(details, delveButton(session, passage, edgeId, parent, count));
+  actions.append(details, delveButton(session, passage, edgeId, parent,
+    () => count.value === initialWindow ? undefined : Number(count.value)));
   return actions;
 }
 
@@ -620,7 +622,7 @@ async function openEvidence(id) {
     }
     renderTree(session, tree);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
-    const meta = branch ? ["Retrieval pending", `Branch saved ${date}`, session.model]
+    const meta = branch ? ["Retrieval pending", `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
     if (result.progress && !branch) {
       const { hop, completed_batches, total_batches } = result.progress;
@@ -1555,6 +1557,7 @@ async function start() {
     byId("other-sources-control").hidden = isSample;
     byId("effort-control").hidden = isSample;
     if (workspace.models) {
+      delveCatalog = workspace.delve;
       const selector = byId("ask-model");
       for (const [id, title] of Object.entries(workspace.models)) {
         const option = element("option", title);

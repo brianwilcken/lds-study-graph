@@ -4,9 +4,9 @@ import json
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from scraper.study_ui import audit, locations
+from scraper.study_ui import audit, delve_settings, locations
 
 
 SCHEMA = """
@@ -35,12 +35,46 @@ CREATE TABLE IF NOT EXISTS research_branches (
         REFERENCES research_snapshots(session_id, snapshot_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS research_tree ON research_branches(session_id, sequence);
+CREATE TABLE IF NOT EXISTS research_branch_settings (
+    revision_id TEXT PRIMARY KEY,
+    branch_id TEXT NOT NULL REFERENCES research_branches(branch_id) ON DELETE CASCADE,
+    saved_at TEXT NOT NULL,
+    retrieval TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS settings_by_branch ON research_branch_settings(branch_id);
 """
 
 
-class Start(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+def _save_settings(db, branch_id, revision_id, retrieval):
+    # Source restrictions and original grant IDs live in the branch's
+    # immutable evidence snapshot and are shared across settings revisions.
+    db.execute("INSERT INTO research_branch_settings VALUES (?, ?, ?, ?)",
+               (revision_id, branch_id, audit.now(), json.dumps(retrieval)))
 
+
+def initialize(db):
+    delve_settings.presets()  # Validate operator configuration at startup.
+    db.executescript(SCHEMA)
+    # D015 saved the context separately. Resolve the other five controls
+    # once, without changing the existing revision or its evidence.
+    for row in db.execute("""
+        SELECT b.branch_id, b.revision_id, b.context_window,
+               json_extract(f.payload, '$.model') AS model,
+               json_extract(f.payload, '$.settings') AS settings
+        FROM research_branches b JOIN research_snapshots f USING (session_id, snapshot_id)
+        LEFT JOIN research_branch_settings r USING (revision_id)
+        WHERE r.revision_id IS NULL
+    """).fetchall():
+        snapshot = {"settings": json.loads(row["settings"]), "model": row["model"]}
+        retrieval = delve_settings.resolve(snapshot, {}, delve_settings.Choices(), row["context_window"])
+        _save_settings(db, row["branch_id"], row["revision_id"], retrieval)
+
+
+class Edit(delve_settings.Choices):
+    revision_id: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+class Start(delve_settings.Choices):
     parent_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     parent_revision_id: str = Field(pattern="^[0-9a-f]{32}$")
     passage_id: str = Field(min_length=1)
@@ -69,7 +103,8 @@ def tree(db, session_id, owner):
 
 def load(db, session_id, branch_id, owner):
     row = db.execute("""
-        SELECT b.*, f.payload FROM research_branches b
+        SELECT b.*, f.payload, r.retrieval FROM research_branches b
+        JOIN research_branch_settings r USING (branch_id, revision_id)
         JOIN research_snapshots f USING (session_id, snapshot_id)
         JOIN research_sessions s USING (session_id)
         WHERE b.session_id = ? AND b.branch_id = ? AND s.owner = ?
@@ -79,7 +114,23 @@ def load(db, session_id, branch_id, owner):
     branch = dict(row)
     branch.pop("sequence")
     branch["start"] = json.loads(branch["start"])
+    branch["retrieval"] = json.loads(branch["retrieval"])
+    branch["model"] = branch["retrieval"]["model"]
     return json.loads(branch.pop("payload")), branch
+
+
+def edit(db, session_id, branch_id, owner, data):
+    snapshot, branch = load(db, session_id, branch_id, owner)
+    if branch["revision_id"] != data.revision_id or branch["status"] != "pending":
+        raise HTTPException(409, "This branch changed or is no longer pending. Reopen it to review the settings.")
+    retrieval = delve_settings.resolve(snapshot, branch, data)
+    if retrieval == branch["retrieval"]:
+        return {"revision_id": data.revision_id}
+    revision_id = uuid4().hex
+    _save_settings(db, branch_id, revision_id, retrieval)
+    db.execute("UPDATE research_branches SET revision_id = ?, context_window = ? WHERE branch_id = ?",
+               (revision_id, retrieval["effective"]["context_window"], branch_id))
+    return {"revision_id": revision_id}
 
 
 def create(db, session_id, user, data, root=None):
@@ -115,8 +166,8 @@ def create(db, session_id, user, data, root=None):
         db.execute("""INSERT INTO research_snapshots (session_id, snapshot_id, payload) VALUES (?, ?, ?)
                       ON CONFLICT(session_id, snapshot_id) DO NOTHING""",
                    (session_id, snapshot_id, json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))
-    inherited_window = parent.get("context_window", snapshot["overrides"].get("context_window", 3))
-    window = data.window if data.window is not None else inherited_window
+    retrieval = delve_settings.resolve(snapshot, parent, data, data.window)
+    window = retrieval["effective"]["context_window"]
     branch_id, revision_id = uuid4().hex, uuid4().hex
     db.execute("""
         INSERT INTO research_branches
@@ -126,6 +177,7 @@ def create(db, session_id, user, data, root=None):
     """, (session_id, branch_id, revision_id, data.parent_id, data.parent_revision_id, parent["question"],
           snapshot_id, audit.now(), data.follow_up or None, data.follow_up or snapshot["original_question"],
           json.dumps(start, ensure_ascii=False), window))
+    _save_settings(db, branch_id, revision_id, retrieval)
     return {"session_id": session_id, "branch_id": branch_id, "revision_id": revision_id, "status": "pending"}
 
 

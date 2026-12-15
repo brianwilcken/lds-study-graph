@@ -4,7 +4,7 @@ function branchLink(sessionId, branchId) {
   return "#history/" + sessionId + (branchId ? "/branches/" + branchId : "");
 }
 
-function inheritedSettings(parent, windowSize, parentQuestion = parent.question) {
+function inheritedSettings(parent, parentQuestion, showRetrieval = false) {
   const settings = parent.settings;
   const names = (ids) => (ids || []).map(id => collectionNames[id] || id);
   const documents = (docs) => Object.values(docs || {}).map(doc => doc.title);
@@ -14,75 +14,178 @@ function inheritedSettings(parent, windowSize, parentQuestion = parent.question)
   for (const [label, value] of [
     ["Original Ask", parent.original_question || parent.question],
     ["Parent question", parent.original_question && parentQuestion !== parent.original_question && parentQuestion],
-    ["Model", parent.model], ["Effort", settings.effort],
     ["Search sources", sources.join(", ") || "None"],
     ["Graph", !settings.expand ? "Off" : settings.follow_other_sources ? "Across sources" : "Selected sources only"],
     ["Graph sources", settings.expand && settings.follow_other_sources && graph.join(", ")],
-    ["Context", windowSize + " on each side"],
   ]) {
     if (value) fields.append(element("dt", label), element("dd", value));
+  }
+  if (showRetrieval) {
+    const { preset, overrides, effective, defaults } = parent.retrieval;
+    fields.append(element("dt", "Model"), element("dd", parent.model),
+      element("dt", "Effort"), element("dd", preset));
+    for (const [key, spec] of Object.entries(delveCatalog.controls)) {
+      const note = key in overrides ? " · override (preset " + defaults[key] + ")" : "";
+      fields.append(element("dt", spec.title), element("dd", effective[key] + note));
+    }
   }
   return fields;
 }
 
-function delveButton(sessionId, passage, edgeId, parent, count) {
+let delveCatalog;
+
+function retrievalControls(source, readerWindow) {
+  const { presets, controls } = delveCatalog;
+  const saved = source.retrieval;
+  const effort = byId("delve-effort");
+  const model = byId("delve-model");
+  const grid = byId("delve-controls");
+  const fields = {};
+  const original = saved?.preset ?? source.settings.effort;
+  const defaults = saved?.defaults ?? presets[original];
+  const inherited = saved?.effective ?? { ...defaults, ...source.settings.overrides };
+  const initial = { ...inherited };
+  if (readerWindow !== undefined) initial.context_window = readerWindow;
+  let reset = false;
+  model.replaceChildren(...Array.from(byId("ask-model").options, opt => opt.cloneNode(true)));
+  if (!Array.from(model.options).some(opt => opt.value === source.model)) {
+    model.add(new Option(source.model, source.model));
+  }
+  grid.replaceChildren();
+  for (const [key, spec] of Object.entries(controls)) {
+    const label = element("label", spec.title);
+    const input = element("input");
+    input.id = "delve-" + key;
+    input.type = "number";
+    input.required = true;
+    input.min = spec.minimum;
+    input.max = spec.maximum;
+    input.oninvalid = () => { byId("delve-advanced").open = true; };
+    input.oninput = update;
+    fields[key] = input;
+    label.append(input, element("small"));
+    grid.append(label);
+  }
+
+  function update() {
+    const base = reset ? presets[effort.value] : defaults;
+    let changes = 0;
+    for (const [key, input] of Object.entries(fields)) {
+      const changed = input.valueAsNumber !== base[key];
+      changes += Number(changed);
+      input.classList.toggle("custom", changed);
+      input.nextElementSibling.textContent = input.min + "–" + input.max +
+        (changed ? " · Override (preset " + base[key] + ")" : " · Preset");
+    }
+    byId("delve-custom").textContent = changes ? " · " + changes + (changes === 1 ? " override" : " overrides") : "";
+  }
+
+  function populate(usePreset) {
+    reset = usePreset;
+    if (!reset) {
+      effort.value = original;
+      model.value = source.model;
+    }
+    const values = reset ? presets[effort.value] : initial;
+    for (const [key, input] of Object.entries(fields)) input.value = values[key];
+    update();
+  }
+  effort.onchange = byId("delve-reset").onclick = () => populate(true);
+  byId("delve-restore").onclick = () => populate(false);
+  byId("delve-advanced").open = false;
+  populate(false);
+  byId("delve-options").hidden = false;
+  return () => {
+    const base = reset ? presets[effort.value] : inherited;
+    const preview = {};
+    const overrides = {};
+    for (const [key, input] of Object.entries(fields)) {
+      preview[key] = input.valueAsNumber;
+      if (preview[key] !== base[key]) overrides[key] = preview[key];
+    }
+    return { preset: reset ? effort.value : undefined, model: model.value === source.model ? undefined : model.value,
+      overrides, preview };
+  };
+}
+
+function delveButton(sessionId, passage, edgeId, parent, readerWindow) {
   const button = element("button", "Delve", "button quiet compact delve-button");
   button.type = "button";
-  button.addEventListener("click", async () => {
-    const dialog = byId("delve-dialog");
-    const save = byId("delve-save");
-    const form = byId("delve-form");
-    const question = byId("delve-question");
-    const windowSize = Number(count.value);
-    form.reset();
-    save.disabled = true;
-    showError("delve-error");
-    byId("delve-title").textContent = passage.title;
-    byId("delve-quote").textContent = "";
-    byId("delve-inherited").textContent = "Loading the saved starting point…";
-    dialog.showModal();
-    question.focus();
-    const controller = new AbortController();
-    dialog.addEventListener("close", () => controller.abort(), { once: true });
-    try {
-      // Ask can still be streaming. Preview the server's saved evidence.
-      const source = parent || await request("/api/research/" + sessionId + "/evidence");
-      if (controller.signal.aborted) return;
+  button.onclick = () => openDelve(sessionId, parent, passage, edgeId, readerWindow());
+  return button;
+}
+
+async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
+  const editing = !passage;
+  const dialog = byId("delve-dialog");
+  const save = byId("delve-save");
+  const form = byId("delve-form");
+  const question = byId("delve-question");
+  const path = "/api/research/" + sessionId;
+  form.reset();
+  form.onsubmit = event => event.preventDefault();
+  save.disabled = true;
+  showError("delve-error");
+  byId("delve-heading").textContent = editing ? "Edit retrieval settings" : "Start a Delve";
+  byId("delve-follow-up").hidden = editing;
+  byId("delve-options").hidden = true;
+  byId("delve-title").textContent = editing ? parent.question : passage.title;
+  byId("delve-quote").textContent = "";
+  byId("delve-quote").hidden = editing;
+  byId("delve-inherited").textContent = "Loading the saved starting point…";
+  byId("delve-note").textContent = editing
+    ? "Changes apply to this pending branch and future children. Existing children keep their settings."
+    : "This saves a child branch. Retrieval stays pending until you run it.";
+  save.textContent = editing ? "Save settings" : "Save branch";
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  if (!editing) question.focus({ preventScroll: true });
+  const controller = new AbortController();
+  dialog.addEventListener("close", () => controller.abort(), { once: true });
+  try {
+    // Ask can still be streaming. Preview the server's saved evidence.
+    const source = parent || await request(path + "/evidence");
+    if (controller.signal.aborted) return;
+    if (!editing) {
       const saved = source.result.passages.find(p => p.id === passage.id);
       const span = source.result.graph.edges.find(e => e.id === edgeId)?.spans?.find(s => s.passage_id === passage.id);
       if (!saved || saved.access_revoked || saved.source_deleted || (edgeId && !span)) {
         throw new Error("This excerpt is no longer available for a new branch.");
       }
       byId("delve-quote").textContent = edgeId ? span.text : saved.quote;
-      byId("delve-inherited").replaceChildren(inheritedSettings(source, windowSize));
-      save.disabled = false;
-      form.onsubmit = async (event) => {
-        event.preventDefault();
-        if (save.disabled) return;
-        save.disabled = true;
-        try {
-          const child = await request("/api/research/" + sessionId + "/branches", {
-            parent_id: source.branch_id, parent_revision_id: source.revision_id, passage_id: passage.id,
-            edge_id: edgeId, window: windowSize, follow_up: question.value.trim(),
-          });
-          if (controller.signal.aborted) return;
-          dialog.close();
-          location.hash = branchLink(sessionId, child.branch_id);
-        } catch (error) {
-          if (!controller.signal.aborted) {
-            showError("delve-error", error.message);
-            save.disabled = false;
-          }
-        }
-      };
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        byId("delve-inherited").replaceChildren();
-        showError("delve-error", error.message);
-      }
     }
-  });
-  return button;
+    byId("delve-inherited").replaceChildren(inheritedSettings(source, editing ? source.parent_question : source.question));
+    const choices = retrievalControls(source, readerWindow);
+    save.disabled = false;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        const result = editing
+          ? await request(path + "/branches/" + source.branch_id + "/settings",
+            { revision_id: source.revision_id, ...choices() })
+          : await request(path + "/branches", {
+            parent_id: source.branch_id, parent_revision_id: source.revision_id, passage_id: passage.id,
+            edge_id: edgeId, follow_up: question.value.trim(), ...choices(),
+          });
+        if (controller.signal.aborted) return;
+        dialog.close();
+        if (editing) await openEvidence(sessionId);
+        else location.hash = branchLink(sessionId, result.branch_id);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          showError("delve-error", error.message);
+          save.disabled = false;
+        }
+      }
+    };
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      byId("delve-inherited").replaceChildren();
+      showError("delve-error", error.message);
+    }
+  }
 }
 
 function renderTree(session, tree) {
@@ -134,9 +237,15 @@ function renderBranch(session) {
   } else {
     card.append(passageLocation(session.session_id, passage, start.edge_id, session));
   }
+  if (session.status === "pending") {
+    const edit = element("button", "Edit retrieval settings", "button quiet compact");
+    edit.id = "delve-edit";
+    edit.onclick = () => openDelve(session.session_id, session);
+    card.append(edit);
+  }
   const info = element("details");
-  info.append(element("summary", "Inherited evidence and settings"),
-    inheritedSettings(session, session.context_window, session.parent_question));
+  info.append(element("summary", "Branch settings and inherited evidence"),
+    inheritedSettings(session, session.parent_question, true));
   const fields = info.querySelector("dl");
   for (const [label, value] of [
     ["Parent revision", session.parent_revision_id], ["Included passages", String(session.included.length)],

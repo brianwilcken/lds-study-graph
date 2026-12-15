@@ -53,7 +53,7 @@ def initialize() -> None:
                 notice TEXT NOT NULL
             );
         """)
-        db.executescript(branches.SCHEMA)
+        branches.initialize(db)
         # The workspace runs one server process. No prior runs survive its restart.
         for row in db.execute("""
             SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)
@@ -340,6 +340,13 @@ def delve(session_id: str, data: branches.Start, request: Request):
         db.execute("BEGIN IMMEDIATE")
         root = None if data.parent_id else _root_evidence(db, session_id, user["username"])
         return branches.create(db, session_id, user, data, root)
+
+
+@router.post("/{session_id}/branches/{branch_id}/settings")
+def edit_settings(session_id: str, branch_id: str, data: branches.Edit, request: Request):
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        return branches.edit(db, session_id, branch_id, request.state.user["username"], data)
 
 
 @router.get("/{session_id}/branches/{branch_id}")

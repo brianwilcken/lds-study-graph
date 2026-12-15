@@ -462,9 +462,25 @@ dialog::backdrop { background: #10271f70; }
 }
 #delve-form textarea { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 6px; resize: vertical; }
 #delve-form label { font-weight: 600; }
+.delve-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.delve-grid label { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; font-size: 13px; }
+.delve-grid input, .delve-grid select {
+  width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+  color: var(--ink); padding: 7px; font-weight: 400;
+}
+.delve-grid input.custom { border-color: var(--green); background: var(--green-soft); }
+#delve-advanced { border-block: 1px solid var(--line); padding: 10px 0; }
+#delve-advanced summary { cursor: pointer; color: var(--green); font-weight: 600; }
+#delve-advanced button, #delve-edit { margin-top: 8px; }
+.delve-grid small { font-weight: 400; color: var(--muted); }
+.delve-grid input:invalid { border-color: #b43535; }
 .delve-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 14px 0; font-size: 13px; }
 .delve-settings dt { color: var(--muted); }
 .delve-settings dd { margin: 0; }
+@media (max-width: 500px) {
+  .delve-settings { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  #delve-controls { grid-template-columns: minmax(0, 1fr); }
+}
 #research-tree, #branch-start { padding: 14px 18px; margin-bottom: 16px; }
 #research-tree ol { list-style: none; padding: 0; margin: 4px 0; }
 #research-tree > ol { max-height: 32vh; overflow: auto; padding: 4px; }
