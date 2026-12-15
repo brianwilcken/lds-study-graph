@@ -75,6 +75,9 @@ def finish(record, status, at):
     for op in record["operations"]:
         if op["outcome"] == "running":
             op.update(outcome=status, ended_at=at)
+        for attempt in op.get("attempts", []):
+            if attempt.get("outcome") == "running":
+                attempt.update(outcome=status, ended_at=at)
         close_batches(op, status, at)
 
 
@@ -140,12 +143,20 @@ def observe(record, event):
     elif action == "prompt":
         op["settings"].update(event["settings"])
         op["attempts"].append({"started_at": at, "model": event["model"], "worker": event["worker"],
+                               "outcome": "running", "continuation": event.get("continuation", False),
+                               "settings": event["settings"],
                                "prompt_version": event["prompt_version"], "received": False})
     elif action == "received":
         attempt = op["attempts"][-1]
         attempt["received"] = True
         op.update(model=attempt["model"], evidence_ids=event["ids"], relationship_ids=event["edges"],
                   excerpt_lengths=event["lengths"])
+    elif action == "generation":
+        attempt = op["attempts"][-1]
+        attempt.update(outcome=event["outcome"], ended_at=at)
+        for key in ("input_tokens", "output_tokens", "done_reason"):
+            if event.get(key) is not None:
+                attempt[key] = event[key]
 
 
 def evidence(record, result, at):

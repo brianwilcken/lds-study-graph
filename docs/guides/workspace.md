@@ -156,7 +156,11 @@ attempts, identifiers and outcomes. SHA-256 fingerprints identify the
 versions of inputs and outputs. A graph hop takes the previous evidence
 snapshot as input. Its ranking batches have separate fingerprints for
 their candidate inputs and validated selections. The commentary operation
-links the final evidence to the prompt and saved answer.
+links the final evidence to the prompt and saved answer. Expand
+**Commentary** to see actual input and output tokens and the worker's stop
+reason for each attempt, when reported. A continuation has its own counts
+because the worker receives the evidence again. Earlier records retain
+their original fields.
 
 For Medium and High, expand a graph hop and a batch to see which
 relationships and supporting spans the model selected. A score belongs
@@ -697,8 +701,31 @@ services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 ## Commentary workers
 
 Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
-`ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. The workspace requests
-16,384 tokens of context on E4B and 12B and 8,192 on 26B. It shares an
-excerpt budget across the displayed passages, with up to 2,600 characters each.
+`ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. Ask sizes each
+commentary request against the model and worker. Jupiter, Saturn, Venus
+and Pluto are configured for up to 32,768 tokens on all three models.
+Small requests start at 16,384 tokens on E4B and 12B and
+8,192 on 26B. Unmeasured endpoints retain those smaller ceilings. Graph
+ranking has its own budget.
+
+Commentary can use up to 48,000 characters of retrieved text, with a
+maximum of 6,000 per excerpt. The planner estimates the size of the
+question, evidence, source details and graph connections together. It
+reserves space for up to 4,096 output tokens per attempt. On a smaller
+worker a large graph can reduce the amount of detail, excerpt length
+and ultimately the response allowance. Reading neighboring text in the
+workspace does not add that text to the prompt.
+
+The answer can contain up to 16 cited paragraphs of 2,500 characters each.
+The model chooses the depth based on the question. If it reaches the token
+limit or returns a paragraph that appears to end mid-sentence, Ask tries
+one continuation using the same evidence and citation numbers. Complete
+paragraphs stay visible. If recovery fails, check the notice and the run
+record. To exercise this path in tests, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_study_ui.py tests/test_research_evidence.py -k 'commentary or continuation'
+```
+
 Run `ollama ps` on the worker shown in Ask to check its loaded models.
 [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)

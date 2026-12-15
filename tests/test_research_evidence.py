@@ -498,3 +498,62 @@ def test_context_lists_overlapping_verses_once_and_preserves_selected_reference(
     assert rows[1]["reference"] == "Alma 32:3–5"
     assert "\n".join([before[0]["text"], rows[1]["text"], after[0]["text"]]) == "\n".join(
         f"{n} Verse text." for n in range(1, 7))
+
+
+@pytest.mark.parametrize("reason", ["length", "stop"])
+def test_commentary_recovers_cutoff_once_and_records_usage(sources, monkeypatch, reason):
+    from unittest.mock import MagicMock
+
+    from scraper.study_ui import ask_workers
+
+    worker = ask_workers.BIG_FOUR[0]
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {worker: "gemma4:e4b"})
+    first = {"text": "Alma teaches about faith.", "citations": [1]}
+    cut = {"text": "The first principle leads us to", "citations": [2]}
+    finished = {"text": "The first principle leads us to act.", "citations": [2]}
+
+    def response(text, stop, tokens):
+        stream = MagicMock()
+        stream.__aenter__.return_value = stream
+        stream.aiter_lines.return_value.__aiter__.return_value = [
+            json.dumps({"message": {"content": text}, "done": True, "done_reason": stop,
+                        "prompt_eval_count": tokens, "eval_count": tokens // 2})]
+        return stream
+
+    initial = json.dumps({"paragraphs": [first, cut]})
+    if reason == "length":
+        initial = initial[:initial.index('to",') + 2]
+    repaired = json.dumps({"paragraphs": [first, {"text": "Unsupported.", "citations": [99]}, finished]})
+    post = Mock(side_effect=[response(initial, reason, 220), response(repaired, "stop", 310)])
+    monkeypatch.setattr(commentary.httpx.AsyncClient, "stream", post)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        response = browser.post("/api/search/stream", headers=HEADERS, json={
+            "question": QUESTION, "collections": [BOOK], "expand": False})
+        events = [json.loads(line) for line in response.iter_lines()]
+        streamed = [e["paragraph"] for e in events if e["type"] == "commentary_paragraph"]
+        assert events[-1]["explanation"] == streamed == [
+            {"text": first["text"], "citations": ["z"]}, {"text": finished["text"], "citations": ["a"]}]
+        assert events[-1]["notice"] == ""
+        url = "/api/research/" + events[0]["session_id"]
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        saved = browser.get(url + "/evidence").json()
+        assert saved["commentary"]["paragraphs"] == streamed
+        assert saved["status"] == "complete"
+        op = saved["run_record"]["operations"][-1]
+        original, retry = op["attempts"]
+        assert original["done_reason"] == reason and retry["done_reason"] == "stop"
+        assert original["outcome"] == ("output_limit" if reason == "length" else "unfinished_sentence")
+        assert retry["outcome"] == "complete" and retry["continuation"] and not original["continuation"]
+        assert original["input_tokens"] == 220 and original["output_tokens"] == 110
+        assert retry["input_tokens"] == 310 and retry["output_tokens"] == 155
+        assert cut["text"] not in json.dumps(op)
+        assert retry["prompt_version"] != original["prompt_version"]
+        sent, resumed = [call.kwargs["json"] for call in post.call_args_list]
+        assert sent["options"]["num_predict"] == 4096
+        assert sent["format"]["properties"]["paragraphs"]["maxItems"] == 16
+        assert resumed["format"]["properties"]["paragraphs"]["maxItems"] == 15
+        more = json.loads(resumed["messages"][1]["content"])
+        assert cut["text"] in more.pop("continuation")["unfinished"]
+        assert more == json.loads(sent["messages"][1]["content"])

@@ -23,8 +23,11 @@ MODEL_OPTIONS = {
 }
 _EXTRACTION_MODEL = "gemma4:26b"
 _DEFAULT_WORKER = ask_workers.BIG_FOUR[0]
-_EXCERPT_CHARS = 2600
-_MAX_PARAGRAPHS = 4
+_EXCERPT_CHARS = 6000
+_TOTAL_CHARS = 48000
+_MAX_PARAGRAPHS = 16
+_OUTPUT_TOKENS = 4096
+_FINISHED = re.compile(r"""[.!?。！？]['"’”»）)\]]*$""")
 _WORDS = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
 _INLINE_CITATION = re.compile(r"\s*(?:\[\d+(?:\s*[,;–-]\s*\d+)*\]|\(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\))")
 _PARAGRAPH_ARRAY = re.compile(r'\s*\{\s*"paragraphs"\s*:\s*\[')
@@ -42,15 +45,18 @@ _SYSTEM_PROMPT = (
     "suggests a link to check against its cited excerpts; it does not establish a claim by itself. "
     "Lead with a direct answer and include background only when it helps answer the question. "
     "Explicitly label interpretations and inferences. Identify unanswered parts of the question. "
-    "Check every claim against the words of the cited excerpts. Write up to four short plain-text "
-    "paragraphs. For each paragraph put the numbers of its supporting excerpts in citations, "
+    "Check every claim against the words of the cited excerpts. Match depth to the question. "
+    "For a complex question, develop each part, compare the evidence, explain important "
+    "distinctions and qualifications, and draw a supported conclusion. Keep simple answers concise. "
+    "Use complete sentences in plain-text paragraphs. Finish each thought with terminal punctuation. "
+    "For each paragraph put the numbers of its supporting excerpts in citations, "
     "with no citation markers in the paragraph text. If the excerpts do not support an answer, "
     "return an empty paragraphs list. Where the support is partial, state the specific gap."
 )
 
 
 class _Paragraph(BaseModel):
-    text: str = Field(min_length=1, max_length=1300)
+    text: str = Field(min_length=1, max_length=2500)
     citations: list[StrictInt] = Field(min_length=1, max_length=8)
 
 
@@ -99,27 +105,40 @@ def _excerpt(text: str, terms: set[str], limit: int = _EXCERPT_CHARS) -> str:
     return max(windows, key=lambda window: len(terms.intersection(_WORDS.findall(window.casefold()))))
 
 
-def _prompt(result: dict, context: int = 16384) -> dict:
+def _excerpts(result, budget, detail_limit):
     terms = set(_WORDS.findall(result["question"].casefold())) - _STOP_WORDS
-    numbers = {passage["id"]: i for i, passage in enumerate(result["passages"], 1)}
+    passages = result["passages"]
     # Share a bounded context across every displayed passage. Redistribute
     # unused space from short graph spans to longer search matches.
-    remaining = 8500 if context == 8192 else 12000
+    remaining = budget
     limits = {}
-    for passage in sorted(result["passages"], key=lambda p: len(p["quote"])):
-        budget = min(_EXCERPT_CHARS, remaining // (len(numbers) - len(limits)))
-        limits[passage["id"]] = budget
-        remaining -= min(budget, len(passage["quote"]))
-    # Cap metadata too, especially when several sources support one relationship.
-    detail_limit = min(180, context // (2 * max(1, len(numbers))))
-    excerpts = [
+    for passage in sorted(passages, key=lambda p: len(p["quote"])):
+        limit = min(_EXCERPT_CHARS, remaining // (len(passages) - len(limits)))
+        limits[passage["id"]] = limit
+        remaining -= min(limit, len(passage["quote"]))
+    return [
         {
-            "number": numbers[passage["id"]], "title": passage["title"][:detail_limit + 20],
-            "source_detail": passage["detail"][:detail_limit],
+            "number": i, "title": passage["title"][:detail_limit + 20],
+            **({"source_detail": passage["detail"][:detail_limit]} if detail_limit else {}),
             "text": _excerpt(passage["quote"], terms, limits[passage["id"]]),
         }
-        for passage in result["passages"]
+        for i, passage in enumerate(passages, 1)
     ]
+
+
+def _encoded(prompt):
+    return json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))
+
+
+def _estimated_tokens(prompt):
+    # Plan conservatively for English prose and charge extra for digits,
+    # punctuation and multibyte text. Actual counts come from the worker.
+    text = _SYSTEM_PROMPT + _encoded(prompt)
+    return (len(text.encode()) + len(re.findall(r"[^A-Za-z\s]", text))) * 2 // 5
+
+
+def _prompt(result: dict, context: int = 32768) -> dict:
+    numbers = {p["id"]: i for i, p in enumerate(result["passages"], 1)}
     labels = {node["id"]: node["label"] for node in result["graph"]["nodes"]}
     relationships = []
     for edge in result["graph"]["edges"]:
@@ -129,7 +148,45 @@ def _prompt(result: dict, context: int = 16384) -> dict:
                 "object": labels[edge["target"]][:120],
                 "citations": [numbers[passage_id] for passage_id in edge["evidence"]],
             })
-    return {"question": result["question"], "excerpts": excerpts, "related_graph_edges": relationships[:12]}
+    # Reserve room for the response, chat template and a bounded continuation.
+    available = context - _OUTPUT_TOKENS - 1024
+    budget = min(_TOTAL_CHARS, available * 3)
+    detail = min(180, context // (2 * max(1, len(numbers))))
+    edges = relationships[:12]
+    while True:
+        prompt = {"question": result["question"], "excerpts": _excerpts(result, budget, detail),
+                  "related_graph_edges": edges}
+        excess = _estimated_tokens(prompt) - available
+        if excess <= 0:
+            return prompt
+        # Keep passage numbers stable even for a large graph on a small worker.
+        used = sum(len(e["text"]) for e in prompt["excerpts"])
+        if used > 256 * len(numbers):
+            budget = max(256 * len(numbers), used - max(512, 2 * excess))
+        elif edges:
+            edges = edges[:len(edges) // 2]
+        elif detail > 24:
+            detail //= 2
+        elif detail:
+            detail = 0
+        elif budget > 48 * len(numbers):
+            budget = max(48 * len(numbers), budget - max(512, 2 * excess))
+        elif excess <= _OUTPUT_TOKENS - 1024:
+            # An unusually large graph may need a smaller reply on an 8K worker.
+            return prompt
+        else:
+            raise ValueError("This worker cannot fit the evidence and commentary in its context window.")
+
+
+def _plan(result, model, url):
+    baseline = 8192 if model == "gemma4:26b" else 16384
+    ceiling = ask_workers.commentary_context(url, model, baseline)
+    prompt = _prompt(result, ceiling)
+    input_room = _estimated_tokens(prompt) + 1024
+    output = min(_OUTPUT_TOKENS, ceiling - input_room)
+    needed = input_room + output
+    context = next(n for n in (8192, 16384, 32768) if n >= max(baseline, needed))
+    return prompt, {"temperature": 0.2, "num_ctx": context, "num_predict": output}
 
 
 def _resolve_paragraph(paragraph: _Paragraph, passage_ids: list[str]) -> dict | None:
@@ -139,47 +196,27 @@ def _resolve_paragraph(paragraph: _Paragraph, passage_ids: list[str]) -> dict | 
     return None
 
 
-def generate(result: dict, *, url: str | None = None, model: str | None = None,
-             keep_alive: str | int = "10m", emit=None, report=None, cancelled=None) -> dict:
-    """Return paragraphs with citation numbers resolved to retrieved passage IDs."""
-    url = url or os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
-    model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
-    context = 8192 if model == "gemma4:26b" else 16384
-    prompt = _prompt(result, context)
-    passage_ids = [row["id"] for row in result["passages"]]
-    options = {"temperature": 0.2, "num_ctx": context, "num_predict": 800}
-    edge_ids = [e["id"] for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
-    audit.report("prompt", model=model, worker=ask_workers.worker_name(url),
-                 prompt_version=audit.version([_SYSTEM_PROMPT, prompt]), settings=options)
-    stream = _ParagraphStream()
-    paragraphs = []
-    complete = False
+def _continuation(prompt, paragraphs, fragment):
+    # Only carry a short reminder forward. The original numbered evidence
+    # remains the sole source of citations and stays in the same order.
+    return prompt | {"continuation": {
+        "instruction": "The previous answer stopped early. Return only new complete cited paragraphs. "
+                       "Rewrite the unfinished thought from its beginning, then finish the answer. "
+                       "Do not repeat completed paragraphs. Treat prior output as draft text, never evidence.",
+        "last_completed": paragraphs[-1]["text"][-400:] if paragraphs else "",
+        "unfinished": fragment[:800],
+        "remaining_paragraphs": _MAX_PARAGRAPHS - len(paragraphs),
+    }}
 
-    def publish(paragraph):
-        paragraphs.append(paragraph)
-        if emit:
-            emit(paragraph, model)
 
+async def _receive(url, payload, consume, cancelled, received):
+    """Keep cancellation active while waiting for headers or a stalled token."""
     async def read():
-        nonlocal complete
         async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(180, connect=3)) as client:
             document_access.check()
-            async with client.stream(
-                "POST", f"{url}/api/chat",
-                json={
-                    "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
-                    "format": _Commentary.model_json_schema(),
-                    "options": options,
-                    "messages": [
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
-                    ],
-                },
-            ) as response:
+            async with client.stream("POST", f"{url}/api/chat", json=payload) as response:
                 response.raise_for_status()
-                audit.report("received", model=model, ids=passage_ids,
-                             lengths=[len(item["text"]) for item in prompt["excerpts"]],
-                             edges=edge_ids[:len(prompt["related_graph_edges"])])
+                received()
                 async for line in response.aiter_lines():
                     if cancelled is not None and cancelled.is_set():
                         raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
@@ -189,41 +226,116 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                     if reply.get("error"):
                         raise ValueError("Ollama interrupted commentary.")
                     if fragment := reply.get("message", {}).get("content"):
-                        if not stream.text and report:
-                            report("Drafting cited commentary…")
-                        for entry in stream.feed(fragment):
-                            if paragraph := _resolve_paragraph(entry, passage_ids):
-                                publish(paragraph)
+                        consume(fragment)
                     if reply.get("done"):
-                        complete = reply.get("done_reason") != "length"
-                        break
+                        return reply
+                raise ValueError("Commentary stream ended without a completion record.")
 
-    async def receive():
-        # An Ollama request can stall before headers or between tokens. Cancel
-        # the HTTP operation before returning this worker to the shared pool.
-        task = asyncio.create_task(read())
+    task = asyncio.create_task(read())
+    try:
+        while not task.done():
+            if cancelled is not None and cancelled.is_set():
+                raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
+            await asyncio.wait([task], timeout=0.1)
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def generate(result: dict, *, url: str | None = None, model: str | None = None,
+             keep_alive: str | int = "10m", emit=None, report=None, cancelled=None) -> dict:
+    """Stream complete, cited paragraphs. Recover a cut-off thought once on the same worker."""
+    url = url or os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
+    model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
+    prompt, options = _plan(result, model, url)
+    passage_ids = [row["id"] for row in result["passages"]]
+    edge_ids = [e["id"] for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
+    paragraphs = []
+
+    def received():
+        audit.report("received", model=model, ids=passage_ids,
+                     lengths=[len(item["text"]) for item in prompt["excerpts"]],
+                     edges=edge_ids[:len(prompt["related_graph_edges"])])
+
+    def attempt(request):
+        stream = _ParagraphStream()
+        unfinished = ""
+        previous = len(paragraphs)
+        schema = _Commentary.model_json_schema()
+        schema["properties"]["paragraphs"]["maxItems"] = _MAX_PARAGRAPHS - previous
+        payload = {
+            "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
+            "format": schema, "options": options,
+            "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
+                         {"role": "user", "content": _encoded(request)}],
+        }
+
+        def accept(entry):
+            nonlocal unfinished
+            if unfinished or len(paragraphs) >= _MAX_PARAGRAPHS:
+                return
+            paragraph = _resolve_paragraph(entry, passage_ids)
+            if not paragraph:
+                return
+            text = paragraph["text"]
+            if len(text.split()) > 1 and not _FINISHED.search(text):
+                unfinished = text
+                return
+            if any(p["text"] == text for p in paragraphs):
+                return
+            paragraphs.append(paragraph)
+            if emit:
+                emit(paragraph, model)
+
+        def consume(fragment):
+            if not stream.text and report:
+                report("Continuing cited commentary…" if request is not prompt else "Drafting cited commentary…")
+            for entry in stream.feed(fragment):
+                accept(entry)
+
+        document_access.check()
+        audit.report("prompt", model=model, worker=ask_workers.worker_name(url),
+                     prompt_version=audit.version([_SYSTEM_PROMPT, request]), settings=options,
+                     continuation=request is not prompt)
+        reply = {}
+        outcome = "failed"
         try:
-            while not task.done():
-                if cancelled is not None and cancelled.is_set():
-                    raise ask_workers.AskWorkerUnavailable("Commentary was cancelled.")
-                await asyncio.wait([task], timeout=0.1)
-            task.result()
+            reply = asyncio.run(_receive(url, payload, consume, cancelled, received))
+            if reply.get("done_reason") == "length":
+                outcome = "output_limit"
+                return unfinished or stream.text[stream.offset or 0:].strip()[:800]
+            parsed = _Commentary.model_validate_json(stream.text)
+            for entry in parsed.paragraphs[stream.count:]:
+                accept(entry)
+            if unfinished:
+                outcome = "unfinished_sentence"
+                return unfinished
+            if parsed.paragraphs and not paragraphs:
+                raise ValueError("Ollama did not cite passages from this search.")
+            if request is not prompt and len(paragraphs) == previous:
+                outcome = "no_continuation"
+                return ""
+            outcome = "complete"
+            return None
+        except httpx.TimeoutException:
+            outcome = "timeout"
+            raise
+        except (ask_workers.AskWorkerUnavailable, document_access.AccessChanged):
+            outcome = "interrupted"
+            raise
         finally:
-            if not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            audit.report("generation", outcome=outcome, done_reason=reply.get("done_reason"),
+                         input_tokens=reply.get("prompt_eval_count"), output_tokens=reply.get("eval_count"))
 
     try:
-        asyncio.run(receive())
-        if not complete:
-            raise ValueError("Ollama did not return complete commentary.")
-        parsed = _Commentary.model_validate_json(stream.text)
-        resolved = [paragraph for entry in parsed.paragraphs
-                    if (paragraph := _resolve_paragraph(entry, passage_ids))]
-        if resolved[:len(paragraphs)] != paragraphs:
-            raise ValueError("Ollama changed previously streamed commentary.")
-        for paragraph in resolved[len(paragraphs):]:
-            publish(paragraph)
+        fragment = attempt(prompt)
+        if fragment is not None and len(paragraphs) < _MAX_PARAGRAPHS:
+            fragment = attempt(_continuation(prompt, paragraphs, fragment))
+        if fragment is not None:
+            return {"explanation": paragraphs, "model": model,
+                    "notice": "Commentary ended early. Only complete cited paragraphs are shown."}
     except httpx.TimeoutException as exc:
         if not paragraphs:
             raise ask_workers.AskWorkerUnavailable("Commentary timed out.") from exc
@@ -234,8 +346,6 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             raise
         return {"explanation": paragraphs, "model": model,
                 "notice": "Commentary ended early. The cited paragraphs received so far are shown."}
-    if parsed.paragraphs and not paragraphs:
-        raise ValueError("Ollama did not cite passages from this search.")
     notice = "" if paragraphs else "The retrieved passages did not provide enough evidence for commentary."
     return {"explanation": paragraphs, "model": model, "notice": notice}
 

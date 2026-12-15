@@ -27,6 +27,13 @@ def is_big_four(url: str) -> bool:
     return worker_name(url) in {name for name, _ in WORKERS[:4]}
 
 
+def commentary_context(url: str, model: str, baseline: int) -> int:
+    """Return the configured maximum context for commentary on this worker."""
+    if is_big_four(url) and model in {"gemma4:e4b", "gemma4:12b", "gemma4:26b"}:
+        return 32768
+    return baseline
+
+
 def _installed_models(url: str) -> set[str]:
     with requests.Session() as session:
         session.trust_env = False

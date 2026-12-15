@@ -22,6 +22,8 @@ function renderRunRecord(session, numbers) {
   const passageList = (ids) => ids.map((id) => numbers.has(id) ? "#" + numbers.get(id) : id).join(", ");
   const outcome = (value) => ({
     no_results: "No matches", no_answer: "No answer", deadline: "Time limit", complete: "Complete",
+    output_limit: "Output limit reached", unfinished_sentence: "Incomplete sentence",
+    no_continuation: "No additional cited paragraphs",
   })[value] || value[0].toUpperCase() + value.slice(1);
   const decisions = {
     omitted: "Unselected · no reason given", retained: "Retained", branch_limit: "Outside the branch limit",
@@ -147,7 +149,10 @@ function renderRunRecord(session, numbers) {
     if (op.relationship_ids) rows.push(["Relationships supplied", op.relationship_ids.join(", ")]);
     for (const attempt of op.attempts || []) {
       const state = attempt.outcome ? outcome(attempt.outcome) : attempt.received ? "Response received" : "Unconfirmed";
-      rows.push(["Worker", [attempt.worker, date(attempt.started_at), state].join(" · ")],
+      rows.push([attempt.continuation ? "Continuation" : "Worker", [attempt.worker, date(attempt.started_at), state].join(" · ")],
+        ["Requested context", attempt.settings?.num_ctx],
+        ["Input tokens", attempt.input_tokens], ["Output tokens", attempt.output_tokens],
+        ["Worker stop reason", attempt.done_reason],
         ["Prompt SHA-256", attempt.prompt_version]);
     }
     fields(details, rows);

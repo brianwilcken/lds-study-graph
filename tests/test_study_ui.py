@@ -415,3 +415,50 @@ def test_ask_prefers_jupiter_when_free(monkeypatch, jupiter_busy):
             assert graph.start(jupiter, "chunk 42")
         commentary.answer(result, model="gemma4:e4b", report=lambda _: None, cancelled=Event())
     assert generate.call_args.kwargs["url"] == (saturn if jupiter_busy else jupiter)
+
+
+def test_commentary_window_matches_evidence_and_configured_worker_capacity():
+    short = {"question": "Compare these teachings.", "graph": {"nodes": [], "edges": []},
+             "passages": [{"id": "a", "title": "Title", "detail": "", "quote": "Faith."}]}
+    big = short | {"passages": [short["passages"][0] | {"id": str(i), "quote": "Faith hope " * 800}
+                               for i in range(8)]}
+    for worker in commentary.ask_workers.BIG_FOUR:
+        for model in commentary.MODEL_OPTIONS:
+            prompt, options = commentary._plan(big, model, worker)
+            assert options["num_ctx"] == 32768
+            assert options["num_predict"] == 4096
+            assert all(5900 < len(p["text"]) <= 6000 for p in prompt["excerpts"])
+            assert sum(len(p["text"]) for p in prompt["excerpts"]) <= 48000
+            assert commentary._plan(short, model, worker)[1]["num_ctx"] < 32768
+    for worker in ("http://neptune:11434", "http://unmeasured"):
+        for model, size in (("gemma4:e4b", 16384), ("gemma4:26b", 8192)):
+            prompt, options = commentary._plan(big, model, worker)
+            assert options["num_ctx"] == size
+            assert commentary._estimated_tokens(prompt) + 1024 + options["num_predict"] <= size
+            assert [item["number"] for item in prompt["excerpts"]] == list(range(1, 9))
+    large_graph = short | {"passages": [short["passages"][0] | {"id": str(i), "quote": "Faith. " * 100}
+                                        for i in range(98)]}
+    prompt, options = commentary._plan(large_graph, "gemma4:26b", "http://unmeasured")
+    assert [item["number"] for item in prompt["excerpts"]] == list(range(1, 99))
+    assert all(item["text"] for item in prompt["excerpts"])
+    assert commentary._estimated_tokens(prompt) + 1024 + options["num_predict"] <= 8192
+    assert 1024 <= options["num_predict"] < 4096
+
+
+def test_unfinished_continuation_cannot_duplicate_or_publish_fragments(monkeypatch):
+    result = {"question": "Faith", "passages": [{"id": "p", "title": "Title", "detail": "", "quote": "Faith."}],
+              "graph": {"nodes": [], "edges": []}}
+    complete = {"text": "Faith is a principle.", "citations": [1]}
+    fragment = {"text": "Incomplete sentence ending with", "citations": [1]}
+    content = json.dumps({"paragraphs": [complete, fragment]})
+    response = MagicMock()
+    response.__aenter__.return_value = response
+    response.aiter_lines.return_value.__aiter__.return_value = [
+        json.dumps({"message": {"content": content}, "done": True, "done_reason": "stop"})]
+    call = Mock(return_value=response)
+    monkeypatch.setattr(commentary.httpx.AsyncClient, "stream", call)
+    emitted = []
+    answer = commentary.generate(result, emit=lambda p, _: emitted.append(p))
+    assert call.call_count == 2
+    assert answer["explanation"] == emitted == [complete | {"citations": ["p"]}]
+    assert "ended early" in answer["notice"]
