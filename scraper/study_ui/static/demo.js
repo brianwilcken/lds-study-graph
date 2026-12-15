@@ -78,13 +78,14 @@ async function exampleHistory(state) {
     return;
   }
   const primary = ["first", "decision", "match", "subtree", "exclude", "inspect", "checked", "changed", "versions"];
-  const session = state === "second" ? exampleSession("second") : primary.includes(state) ? exampleSession("first") : root;
-  const tree = state === "bin" ? d.bin : state === "subtree" ? d.subtree : d.tree;
+  const scene = notebookScene(state);
+  const session = scene?.session || (state === "second" ? exampleSession("second") : primary.includes(state) ? exampleSession("first") : root);
+  const tree = scene?.tree || (state === "bin" ? d.bin : state === "subtree" ? d.subtree : d.tree);
   const numbers = new Map(session.result.passages.map((p, i) => [p.id, i + 1]));
   byId("saved-heading").textContent = session.question;
   byId("saved-content").hidden = false;
   renderTree(session, tree);
-  if (state === "bin") byId("recycle-bin").open = true;
+  if (tree.recycle_bin.length) byId("recycle-bin").open = true;
   renderBranch(session);
   const matches = renderMatches(session, numbers);
   const others = session.result.passages.filter(p => !matches.has(p.id));
@@ -93,6 +94,7 @@ async function exampleHistory(state) {
   renderSavedCommentary(session, numbers);
   byId("run-record").hidden = !session.search;
   if (session.search) renderReview(session, numbers);
+  if (scene) await exampleNotebook(scene, state);
   if (state === "decision") {
     byId("run-record").open = true;
     const row = byId("run-body").querySelector('[data-pid="' + d.excluded + '"]');
@@ -140,6 +142,7 @@ async function exampleHistory(state) {
 
 async function renderDemonstration(step, data) {
   recording = data;
+  notebookView = null;
   for (const id of Object.keys(graphs)) {
     graphs[id]?.destroy();
     graphs[id] = null;

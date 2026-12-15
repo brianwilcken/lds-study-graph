@@ -405,5 +405,388 @@
         "text": "Only your example notes are checked. Keep connections into other sources off to stay within the document. No search has been submitted."
       }
     ]
+  },
+  {
+    "id": "note",
+    "title": "Taking private research notes",
+    "minutes": 3,
+    "goal": "Annotate Alma 32, edit your idea and send just one version to commentary.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "add",
+        "view": "history",
+        "state": "note-add",
+        "target": "#saved-passage-{seed} .book-tools",
+        "title": "Keep a question beside the passage",
+        "text": "What does Alma mean by “in that thing”? Choose Add note on Alma 32:34–38. You can also annotate an entity, a relationship or a whole branch.",
+        "action": "button:last-child"
+      },
+      {
+        "id": "write",
+        "view": "history",
+        "state": "note-write",
+        "target": ".note-editor",
+        "title": "Save a private hypothesis",
+        "text": "We’ve filled in a sample question. Choose Save note. Your words stay separate from the quotation and are private by default.",
+        "action": ".primary"
+      },
+      {
+        "id": "saved",
+        "view": "history",
+        "state": "note-saved",
+        "target": "#book-notes details",
+        "title": "Check the target and author",
+        "text": "This note belongs to the highlighted passage version. Choose Edit note to make the question more precise.",
+        "action": "button"
+      },
+      {
+        "id": "edit",
+        "view": "history",
+        "state": "note-edit",
+        "target": ".note-editor",
+        "title": "Keep the earlier wording",
+        "text": "The revision now points to verse 36. Choose Save note again. You can reopen either version later.",
+        "action": ".primary"
+      },
+      {
+        "id": "supply",
+        "view": "history",
+        "state": "note-supply",
+        "target": "#book-notes details",
+        "title": "Choose the earlier question",
+        "text": "Read both drafts. Check Supply this version once for draft-01. Only that version goes to the next commentary request as researcher writing.",
+        "action": "[value=\"draft-01\"]"
+      },
+      {
+        "id": "revise",
+        "view": "history",
+        "state": "note-revise",
+        "target": "#revision-panel",
+        "title": "Try the question with commentary",
+        "text": "Choose Revise commentary. In live research, Delve and re-exploration can also use your selection. It applies only to the starting branch.",
+        "action": "button"
+      },
+      {
+        "id": "receipt",
+        "view": "history",
+        "state": "note-receipt",
+        "target": "#revision-panel",
+        "title": "Verify what you supplied",
+        "text": "The receipt names the author and draft-01. The choice has cleared. This permission covers one request. It does not share or publish your note, and syntheses leave notes out."
+      }
+    ],
+    "section": "Notes, pins, and synthesis"
+  },
+  {
+    "id": "pin",
+    "title": "Pinning evidence across branches",
+    "minutes": 3,
+    "goal": "Keep one quotation through a local exclusion and a trip to the Recycle Bin.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "add",
+        "view": "history",
+        "state": "pin-add",
+        "target": "#saved-passage-{match} .book-tools",
+        "title": "Keep Alma’s warning about neglect",
+        "text": "Both branches found Alma 32:38–42. Choose Pin passage to keep the quotation available throughout this research session.",
+        "action": "[data-pin-passage]"
+      },
+      {
+        "id": "open",
+        "view": "history",
+        "state": "pin-open",
+        "target": "[aria-controls=\"book-pins\"]",
+        "title": "Find your session pins",
+        "text": "Open Pinned evidence. A pin belongs to the entire saved question, including the branches you open later.",
+        "action": "[aria-controls=\"book-pins\"]"
+      },
+      {
+        "id": "quotation",
+        "view": "history",
+        "state": "pin-quotation",
+        "target": "#book-pins .review-quote",
+        "title": "Check the saved quotation",
+        "text": "Look for the warning about the tree failing to take root. This pin keeps the wording, citation and source revision. Scroll down to see how it was found."
+      },
+      {
+        "id": "paths",
+        "view": "history",
+        "state": "pin-paths",
+        "target": "#book-pins .pin-paths",
+        "title": "Trace two discoveries",
+        "text": "Each branch keeps its discovery date and search routes. Look for the two branch IDs. Both paths lead to the same quotation and source revision."
+      },
+      {
+        "id": "exclude",
+        "view": "history",
+        "state": "pin-exclude",
+        "target": ".review-row[data-pid=\"{match}\"]",
+        "title": "Change only this branch",
+        "text": "In Choose evidence, clear the checkbox for Alma 32:38–42. This removes the quotation from the local selection when you apply the change.",
+        "action": "input"
+      },
+      {
+        "id": "apply",
+        "view": "history",
+        "state": "pin-apply",
+        "target": "[data-apply]",
+        "title": "Save the exclusion",
+        "text": "Choose Apply evidence changes. The pin will still be included by default when you synthesize this research.",
+        "action": "[data-apply]"
+      },
+      {
+        "id": "remove",
+        "view": "history",
+        "state": "pin-remove",
+        "target": "#research-tree",
+        "title": "Test what survives removal",
+        "text": "Choose Remove branch. In live research a confirmation moves this question and its descendants to the Recycle Bin.",
+        "action": "#prune-branch"
+      },
+      {
+        "id": "bin",
+        "view": "history",
+        "state": "pin-bin",
+        "target": "[aria-controls=\"book-pins\"]",
+        "title": "Check the surviving branch",
+        "text": "Here we’re looking at the other branch. Open Pinned evidence again and look for the earlier discovery.",
+        "action": "[aria-controls=\"book-pins\"]"
+      },
+      {
+        "id": "pruned",
+        "view": "history",
+        "state": "pin-pruned",
+        "target": "#book-pins .pin-paths",
+        "title": "Spot the pruned path",
+        "text": "The first path is marked Pruned. You can still consider the passage in a synthesis. Restoring the branch keeps a single pin."
+      },
+      {
+        "id": "unpin",
+        "view": "history",
+        "state": "pin-unpin",
+        "target": "#book-pins .review-quote > button",
+        "title": "Remove the session pin",
+        "text": "Choose Unpin. This ends automatic inclusion in future syntheses. Each branch keeps its own evidence choices.",
+        "action": "button"
+      },
+      {
+        "id": "empty",
+        "view": "history",
+        "state": "pin-empty",
+        "target": "#book-pins",
+        "title": "Distinguish unpinning from omission",
+        "text": "The pin list is empty. To skip a quotation for just one synthesis, leave it pinned and clear its checkbox in Synthesize findings instead."
+      }
+    ]
+  },
+  {
+    "id": "synth",
+    "title": "Synthesizing research findings",
+    "minutes": 4,
+    "goal": "Combine two branches, omit a pin for one run and check the evidence behind a finding.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "synth-start",
+        "target": "[aria-controls=\"book-compose\"]",
+        "title": "Ask a question across branches",
+        "text": "What does the listener know, and why keep nourishing the tree? Choose Synthesize findings. We’ve prepared this question and two example pins.",
+        "action": "[aria-controls=\"book-compose\"]"
+      },
+      {
+        "id": "question",
+        "view": "history",
+        "state": "synth-question",
+        "target": "#synthesis-question",
+        "title": "Frame the comparison",
+        "text": "In your own session, edit this question to describe what you want to compare. The model receives the selected passages. Your private notes and earlier commentary stay out."
+      },
+      {
+        "id": "branches",
+        "view": "history",
+        "state": "synth-branches",
+        "target": ".book-choice[data-branch=\"{second}\"]",
+        "title": "Add the nourishment branch",
+        "text": "The first branch is already selected. Check the second branch. The menu beside each question lets you choose which saved version supplies its evidence.",
+        "action": "input"
+      },
+      {
+        "id": "omit",
+        "view": "history",
+        "state": "synth-omit",
+        "target": "[data-pin=\"growth\"]",
+        "title": "Omit one overlapping excerpt",
+        "text": "Clear Alma 32:29–34 for this run. This skips that quotation even where a selected branch includes it. It stays pinned for next time.",
+        "action": "input"
+      },
+      {
+        "id": "preview",
+        "view": "history",
+        "state": "synth-preview",
+        "target": "#book-compose .book-tools",
+        "title": "Preview before generating",
+        "text": "Choose Preview evidence. This checks the passages and their availability before sending anything to the selected model.",
+        "action": "button"
+      },
+      {
+        "id": "check",
+        "view": "history",
+        "state": "synth-check",
+        "target": ".synthesis-preview",
+        "title": "Check the paths and omissions",
+        "text": "Alma 32:34–38 appears once with two paths. Look for the omitted pin below the list. In your own research, review conflicts and remove any inaccessible material before proceeding."
+      },
+      {
+        "id": "generate",
+        "view": "history",
+        "state": "synth-generate",
+        "target": ".synthesis-preview .primary",
+        "title": "Generate the synthesis",
+        "text": "Choose Generate synthesis to see an example answer. A live run saves its question, model, branch versions, quotations and pin choices.",
+        "action": ".primary"
+      },
+      {
+        "id": "cite",
+        "view": "history",
+        "state": "synth-cite",
+        "target": "#book-history .book-finding",
+        "title": "Verify a source statement",
+        "text": "Choose citation [1] to compare the claim about sprouting with the exact passage. The next finding is labeled Interpretation.",
+        "action": "button"
+      },
+      {
+        "id": "quote",
+        "view": "history",
+        "state": "synth-quote",
+        "target": "#book-history [data-evidence=\"1\"]",
+        "title": "Read verses 34 and 36",
+        "text": "Scroll within the quotation. What has become certain? What does Alma still ask the listeners to do? The saved citation preserves the wording used for this version."
+      },
+      {
+        "id": "pins",
+        "view": "history",
+        "state": "synth-pins",
+        "target": "#book-history .pin-review",
+        "title": "Check consideration separately",
+        "text": "The model reviewed the warning about neglect. The other pin was omitted by choice. A considered pin can also be inconclusive or irrelevant."
+      },
+      {
+        "id": "log",
+        "view": "history",
+        "state": "synth-log",
+        "target": "#book-history .batch-record",
+        "title": "Inspect the batch record",
+        "text": "Choose Batch record. Larger selections may require several passes over the evidence and a final combination of their findings.",
+        "action": "summary"
+      },
+      {
+        "id": "batch",
+        "view": "history",
+        "state": "synth-batch",
+        "target": "#book-history .batch-record",
+        "title": "Trace the model’s inputs",
+        "text": "The numbers and character ranges identify the text in each batch. If one fails, check for outstanding pins and an incomplete result before relying on the findings."
+      }
+    ]
+  },
+  {
+    "id": "preserve",
+    "title": "Revisiting and preserving findings",
+    "minutes": 4,
+    "goal": "Compare a successor with its predecessor and see what survives permanent branch deletion.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "preserve-start",
+        "target": "[aria-controls=\"book-history\"]",
+        "title": "Notice a changed dependency",
+        "text": "The branch about what the listener knows has moved to the Recycle Bin. Choose Saved syntheses to see which findings need review.",
+        "action": "[aria-controls=\"book-history\"]"
+      },
+      {
+        "id": "warning",
+        "view": "history",
+        "state": "preserve-warning",
+        "target": "#book-history .manual-status",
+        "title": "Read the reason for review",
+        "text": "The original synthesis still opens. Changing a branch, unpinning evidence or accepting a correction can flag an affected version. PONDER waits for you to request another answer."
+      },
+      {
+        "id": "successor",
+        "view": "history",
+        "state": "preserve-successor",
+        "target": "#book-history article > button:last-child",
+        "title": "Start a separate version",
+        "text": "Choose Prepare successor. The original version keeps its findings and citations while you review the new inputs.",
+        "action": "button"
+      },
+      {
+        "id": "prepare",
+        "view": "history",
+        "state": "preserve-prepare",
+        "target": "#book-compose > div:first-of-type",
+        "title": "Check the surviving selection",
+        "text": "Only the active nourishment branch is selected. Both pins are back, including the one omitted last time. Choose Preview evidence.",
+        "action": ".book-tools button"
+      },
+      {
+        "id": "generate",
+        "view": "history",
+        "state": "preserve-generate",
+        "target": ".synthesis-preview",
+        "title": "Check the new evidence",
+        "text": "The new preview leaves out the unpinned Alma 32:15–21 passage unique to the removed branch. Choose Generate synthesis for the example successor.",
+        "action": ".primary"
+      },
+      {
+        "id": "compare",
+        "view": "history",
+        "state": "preserve-compare",
+        "target": "#book-history > button",
+        "title": "Open both versions",
+        "text": "Choose Compare with predecessor to inspect the two sets of findings and citations together.",
+        "action": "button"
+      },
+      {
+        "id": "pair",
+        "view": "history",
+        "state": "preserve-pair",
+        "target": "#book-history .book-compare:last-child",
+        "title": "Compare the interpretations",
+        "text": "Read the newer interpretation first, then the earlier one. Check each pin review. On a phone the older version appears below the newer one."
+      },
+      {
+        "id": "delete",
+        "view": "history",
+        "state": "preserve-delete",
+        "target": "#recycle-bin",
+        "title": "Practice permanent deletion",
+        "text": "Choose Delete permanently in this simulation. In live research, inspect the confirmation list carefully. Confirming erases the subtree’s questions, notes and commentary and prevents restoration.",
+        "action": ".book-delete"
+      },
+      {
+        "id": "retained",
+        "view": "history",
+        "state": "preserve-retained",
+        "target": "#book-pins .pin-paths",
+        "title": "Check what the pin retains",
+        "text": "The removed route now shows a deleted branch ID and discovery date alongside the saved citation. The surviving route still has its detail."
+      },
+      {
+        "id": "archive",
+        "view": "history",
+        "state": "preserve-archive",
+        "target": "#book-history [data-evidence=\"4\"]",
+        "title": "Reopen the earlier citation",
+        "text": "This unpinned passage from Alma 32:15–21 still opens in the original synthesis. Its saved quotation survives independently. New syntheses use active selections and pins."
+      }
+    ]
   }
 ]

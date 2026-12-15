@@ -75,12 +75,16 @@ As a returning researcher, I want to practice one task without repeating the int
 
 **Acceptance criteria**
 
-- List the introduction and [six focused lessons](../walkthrough.md#focused-lessons) with
+- List the introduction and [focused lessons](../walkthrough.md#focused-lessons) with
   their learning goals and estimated durations. Each has its own starting state and progress.
 - Start each lesson directly from a different page. Verify its practice task, pause, resume,
   restart and return to the original page. Changes made in one example cannot affect another.
 - Exercise a simulated URL import, a subtree removal and a commentary revision. Confirm no
   live requests for those actions and no changes to the account's library or research.
+- Practice annotating a quotation, supplying one note version, pinning and unpinning,
+  selecting synthesis inputs, checking citations, comparing versions and permanently
+  deleting a demonstration subtree. Verify the saved example and private workspace
+  remain independent, including any unsaved note draft.
 
 ## D081 Verify accessible walkthroughs across devices
 

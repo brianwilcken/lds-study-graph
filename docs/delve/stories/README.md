@@ -30,7 +30,11 @@ and precede D037 in this sequence.
 3. Add a repeatable test for each outcome, including the specified failure or
    permission case. For saved data, test reopening after restart. For model
    operations, inspect actual inputs and calls using controlled responses.
-4. Run applicable regression tests, exercise the user workflow, and update the
+4. For every user-facing change, add or update the relevant [guided
+   walkthrough](../walkthrough.md#maintaining-lesson-coverage) in **Help &
+   Tutorials**. Verify the practice actions on desktop and phone, including
+   the return to the researcher's original workspace.
+5. Run applicable regression tests, exercise the user workflow, and update the
    relevant guide. Check the box here only after verification. Record any
    remaining manual checks with the implementation.
 
@@ -51,7 +55,8 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
   graph distinct. Protect original citations during migrations and retries.
 - **Guided walkthroughs.** The [tutorials](../walkthrough.md) replay demonstration
   data in the workspace. Keep live research and processing isolated from tutorial
-  actions. New research features can add focused lessons as they become available.
+  actions. A user-facing story is complete when its controls and outcomes are
+  covered by a verified walkthrough and the workspace guide.
 - **Historical provenance.** The metadata audit can begin after [D013](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits). Keep authority-based
   interpretation disabled until [D066](provenance.md#d066-enable-verified-interpretation-in-delve). Branching, synthesis, and publication
   can proceed without that interpretation.

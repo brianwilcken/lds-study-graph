@@ -43,9 +43,9 @@ def test_tutorial_progress_survives_restart_and_is_per_account(research_db):
         login(client, "reader")
         saved = client.post(PATH, json=OPEN).json()
         assert not saved["invite"]
-        assert len(saved["progress"]) == 7
+        assert set(saved["progress"]) == {lesson["id"] for lesson in tutorials.LESSONS}
         assert saved["progress"]["intro"] == {"status":"paused", "step":"question", "version":1}
-        assert saved["progress"]["library"]["status"] == "completed"
+        assert saved["progress"][tutorials.LESSONS[-1]["id"]]["status"] == "completed"
         login(client, "admin")
         assert not client.post(PATH, json=OPEN).json()["invite"]
     with auth.connection() as db:
@@ -65,7 +65,10 @@ def test_existing_users_are_not_prompted_on_upgrade(research_db):
 def test_recorded_investigation_references_and_catalog():
     assert len(tutorials.LESSONS[0]["steps"]) == 14
     assert [n for n, step in enumerate(tutorials.LESSONS[0]["steps"], 1) if step.get("action")] == [6, 9]
-    assert len({item["id"] for item in tutorials.LESSONS}) == 7
+    ids = {item["id"] for item in tutorials.LESSONS}
+    assert len(ids) == len(tutorials.LESSONS)
+    assert {"intro", "graph", "relationship", "tree", "passage", "review", "library",
+            "note", "pin", "synth", "preserve"} <= ids
     for lesson in tutorials.LESSONS:
         assert lesson["goal"] and lesson["minutes"] and lesson["version"] >= 1
         assert len({s["id"] for s in lesson["steps"]}) == len(lesson["steps"])

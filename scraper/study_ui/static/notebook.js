@@ -13,6 +13,7 @@ function chosenNotes() {
 
 function bookAction(label, action, primary = false) {
   return reviewButton(label, async () => {
+    if (demonstration) return;
     const view = notebookView;
     try {
       await action(view);
@@ -83,8 +84,10 @@ async function removePin(view, pin) {
 
 function editNote(view, label, target, previous) {
   const form = view.editor;
+  form.className = "note-editor";
   const draft = element("textarea");
   draft.rows = 4;
+  draft.readOnly = demonstration;
   draft.maxLength = 20000;
   draft.value = previous?.text || "";
   draft.setAttribute("aria-label", "Private note");
@@ -158,7 +161,9 @@ function renderPins(view) {
     const box = wording(entry.passage);
     if (entry.available) box.append(sourceLink(entry.passage));
     else box.append(element("strong", "Saved quotation only · unavailable for new model use"));
-    renderPaths(box, entry.paths, view.session.session_id);
+    const paths = element("div", "", "pin-paths");
+    renderPaths(paths, entry.paths, view.session.session_id);
+    box.append(paths);
     box.append(bookAction("Unpin", () => removePin(view, entry.pin_id)));
     pins.append(box);
   }
@@ -181,6 +186,7 @@ function renderEvidence(box, inputs) {
     const p = row.passage;
     const detail = reviewSection(box, "[" + row.number + "] " + p.title + (row.pin_id ? " · Pinned" : "") +
       " · " + row.paths.length + (row.paths.length === 1 ? " path" : " paths"));
+    detail.dataset.evidence = row.number;
     detail.append(wording(p));
     if (p.url) detail.append(sourceLink(p));
     renderPaths(detail, row.paths);
@@ -230,6 +236,7 @@ function composeSynthesis(view, previous) {
         v.detached && "Separate result"].filter(Boolean).join(" · "), v.version_id));
     }
     versions.value = branch.revision_id;
+    row.dataset.branch = bid || "root";
     row.append(choice, versions);
     form.append(row);
     branches.push({bid, check: choice.firstChild, versions});
@@ -240,6 +247,7 @@ function composeSynthesis(view, previous) {
   for (const entry of data.pins) {
     const row = reviewCheck(entry.passage.title + " · " + entry.passage.quote.slice(0, 100) +
       (entry.available ? "" : " · unavailable"), true);
+    row.dataset.pin = entry.pin_id;
     checks.push({id: entry.pin_id, check: row.firstChild});
     form.append(row);
   }
@@ -254,6 +262,9 @@ function composeSynthesis(view, previous) {
       throw error;
     });
     if (!view.current() || !preview.isConnected || !preview.childElementCount) return;
+    showPreview(plan, body);
+  }, true);
+  function showPreview(plan, body) {
     preview.replaceChildren();
     renderEvidence(preview, plan);
     const confirm = reviewCheck("I have reviewed these conflicts and want to use the displayed versions.");
@@ -277,10 +288,12 @@ function composeSynthesis(view, previous) {
       review.focus();
     }));
     preview.scrollIntoView({block: "nearest"});
-  }, true);
+  }
+  preview.className = "synthesis-preview";
   form.oninput = () => preview.replaceChildren();
   form.append(element("div", "", "book-tools"));
   form.lastChild.append(model, review);
+  return {branches, checks, question, showPreview};
 }
 
 function showFindings(box, findings, refs) {
@@ -316,13 +329,18 @@ function renderSynthesis(view, box, saved) {
   const evidence = element("div");
   const refs = renderEvidence(evidence, inputs);
   showFindings(box, output.findings, refs);
-  if (output.pins.length) box.append(element("h3", "Pin review"));
+  const decisions = element("div", "", "pin-review");
+  if (output.pins.length) {
+    decisions.append(element("h3", "Pin review"));
+    box.append(decisions);
+  }
   for (const pin of output.pins) {
     const label = pin.number ? "[" + pin.number + "]" : inputs.pins.find(p => p.pin_id === pin.pin_id).citation.locator;
-    box.append(element("strong", label + " · " + pin.status));
-    for (const d of pin.reviews) box.append(element("p", "Batch " + d.batch + " · " + d.disposition + " · " + d.reason));
+    decisions.append(element("strong", label + " · " + pin.status));
+    for (const d of pin.reviews) decisions.append(element("p", "Batch " + d.batch + " · " + d.disposition + " · " + d.reason));
   }
   const log = reviewSection(box, "Batch record · " + output.batches.length + (output.context ? " · " + output.context + " tokens" : ""));
+  log.className = "batch-record";
   for (const b of output.batches) {
     log.append(element("h3", b.batch + " · " + b.stage + " · " + b.status), element("p", b.spans ?
       b.spans.map(s => "[" + s.number + "] characters " + s.start + "–" + s.end).join(", ") :
@@ -339,10 +357,10 @@ function renderSynthesis(view, box, saved) {
   }));
 }
 
-async function showHistory(view, chosen, compare) {
+async function showHistory(view, chosen, compare, examples) {
   const {history} = view;
   const sequence = ++view.sequence;
-  const list = await request(view.url + "/synthesis");
+  const list = examples ?? await request(view.url + "/synthesis");
   if (!view.current() || sequence !== view.sequence) return;
   view.labels.history.textContent = "Saved syntheses · " + list.length +
     (list.some(s => s.changes.length) ? " · Review changes" : "");
@@ -360,14 +378,16 @@ async function showHistory(view, chosen, compare) {
   }
   first.value = chosen || list[0].version_id;
   second.value = compare || "";
-  first.onchange = second.onchange = () => showHistory(view, first.value, second.value).catch(view.error);
+  if (!examples) {
+    first.onchange = second.onchange = () => showHistory(view, first.value, second.value).catch(view.error);
+  }
   const columns = element("div", "", "book-compare");
   const controls = element("div", "", "book-compare");
   controls.append(first, second);
   history.append(controls, columns);
   let running = false;
   for (const id of new Set([first.value, second.value].filter(Boolean))) {
-    const saved = await request(view.url + "/synthesis?version_id=" + id);
+    const saved = examples ? examples.find(v => v.version_id === id) : await request(view.url + "/synthesis?version_id=" + id);
     if (!view.current() || sequence !== view.sequence) return;
     const box = element("article");
     columns.append(box);
@@ -382,7 +402,7 @@ async function showHistory(view, chosen, compare) {
   }, 2000);
 }
 
-function openNotebook(session, current) {
+function notebookPanel(session, current) {
   const panel = byId("notebook");
   const header = element("div", "", "book-tools");
   const message = element("p", "", "dialog-note");
@@ -420,14 +440,21 @@ function openNotebook(session, current) {
     view.labels.notes.textContent = "Private notes · " + view.data.notes.length +
       (count ? " · " + count + " selected for commentary" : "");
   };
-  view.refresh = async () => {
-    const book = await request(view.url + "/notebook" + (session.branch_id ? "?branch_id=" + session.branch_id : ""));
-    if (!view.current()) return;
+  view.populate = book => {
     view.data = book;
     view.labels.pins.textContent = "Pinned evidence · " + book.pins.length;
     renderNotes(view);
     renderPins(view);
-    composeSynthesis(view);
+    return composeSynthesis(view);
+  };
+  return view;
+}
+
+function openNotebook(session, current) {
+  const view = notebookPanel(session, current);
+  view.refresh = async () => {
+    const book = await request(view.url + "/notebook" + (session.branch_id ? "?branch_id=" + session.branch_id : ""));
+    if (view.current()) view.populate(book);
   };
   view.ready = view.refresh();
   view.ready.catch(view.error);

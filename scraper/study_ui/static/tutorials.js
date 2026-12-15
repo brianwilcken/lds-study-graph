@@ -66,7 +66,18 @@ function setupTutorials() {
       list.append(element("p", "How does Alma distinguish faith from knowledge? Follow a citation, read the surrounding verses and try a follow-up question. This five-minute example uses saved results and leaves your research untouched."), actions);
     } else {
       list.append(element("p", "Practice with a recorded investigation. Only your lesson progress is saved."));
+      const shortcuts = element("div", "", "tutorial-actions");
+      list.append(shortcuts);
       for (const item of lessons) {
+        if (item.section) {
+          const heading = element("h3", item.section, "lesson-section");
+          heading.tabIndex = -1;
+          list.append(heading);
+          shortcuts.append(button("Jump to " + item.section.toLowerCase() + " ↓", () => {
+            heading.focus({preventScroll: true});
+            heading.scrollIntoView({block: "start"});
+          }));
+        }
         const saved = progress[item.id];
         const row = element("article", "", "tutorial-lesson");
         row.dataset.lesson = item.id;
@@ -165,10 +176,12 @@ function setupTutorials() {
     policy.httpEquiv = "Content-Security-Policy";
     policy.content = "connect-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'";
     template.head.prepend(policy);
-    const script = template.createElement("script");
-    script.defer = true;
-    script.src = "/assets/demo.js?v=tour2";
-    template.head.append(script);
+    for (const name of ["demo", "demo-notebook"]) {
+      const script = template.createElement("script");
+      script.defer = true;
+      script.src = "/assets/" + name + ".js?v=tour3";
+      template.head.append(script);
+    }
     frame.srcdoc = "<!doctype html>" + template.documentElement.outerHTML;
     stage.replaceChildren(frame);
     await ready;

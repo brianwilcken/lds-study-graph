@@ -485,7 +485,7 @@ function renderTree(session, tree) {
           restore.onclick = () => moveBranch(session, item, true, restore);
           row.append(restore);
         }
-        if (!demonstration) row.append(disposeButton(session, item));
+        row.append(disposeButton(session, item));
       } else row.append(element("small", "Restored with parent"));
       bin.append(row);
     }

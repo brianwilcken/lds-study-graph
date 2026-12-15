@@ -106,3 +106,8 @@ body:has(#tour[open]), body:has(#tutorial-menu[open]) { overflow: hidden; }
 [data-scene="select"] #saved-results .card-heading { padding-block: 8px; }
 [data-scene="select"] #saved-selection { margin: 5px 0; }
 [data-scene="select"] #saved-results .graph-card .card-heading button { display: none; }
+#tutorial-list > .tutorial-actions { margin: 0 0 1rem; }
+#tutorial-list .lesson-section { font: 600 1.25rem/1.4 var(--serif); margin: 1.25rem 0 .5rem; color: var(--green-dark); }
+[data-demonstration] #notebook .demo-target { padding: 6px; }
+[data-demonstration] #notebook .demo-target .passage-meta { display: block; }
+[data-demonstration] #notebook .pin-paths .passage-meta { border-left: 3px solid var(--gold); padding-left: .65rem; }

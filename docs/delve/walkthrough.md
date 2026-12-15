@@ -78,6 +78,24 @@ Each opens directly at its own starting point. Durations are planning estimates.
 | Managing a research tree | 2 min | Compare two branches, remove a demonstration subtree and restore it from the Recycle Bin. |
 | Reviewing evidence selection | 3 min | Inspect an exclusion, include a passage and compare the recorded commentary versions. |
 | Working with private collections | 3 min | Try a sample file or URL, then limit an Ask to the example document. |
+| Taking private research notes | 3 min | Annotate Alma 32:34–38, edit the note and supply only the earlier draft to commentary. |
+| Pinning evidence across branches | 3 min | Follow one quotation through two paths, exclude it locally, prune a branch and unpin it. |
+| Synthesizing research findings | 4 min | Compare two branch versions, omit a pin for one run and inspect a citation and batch record. |
+| Revisiting and preserving findings | 4 min | Review a change, generate a successor, compare findings and inspect what survives permanent deletion. |
+
+## Maintaining lesson coverage
+
+Include walkthrough work in every user-facing story. Extend a focused
+lesson when the task fits there, or add a lesson for a new workflow.
+Keep the opening tour short. Give each new lesson a goal, estimated time,
+stable step IDs and at least one action the reader can practice.
+
+Update the [catalog](../../scraper/study_ui/tutorials.json), the example
+scenes and the [workspace guide](../guides/workspace.md#help-and-guided-walkthroughs)
+together. Run the browser tests on desktop and phone. Check that the
+highlight matches the instruction, that **Show me** reaches the same
+outcome as the practice action and that Back and Resume reconstruct
+the right step. Check for unexpected requests and changes to live work.
 
 ## Demonstration and navigation
 
@@ -126,6 +144,15 @@ includes Alma 12:11–14 after a relevance score of 1/5. The recorded revision
 illustrates how a passage can be available to the model without being cited.
 The tree lesson adds a sample child to illustrate restoring a subtree. The
 library notes and their address are fictional.
+
+The [notebook scenes](../../scraper/study_ui/static/demo-notebook.js)
+reuse the recorded passages, branch identities, inclusion decisions and
+discovery routes. The researcher, note drafts, pins and two example
+syntheses are fictional. Both branches found Alma 32:38–42, though only
+the first included it. The synthesis lesson omits the overlapping pin
+for Alma 32:29–34. The successor uses the surviving branch and both
+pins. The earlier synthesis still cites the unpinned passage from Alma
+32:15–21 after simulated permanent deletion.
 
 The workspace loads a fresh copy of its static markup for each replay.
 The demonstration disables live startup and network requests inside the

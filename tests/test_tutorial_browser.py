@@ -60,6 +60,7 @@ def test_every_lesson(browser, workspace, width, user):
             assert box and box["height"] > 1 and box["width"] > 1
             assert not errors, errors
             assert_visible(page, step)
+            assert_notebook_scene(f, step["state"])
             if step.get("action"):
                 action = f.locator(".demo-action")
                 if step["state"] == "select":
@@ -74,6 +75,41 @@ def test_every_lesson(browser, workspace, width, user):
     assert not [x for x in calls if x != "/api/tutorials" and not x.startswith("/assets/")]
     with auth.connection() as db:
         assert not db.execute("select count(*) from research_sessions").fetchone()[0]
+
+
+def assert_notebook_scene(frame, state):
+    target = frame.locator(".demo-target")
+    if state == "note-revise":
+        assert frame.locator(".supply-note:checked").input_value() == "draft-01"
+    elif state == "note-receipt":
+        assert "draft-01" in target.inner_text() and not frame.locator(".supply-note:checked").count()
+    elif state == "pin-apply":
+        assert not frame.locator(f'.review-row[data-pid="{record["match"]}"] input').is_checked()
+    elif state == "pin-pruned":
+        assert target.locator("p").count() == 2 and target.inner_text().count("Pruned") == 1
+    elif state == "pin-empty":
+        assert not target.locator(".review-quote").count()
+    elif state == "synth-check":
+        assert target.locator("[data-evidence]").count() == 4
+        assert "2 paths" in target.locator('[data-evidence="1"] summary').inner_text()
+        assert "Omitted for this run · Alma 32:29–34" in target.inner_text()
+    elif state == "synth-quote":
+        assert target.locator("blockquote").text_content() == record["passages"][record["seed"]]["quote"]
+    elif state == "synth-pins":
+        assert "considered" in target.inner_text() and "omitted" in target.inner_text()
+    elif state == "preserve-prepare":
+        assert target.locator(".book-choice input:checked").count() == 1
+        assert target.locator("[data-pin] input:checked").count() == 2
+    elif state == "preserve-pair":
+        versions = target.locator("article")
+        assert versions.count() == 2
+        assert "Alma 32:15–21" not in versions.first.inner_text()
+        assert "Alma 32:15–21" in versions.last.inner_text()
+    elif state == "preserve-retained":
+        assert "Deleted branch " + record["first"]["branch_id"] in target.inner_text()
+        assert record["second"]["branch_id"][:8] in target.inner_text()
+    elif state == "preserve-archive":
+        assert "faith is not to have a perfect knowledge" in target.locator("blockquote").text_content()
 
 
 def assert_visible(page, step):
@@ -237,3 +273,77 @@ def test_restore_saved_investigation_and_restart_lessons(browser, workspace):
         assert not [x for x in calls if x != "/api/tutorials" and not x.startswith("/assets/")]
     with auth.connection() as db:
         assert db.execute("SELECT count(*) FROM research_sessions").fetchone()[0] == 1
+
+
+def test_notebook_practice_leaves_private_draft_and_pins_untouched(browser, workspace):
+    root = record["root"]
+    run = research.begin("reader", "Private question", root["settings"])
+    run.checkpoint(result={"passages": [record["passages"][pid] for pid in root["ids"]],
+                           "graph": root["graph"], "graph_expanded": True}, status="complete")
+    page = browser.new_page(viewport={"width": 375, "height": 760})
+    page.set_default_timeout(5000)
+    login(page, workspace, "reader")
+    page.click('button:has-text("Explore on my own")')
+    page.goto(workspace + "/#history/" + run.session_id)
+    tools = page.locator("#saved-passage-" + record["seed"] + " .book-tools")
+    tools.get_by_text("Pin passage", exact=True).click()
+    tools.get_by_text("Unpin", exact=True).wait_for()
+    tools.get_by_text("Add note", exact=True).click()
+    page.fill(".note-editor textarea", "PRIVATE NOTE DRAFT")
+    calls = []
+    page.on("request", lambda req: calls.append(urlsplit(req.url).path))
+    page.click("#tutorial-help")
+    page.get_by_role("button", name="Jump to notes, pins, and synthesis").click()
+    assert page.evaluate("document.activeElement.className") == "lesson-section"
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    ready(page, 1)
+    frame = page.frame_locator("#tour iframe")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    ready(page, 2)
+    assert "PRIVATE" not in frame.locator("body").inner_text()
+    assert "in that thing" in frame.locator(".note-editor textarea").input_value()
+    page.click("#tour-next")
+    ready(page, 3)
+    page.click("#tour-back")
+    ready(page, 2)
+    assert "in that thing" in frame.locator(".note-editor textarea").input_value()
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#tour", state="hidden")
+    assert page.input_value(".note-editor textarea") == "PRIVATE NOTE DRAFT"
+    assert not [path for path in calls if not path.startswith("/assets/") and path != "/api/tutorials"]
+    with auth.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM research_pins").fetchone()[0] == 1
+        assert not db.execute("SELECT COUNT(*) FROM research_notes").fetchone()[0]
+        assert not db.execute("SELECT COUNT(*) FROM research_syntheses").fetchone()[0]
+
+
+def test_notebook_show_me_and_rotation(browser, workspace):
+    from playwright.sync_api import expect
+
+    page = browser.new_page(viewport={"width": 320, "height": 640}, reduced_motion="reduce")
+    page.set_default_timeout(5000)
+    login(page, workspace, "reader")
+    page.click('button:has-text("Explore on my own")')
+    for lesson in tutorials.LESSONS:
+        if lesson["id"] not in {"note", "pin", "synth", "preserve"}:
+            continue
+        page.click("#tutorial-help")
+        page.click(f'[data-lesson="{lesson["id"]}"] button')
+        for i, step in enumerate(lesson["steps"], 1):
+            ready(page, i)
+            instructions = page.locator("#tour-instructions")
+            expect(instructions).to_be_focused()
+            expect(instructions).to_have_accessible_name(f'Step {i} of {len(lesson["steps"])} {step["title"]}')
+            expect(instructions).to_have_accessible_description(step["text"])
+            assert_notebook_scene(page.frame_locator("#tour iframe"), step["state"])
+            assert_visible(page, step)
+            if step.get("action"):
+                assert page.inner_text("#tour-next") == "Show me"
+                for width, height in [(760, 360), (320, 640)]:
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_timeout(150)
+                    assert_visible(page, step)
+            page.click("#tour-next")
+        page.wait_for_selector("#tour", state="hidden")

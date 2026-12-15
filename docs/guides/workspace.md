@@ -33,6 +33,9 @@ history, source selections and library alone.
   **Explore the saved evidence** list. Long passages scroll within their highlight.
 
 Each shorter lesson has its own progress. You can start any of them first.
+Choose **Jump to notes, pins, and synthesis** at the top of Help to go
+directly to the four notebook lessons. They use sample notes and findings.
+You can practice permanent deletion here without affecting your research.
 
 | Lesson | Time | Try it |
 | --- | --- | --- |
@@ -42,6 +45,10 @@ Each shorter lesson has its own progress. You can start any of them first.
 | Managing a research tree | 2 min | Remove a branch and restore its subtree. |
 | Reviewing evidence selection | 3 min | Include an excluded excerpt and compare two answers. |
 | Working with private collections | 3 min | Simulate an import and limit a question to the example notes. |
+| Taking private research notes | 3 min | Annotate Alma 32:34–38, edit the note and supply only the earlier draft to commentary. |
+| Pinning evidence across branches | 3 min | Follow one quotation through two paths, exclude it locally, prune a branch and unpin it. |
+| Synthesizing research findings | 4 min | Compare two branch versions, omit a pin for one run and inspect a citation and batch record. |
+| Revisiting and preserving findings | 4 min | Review a change, generate a successor, compare findings and inspect what survives permanent deletion. |
 
 ### Verify D076
 
@@ -76,8 +83,12 @@ first account's progress is absent.
 
 Start each short lesson from Help. Pause, resume and restart independently.
 Try removing and restoring the example subtree, revising commentary and
-importing the example URL. On exit, verify the original page, selection
-and scroll position. Replay to see the original example each time.
+importing the example URL. In the notebook lessons, supply draft-01,
+trace both paths to Alma 32:38–42, check the omitted pin, then compare
+study-02 with study-01. After simulated deletion, the original synthesis
+still opens citation [4] for Alma 32:15–21. On exit, verify the original
+page, selection, unsaved note draft and scroll position. Replay to see
+the original example each time.
 
 ### Verify D081
 
@@ -90,7 +101,10 @@ target remain reachable.
 Chromium kept the citation and Run Delve targets clear of the bubble
 when zooming from 100% to 250% and back during steps 6 and 9. The
 browser suite also covers phone widths down to 320 CSS pixels and a
-landscape viewport of 760 by 360.
+landscape viewport of 760 by 360. On 15 December 2026, all four
+notebook lessons passed the direct-action and **Show me** checks. The
+browser verified focus, accessible step names and descriptions. These
+new lessons still need a manual screen reader check.
 
 The Chromium and Orca 46.1 check on 14 December 2026 used Orca's speech
 output log. It confirmed spoken step numbers, headings and instructions,
@@ -1235,6 +1249,10 @@ The command registers metadata only. It neither imports documents nor calls
 a model. Repeat publication of the same mapping is idempotent.
 
 ## Notes, pins, and synthesis
+
+For hands-on practice, open **Help & Tutorials** and choose **Jump to
+notes, pins, and synthesis**. The [four notebook lessons](#help-and-guided-walkthroughs)
+use a demonstration workspace.
 
 Open a saved question in **History**. Its notebook belongs to that research
 session. You can reach the same notebook from each branch. **Private notes**
