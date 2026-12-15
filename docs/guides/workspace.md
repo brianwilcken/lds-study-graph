@@ -52,6 +52,9 @@ You can practice permanent deletion here without affecting your research.
 | Sharing a private selection | 3 min | Choose a branch, inspect the reader’s view and withdraw an invitation. |
 | Forking and comparing updates | 3 min | Check lineage, inspect a pinned quotation and resolve competing commentary. |
 | Reviewing a contribution | 3 min | Request evidence on a paragraph, respond and compare submissions. |
+| Tracing a statement | 2 min | Follow a byline to the specific wording behind a determination. |
+| Researching a historical date | 2 min | Set a cutoff and check when an eyewitness recorded an account. |
+| Checking for later guidance | 2 min | Read a scoped age warning and identify incomplete coverage. |
 
 ### Verify D076
 
@@ -105,7 +108,7 @@ Chromium kept the citation and Run Delve targets clear of the bubble
 when zooming from 100% to 250% and back during steps 6 and 9. The
 browser suite also covers phone widths down to 320 CSS pixels and a
 landscape viewport of 760 by 360. On 15 December 2026, all four
-notebook lessons and three sharing lessons passed the direct-action and **Show me** checks. The
+notebook lessons, three sharing lessons and three provenance lessons passed the direct-action and **Show me** checks. The
 browser verified focus, accessible step names and descriptions. These
 new lessons still need a manual screen reader check.
 
@@ -1487,6 +1490,78 @@ root with Chromium installed.
 .venv/bin/python -m pytest -q tests/test_peer.py
 PONDER_BROWSER_TESTS=1 .venv/bin/python -m pytest -q tests/test_peer_browser.py tests/test_tutorial_browser.py
 ```
+
+## Historical provenance and authority
+
+Choose **Help & Tutorials → Jump to historical provenance and authority** to practice with fictional historical examples. To examine your own evidence, open **History**, choose a saved Ask answer or Delve branch, then expand **Historical provenance and authority**. A completed or partial synthesis has its own panel inside the saved version. You can also follow **Inspect sources in History** from a live Ask result.
+
+| Approach | What happens when you choose **Save assessment** |
+| --- | --- |
+| Inspect sources | Check the source trail, attribution, exact wording, recorded dates, office evidence and gaps without calling a commentary model. |
+| As of a historical date | Enter a year, month or day such as `1843`, `1843-02` or `1843-02-28`. Include evidence available through the end of that period. A later eyewitness account is identified separately. |
+| Current guidance | Compare verified claims about the same point. A presidential teaching older than 50 years triggers a scoped search for later guidance when it is the latest on that point. |
+
+The default **Evidence only** option shows the determinations and citations. Choose an available model for a separate generated analysis in either interpretation mode. A model needs at least one eligible statement. A source can be highly relevant while its speaker, date or claimed authority remains unverified. The policy reflects this project's research decisions. Review each inference against the original evidence.
+
+Expand a **Source trail** entry and follow its numbered references. Under **Statements**, open a quotation to inspect the office, presiding body, original record, and evidence of authorization where available. **Leadership registry** lists dated terms, milestones, snapshots and disputes. A byline or later promotion alone cannot establish collective authority. The initial review covers selected statements and dated service records. See [coverage and limitations](../operations/historical-provenance.md).
+
+Each assessment is private and saved independently. Reopen **Saved assessments** to check earlier results, including their original registry version. To reassess, select an approach and save again. A new assessment leaves the answer, branch, pins and search order unchanged. Permanent branch deletion removes that branch's assessments.
+
+### Verify D053
+
+Inspect **Source details** on a newly retrieved Historical Conference Reports passage. Look for the conference month, page range, scan checksum, transcription revision and passage ID. Check the [collection report](../delve/provenance-audit.json) for missing or pending data.
+
+### Verify D054
+
+Look for John Taylor’s mission to Europe in *Journal of Discourses*, volume 1, entry 5. Use **Inspect sources** and expand its source trail. Check the original heading and date candidate. An ambiguous byline should remain unconfirmed.
+
+### Verify D055
+
+Search **Leadership registry** for John Taylor. Open the dated office and follow its official citation. Compare the service interval with the individual milestones. Check the last verification date and the period covered.
+
+### Verify D056
+
+Run the [policy checks](../operations/historical-provenance.md#review-and-publish-a-registry). The conflicting appointment and release examples flag only April for April 1 versus May 1 boundaries. A later release can record a resolution and retain both dates.
+
+### Verify D057
+
+For the Taylor example, inspect the August 22, 1852 report heading. Check the office at delivery and presiding body against the dated sources. Confirm the result treats the report as individual. The succession tests check the interval between presidencies and a gap in the roster.
+
+### Verify D058
+
+Find *The Family: A Proclamation to the World* in General Conference. Under **Current guidance**, open the passage on parents’ duties. Follow the authorization reference. Compare the named reader, the joint issuing bodies and the precise statement covered.
+
+### Verify D059
+
+Choose *Come, Follow Me* and look for the February 19–25, 2024 lesson on the infinite Atonement. With cross-source lookup off, check that a Book of Mormon citation outside scope stays unverified. Include the Book of Mormon in a new search to inspect the verse separately. The unsigned explanation carries institutional endorsement.
+
+### Verify D060
+
+Find the reviewed passage on resurrection in *Alive in Christ*. Inspect the delivery period, office and wording. The policy tests repeat the same teaching in different venues, then add a preceding qualification and a personal anecdote.
+
+### Verify D061
+
+Look up Doctrine and Covenants 107:22–24 and inspect the canonical wording. In the proclamation example, include the Old Testament in scope and follow the quotation to Psalm 127:3. A quotation alone supplies no formal interpretation. The delegation test checks an explicit interpretation and a bare citation side by side.
+
+### Verify D062
+
+With *Teachings of the Prophet Joseph Smith* selected, search for the 1843 letter about the Bridegroom on page 280. When that passage is included, compare **As of a historical date** for `1843-02-27` and `1843`. Only the latter includes the February 28 letter. Compare its original record with the 1940 edition. Neither assessment runs an age check.
+
+### Verify D063
+
+Use the **Researching a historical date** lesson. The example describes an event in 1843 and an eyewitness account recorded in 1883. Check the 40-year interval. The regression fixture adds a same-day journal and explains the weight given to each account.
+
+### Verify D064
+
+The precedence test keeps a historical treatise with greater coverage first. Inspect its two citations in teaching-date order and verify that a later President's conflicting statement affects only the disputed point. The original relevance order remains unchanged.
+
+### Verify D065
+
+Include the passage on peace in *Counsel to the Saints and to the World* from April 1972. Choose **Current guidance**. Review the date, collections and search status. Unverified leads require further review. Repeat with a historical cutoff and check that neither the warning nor the search appears. The automated checks cover the anniversary, following day and timeout.
+
+### Verify D066
+
+Save an evidence-only assessment. Repeat with a model on an eligible passage and follow its citations to the statements. Reopen the first result from **Saved assessments**. Repeat on a completed Delve branch and a saved synthesis. The original work stays intact. The release tests change a registry date and confirm that earlier assessments retain their cited determination.
 
 ## Load sources
 

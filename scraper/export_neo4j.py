@@ -14,6 +14,7 @@ from typing import TextIO
 from scraper.corpus_queue import validate_library_corpus
 from scraper.parser import conference_navigation_ends, extract_author_from_body
 from scraper.reconcile_entities import reconcile_entities
+from scraper.source_history import metadata
 from scraper.sections import PASSAGE_FIELDS, SECTION_FIELDS
 
 
@@ -219,7 +220,7 @@ def write_corpus_nodes(
     file.write(_CORPUS_SCHEMA)
     return {
         "corpus documents": write_batches(file, doc_query, (
-            {key: row[key] for key in document_fields if key in row} for row in documents
+            {key: row[key] for key in document_fields if key in row} | metadata(row) for row in documents
         ), batch_size),
         "corpus chunks": write_batches(file, chunk_query, (
             {key: row[key] for key in chunk_fields if key in row} for row in chunks

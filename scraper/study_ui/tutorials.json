@@ -1040,5 +1040,135 @@
         "text": "Both participants see that Mara accepted a separate copy. Open Decision history in Mara’s research to check the credit and the accepted version."
       }
     ]
+  },
+  {
+    "id": "provenance",
+    "title": "Tracing a statement",
+    "minutes": 2,
+    "goal": "Follow a source from the saved answer to the wording behind an attribution.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "authority-start",
+        "target": "#authority-panel > details > summary",
+        "title": "Open a saved answer",
+        "text": "In History, open an Ask answer or Delve branch. Choose Historical provenance and authority. You can also do this inside a saved synthesis.",
+        "action": "summary"
+      },
+      {
+        "id": "inspect",
+        "view": "history",
+        "state": "authority-inspect",
+        "target": "#authority-panel .hp-controls .primary",
+        "title": "Inspect without a model",
+        "text": "With Inspect sources selected, choose Save assessment. In live research, this saves a private record without changing your answer.",
+        "action": "button"
+      },
+      {
+        "id": "trail",
+        "view": "history",
+        "state": "authority-trail",
+        "target": "#authority-panel .hp-trace .hp-reference",
+        "title": "Follow the source trail",
+        "text": "In Source trail, open an excerpt to check the byline. Select [1] to see which words the assessment covers.",
+        "action": "button"
+      },
+      {
+        "id": "quote",
+        "view": "history",
+        "state": "authority-quote",
+        "target": "#authority-panel .hp-entry > summary",
+        "title": "Distinguish wording from interpretation",
+        "text": "Here the text is scripture. A separate interpretation needs its own evidence. Check the Leadership registry below the results for dated service records."
+      }
+    ],
+    "section": "Historical provenance and authority"
+  },
+  {
+    "id": "historical",
+    "title": "Researching a historical date",
+    "minutes": 2,
+    "goal": "Set a cutoff and examine a later eyewitness account.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "past-date",
+        "view": "history",
+        "state": "authority-past-date",
+        "target": "#authority-panel .hp-controls input",
+        "title": "Set the end of the period",
+        "text": "Under Approach, choose As of a historical date. Enter a year, month or day. Here 1843 includes the whole year."
+      },
+      {
+        "id": "past-save",
+        "view": "history",
+        "state": "authority-past-save",
+        "target": "#authority-panel .hp-controls .primary",
+        "title": "Keep the historical scope",
+        "text": "Choose Save assessment. Later teachings are excluded and no current guidance search runs. This example uses fictional journal records.",
+        "action": "button"
+      },
+      {
+        "id": "past-open",
+        "view": "history",
+        "state": "authority-past-open",
+        "target": "#authority-panel .hp-entry > summary",
+        "title": "Check the original event",
+        "text": "Open the practice journal. A later edition can preserve an earlier account. Check when the eyewitness first recorded it.",
+        "action": "summary"
+      },
+      {
+        "id": "past-witness",
+        "view": "history",
+        "state": "authority-past-witness",
+        "target": "#authority-panel .hp-entry .hp-reasons",
+        "title": "Weigh the interval",
+        "text": "This witness wrote in 1883 about 1843. When equally credible accounts conflict, the one recorded closer to the event carries more weight."
+      }
+    ]
+  },
+  {
+    "id": "guidance",
+    "title": "Checking for later guidance",
+    "minutes": 2,
+    "goal": "Understand the age warning and the limits of a scoped search.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "now-mode",
+        "view": "history",
+        "state": "authority-now-mode",
+        "target": "#authority-panel .hp-controls select",
+        "title": "Choose Current guidance",
+        "text": "Use this approach to compare teachings on a specific point. Your original relevance order stays intact. This example uses a fictional archive."
+      },
+      {
+        "id": "now-save",
+        "view": "history",
+        "state": "authority-now-save",
+        "target": "#authority-panel .hp-controls .primary",
+        "title": "Check within your selection",
+        "text": "Choose Save assessment. If the latest verified presidential teaching on a point is over 50 years old, PONDER looks for later guidance in scope.",
+        "action": "button"
+      },
+      {
+        "id": "now-check",
+        "view": "history",
+        "state": "authority-now-check",
+        "target": "#authority-panel .hp-check > strong",
+        "title": "Read the search status",
+        "text": "An incomplete search may have missed material. Check the listed collections and inspect any unverified leads separately."
+      },
+      {
+        "id": "now-warning",
+        "view": "history",
+        "state": "authority-now-warning",
+        "target": "#authority-panel .hp-check .hp-warning",
+        "title": "Keep the original teaching in view",
+        "text": "Age alone cannot overturn a teaching. Reassess after a registry update and use Saved assessments to reopen the earlier result."
+      }
+    ]
   }
 ]

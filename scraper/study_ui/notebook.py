@@ -335,6 +335,7 @@ def delete(session_id: str, request: Request, data: Disposal):
                           SELECT version_id FROM research_versions WHERE session_id=? AND branch=?
                           UNION SELECT revision_id FROM research_branch_settings WHERE branch_id=?)""",
                        (session_id, session_id, bid, bid))
+            db.execute("DELETE FROM assessments WHERE session_id=? AND branch=?", (session_id, bid))
             db.execute("DELETE FROM research_versions WHERE session_id=? AND branch=?", (session_id, bid))
             db.execute("DELETE FROM research_notes WHERE session_id=? AND branch=?", (session_id, bid))
             db.execute("DELETE FROM research_branches WHERE session_id=? AND branch_id=?", (session_id, bid))

@@ -96,6 +96,7 @@ async function exampleHistory(state) {
   if (session.search) renderReview(session, numbers);
   if (scene) await exampleNotebook(scene, state);
   if (/^(share|merge|proposal)-/.test(state)) examplePeer(state);
+  if (state.startsWith("authority-")) exampleAuthority(state);
   if (state === "decision") {
     byId("run-record").open = true;
     const row = byId("run-body").querySelector('[data-pid="' + d.excluded + '"]');

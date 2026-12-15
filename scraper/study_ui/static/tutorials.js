@@ -176,10 +176,10 @@ function setupTutorials() {
     policy.httpEquiv = "Content-Security-Policy";
     policy.content = "connect-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'";
     template.head.prepend(policy);
-    for (const name of ["demo", "demo-notebook", "demo-peer"]) {
+    for (const name of ["demo", "demo-notebook", "demo-peer", "demo-authority"]) {
       const script = template.createElement("script");
       script.defer = true;
-      script.src = "/assets/" + name + ".js?v=peer1";
+      script.src = "/assets/" + name + ".js?v=hp1";
       template.head.append(script);
     }
     frame.srcdoc = "<!doctype html>" + template.documentElement.outerHTML;

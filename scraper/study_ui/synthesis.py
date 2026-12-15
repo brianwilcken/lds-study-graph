@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from scraper.study_ui.provenance.evidence import scope as source_scope
 from scraper.study_ui import (
     audit, auth, branches, combined, commentary, corrections, document_access, evidence_review,
     notebook, review, synthesis_model,
@@ -73,6 +74,7 @@ def assemble(db, sid, user, choices):
     if not choices.question.strip() or len({s.branch_id for s in choices.selections}) != len(choices.selections):
         raise HTTPException(422, "Enter a question and choose at most one version per branch.")
     omitted = {p["identity"] for p in pins if p["pin_id"] in choices.omit}
+    collections = set()
     selected, evidence, decisions, conflicts, unavailable = [], {}, [], [], []
 
     def add(p, paths):
@@ -90,6 +92,7 @@ def assemble(db, sid, user, choices):
         if bid not in active or active[bid]["status"] in ("pending", "running"):
             raise HTTPException(409, "Select a saved version of an active branch.")
         state = review.load(db, sid, bid, user, selection.revision_id)
+        collections.update(source_scope(state["settings"]))
         selected.append(selection.model_dump() | {"head": active[bid]["revision_id"]})
         index = evidence_review.index(state)
         routes = notebook.routes(state)
@@ -143,7 +146,7 @@ def assemble(db, sid, user, choices):
     if not rows:
         unavailable.append("Select at least one passage through a branch or pin.")
     return {"question": choices.question, "model": choices.model, "previous_id": choices.previous_id,
-            "selections": selected, "evidence": rows, "pins": decisions, "accepted": adopted,
+            "source_scope": sorted(collections), "selections": selected, "evidence": rows, "pins": decisions, "accepted": adopted,
             "conflicts": list(dict.fromkeys(conflicts)), "unavailable": unavailable}
 
 

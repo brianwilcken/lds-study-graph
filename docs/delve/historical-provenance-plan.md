@@ -4,6 +4,10 @@
 
 **December 14, 2026 · Proposed sequence · [Design](historical-provenance.md)**
 
+The [workspace checks](../guides/workspace.md#verify-d053) cover D053–D066.
+For audit results, the current coverage limits and the release procedure, see
+[Maintaining historical provenance](../operations/historical-provenance.md).
+
 ## 1. Preserve and measure source metadata
 
 Reproduce the [audit](research-ledger.md#entry-007) by collection.

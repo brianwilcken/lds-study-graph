@@ -35,8 +35,11 @@ From **History**, investigate [an entity](docs/guides/workspace.md#verify-d021)
 or [a directed claim](docs/guides/workspace.md#verify-d022). Follow shared
 discoveries in the [combined graph](docs/guides/workspace.md#verify-d023)
 and [set branches aside or restore them](docs/guides/workspace.md#verify-d024).
-The [implementation checklist](docs/delve/stories/README.md)
-tracks the remaining work, including **Synthesize** and **Publish**.
+Researchers can [synthesize findings](docs/guides/workspace.md#notes-pins-and-synthesis),
+[share a selection for review](docs/guides/workspace.md#sharing-and-peer-review)
+and [trace historical authority](docs/guides/workspace.md#historical-provenance-and-authority)
+on saved answers, branches and syntheses. The [implementation checklist](docs/delve/stories/README.md)
+tracks the remaining publication and export work.
 
 ## Setup
 

@@ -59,7 +59,7 @@ investigations, branch from evidence, and share findings. The
 nine milestones, starting with private Ask history.
 
 - The [guided walkthroughs](guides/workspace.md#help-and-guided-walkthroughs) introduce the
-  workspace through a recorded Alma 32 investigation and thirteen focused lessons.
+  workspace through a recorded Alma 32 investigation and sixteen focused lessons.
 - [Sharing and peer review](guides/workspace.md#sharing-and-peer-review) covers
   reader invitations, independent forks, merging updates and reviewing contributions.
 - The [research ledger](delve/research-ledger.md) records prior work and
@@ -68,6 +68,8 @@ nine milestones, starting with private Ask history.
 - The [historical provenance policy](delve/historical-provenance.md)
   covers attribution, dates, and ecclesiastical authority. The
   [implementation plan](delve/historical-provenance-plan.md) describes
-  the proposed work and regression scenarios.
+  the regression scenarios. Use the [researcher guide](guides/workspace.md#historical-provenance-and-authority)
+  to inspect an assessment or the [maintenance guide](operations/historical-provenance.md)
+  to audit metadata, check a roster and publish a reviewed update.
 - [Potential research partners](delve/research-partners.md) includes a
   draft introduction and a proposed pilot.

@@ -54,10 +54,12 @@ def calls(study, monkeypatch):
         else:
             number = (prompt["excerpts"][0]["number"] if "excerpts" in prompt
                       else prompt["batch_findings"][0]["citations"][0])
-            consume(json.dumps({"findings": [{"kind": "qualification", "text": "Consider historical differences.",
-                                               "citations": [number]}],
-                                "pin_reviews": [{"number": n, "disposition": "inconclusive", "reason": "Limited date."}
-                                                for n in prompt["review_pins"]]}))
+            answer = {"findings": [{"kind": "qualification", "text": "Consider historical differences.",
+                                    "citations": [number]}]}
+            if "review_pins" in prompt:
+                answer["pin_reviews"] = [{"number": n, "disposition": "inconclusive", "reason": "Limited date."}
+                                         for n in prompt["review_pins"]]
+            consume(json.dumps(answer))
         return {"done_reason": "stop"}
 
     monkeypatch.setattr(commentary, "_receive", receive)

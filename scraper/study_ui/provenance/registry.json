@@ -1,0 +1,2452 @@
+{
+  "version": "2026-12-15.1",
+  "verified": "2026-12-15",
+  "reviewer": "PONDER source review (automated, checked against cited records)",
+  "entered": "2026-12-15",
+  "coverage": [
+    "Presidential service windows, 1832–2026. Gaps require independent documentation.",
+    "Selected counselors and apostolic terms, 1838–2026. Milestones alone do not establish membership during a transition.",
+    "October 2026 chart of general officers. Later appointments require separate evidence.",
+    "Selected historic Relief Society service and presiding intervals. Other bodies and dates may be missing."
+  ],
+  "sources": {
+    "fp": {
+      "title": "First Presidency · position timelines",
+      "url": "https://history.churchofjesuschrist.org/chd/organization/first-presidency-1832?lang=eng",
+      "official": true
+    },
+    "succession": {
+      "title": "Presidency reorganization and service dates",
+      "url": "https://newsroom.churchofjesuschrist.org/ldsnewsroom/eng/news-releases-stories/church-releases-new-official-portrait-of-first-presidency",
+      "official": true
+    },
+    "oaks": {
+      "title": "First Presidency reorganization, October 2025",
+      "url": "https://newsroom.churchofjesuschrist.org/article/president-oaks-new-first-presidency",
+      "official": true
+    },
+    "transition": {
+      "title": "The Quorum of the First Presidency · succession",
+      "url": "https://www.churchofjesuschrist.org/study/ensign/2005/12/the-quorum-of-the-first-presidency?lang=eng",
+      "official": true
+    },
+    "clark-g-gilbert-1970": {
+      "title": "Clark G. Gilbert · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/clark-g-gilbert-1970?lang=eng",
+      "official": true
+    },
+    "d-todd-christofferson-1945": {
+      "title": "D. Todd Christofferson · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/d-todd-christofferson-1945?lang=eng",
+      "official": true
+    },
+    "dale-g-renlund-1952": {
+      "title": "Dale G. Renlund · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/dale-g-renlund-1952?lang=eng",
+      "official": true
+    },
+    "dallin-h-oaks-1932": {
+      "title": "Dallin H. Oaks · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/dallin-h-oaks-1932?lang=eng",
+      "official": true
+    },
+    "david-a-bednar-1952": {
+      "title": "David A. Bednar · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/david-a-bednar-1952?lang=eng",
+      "official": true
+    },
+    "dieter-f-uchtdorf-1940": {
+      "title": "Dieter F. Uchtdorf · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/dieter-f-uchtdorf-1940?lang=eng",
+      "official": true
+    },
+    "gary-e-stevenson-1955": {
+      "title": "Gary E. Stevenson · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/gary-e-stevenson-1955?lang=eng",
+      "official": true
+    },
+    "gerrit-w-gong-1953": {
+      "title": "Gerrit W. Gong · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/gerrit-w-gong-1953?lang=eng",
+      "official": true
+    },
+    "henry-b-eyring-1933": {
+      "title": "Henry B. Eyring · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/henry-b-eyring-1933?lang=eng",
+      "official": true
+    },
+    "jeffrey-r-holland-1940": {
+      "title": "Jeffrey R. Holland · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/jeffrey-r-holland-1940?lang=eng",
+      "official": true
+    },
+    "john-taylor-1808": {
+      "title": "John Taylor · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/john-taylor-1808?lang=eng",
+      "official": true
+    },
+    "neil-l-andersen-1951": {
+      "title": "Neil L. Andersen · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/neil-l-andersen-1951?lang=eng",
+      "official": true
+    },
+    "patrick-kearon-1961": {
+      "title": "Patrick Kearon · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/patrick-kearon-1961?lang=eng",
+      "official": true
+    },
+    "quentin-l-cook-1940": {
+      "title": "Quentin L. Cook · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/quentin-l-cook-1940?lang=eng",
+      "official": true
+    },
+    "ronald-a-rasband-1951": {
+      "title": "Ronald A. Rasband · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/ronald-a-rasband-1951?lang=eng",
+      "official": true
+    },
+    "russell-m-nelson-1924": {
+      "title": "Russell M. Nelson · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/russell-m-nelson-1924?lang=eng",
+      "official": true
+    },
+    "thomas-s-monson-1927": {
+      "title": "Thomas S. Monson · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/thomas-s-monson-1927?lang=eng",
+      "official": true
+    },
+    "ulisses-soares-1958": {
+      "title": "Ulisses Soares · Church History Biographical Database",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/ulisses-soares-1958?lang=eng",
+      "official": true
+    },
+    "beck": {
+      "title": "Julie B. Beck · general Relief Society leadership",
+      "url": "https://history.churchofjesuschrist.org/chd/individual/julie-b-beck-1954?lang=eng",
+      "official": true
+    },
+    "chart": {
+      "title": "General Authorities and General Officers · October 2026 chart, PDF page 66",
+      "url": "https://assets.churchofjesuschrist.org/4z/1n/4z1n4itmbtql12gpwun03z5n8164i8elopv4sk25/2026_11_november_liahona_magazine.pdf#page=66",
+      "official": true
+    }
+  },
+  "people": {
+    "brigham-young": [
+      "Brigham Young",
+      "President Brigham Young"
+    ],
+    "john-taylor": [
+      "John Taylor",
+      "Elder John Taylor"
+    ],
+    "wilford-woodruff": [
+      "Wilford Woodruff"
+    ],
+    "lorenzo-snow": [
+      "Lorenzo Snow"
+    ],
+    "joseph-f-smith": [
+      "Joseph F. Smith"
+    ],
+    "heber-j-grant": [
+      "Heber J. Grant"
+    ],
+    "george-albert-smith": [
+      "George Albert Smith"
+    ],
+    "david-o-mckay": [
+      "David O. McKay"
+    ],
+    "joseph-fielding-smith": [
+      "Joseph Fielding Smith",
+      "President Joseph Fielding Smith"
+    ],
+    "harold-b-lee": [
+      "Harold B. Lee"
+    ],
+    "spencer-w-kimball": [
+      "Spencer W. Kimball"
+    ],
+    "ezra-taft-benson": [
+      "Ezra Taft Benson"
+    ],
+    "howard-w-hunter": [
+      "Howard W. Hunter"
+    ],
+    "gordon-b-hinckley": [
+      "Gordon B. Hinckley"
+    ],
+    "thomas-s-monson": [
+      "Thomas S. Monson",
+      "Thomas Spencer Monson"
+    ],
+    "russell-m-nelson": [
+      "Russell M. Nelson"
+    ],
+    "dallin-h-oaks": [
+      "Dallin H. Oaks",
+      "Dallin Harris Oaks"
+    ],
+    "clark-g-gilbert": [
+      "Clark G. Gilbert"
+    ],
+    "d-todd-christofferson": [
+      "D. Todd Christofferson"
+    ],
+    "dale-g-renlund": [
+      "Dale G. Renlund"
+    ],
+    "david-a-bednar": [
+      "David A. Bednar"
+    ],
+    "dieter-f-uchtdorf": [
+      "Dieter F. Uchtdorf"
+    ],
+    "gary-e-stevenson": [
+      "Gary E. Stevenson"
+    ],
+    "gerrit-w-gong": [
+      "Gerrit W. Gong"
+    ],
+    "henry-b-eyring": [
+      "Henry B. Eyring"
+    ],
+    "jeffrey-r-holland": [
+      "Jeffrey R. Holland"
+    ],
+    "neil-l-andersen": [
+      "Neil L. Andersen"
+    ],
+    "patrick-kearon": [
+      "Patrick Kearon"
+    ],
+    "quentin-l-cook": [
+      "Quentin L. Cook"
+    ],
+    "ronald-a-rasband": [
+      "Ronald A. Rasband"
+    ],
+    "ulisses-soares": [
+      "Ulisses Soares"
+    ],
+    "julie-b-beck": [
+      "Julie B. Beck"
+    ],
+    "g-rald-causs": [
+      "Gérald Caussé"
+    ],
+    "carl-b-cook": [
+      "Carl B. Cook"
+    ],
+    "arnulfo-valenzuela": [
+      "Arnulfo Valenzuela"
+    ],
+    "edward-dube": [
+      "Edward Dube"
+    ],
+    "michael-t-ringwood": [
+      "Michael T. Ringwood"
+    ],
+    "marcus-b-nash": [
+      "Marcus B. Nash"
+    ],
+    "kevin-r-duncan": [
+      "Kevin R. Duncan"
+    ],
+    "benjamin-m-z-tai": [
+      "Benjamin M. Z. Tai"
+    ],
+    "w-christopher-waddell": [
+      "W. Christopher Waddell"
+    ],
+    "l-todd-budge": [
+      "L. Todd Budge"
+    ],
+    "sean-douglas": [
+      "Sean Douglas"
+    ],
+    "camille-n-johnson": [
+      "Camille N. Johnson"
+    ],
+    "j-anette-dennis": [
+      "J. Anette Dennis"
+    ],
+    "kristin-m-yee": [
+      "Kristin M. Yee"
+    ],
+    "emily-belle-freeman": [
+      "Emily Belle Freeman"
+    ],
+    "tamara-w-runia": [
+      "Tamara W. Runia"
+    ],
+    "andrea-mu-oz-spannaus": [
+      "Andrea Muñoz Spannaus"
+    ],
+    "timothy-l-farnes": [
+      "Timothy L. Farnes"
+    ],
+    "david-j-wunderli": [
+      "David J. Wunderli"
+    ],
+    "sean-r-dixon": [
+      "Sean R. Dixon"
+    ],
+    "rosemary-k-chibota": [
+      "Rosemary K. Chibota"
+    ],
+    "nina-m-garfield": [
+      "Nina M. Garfield"
+    ],
+    "theresa-a-collins": [
+      "Theresa A. Collins"
+    ],
+    "paul-v-johnson": [
+      "Paul V. Johnson"
+    ],
+    "chad-h-webb": [
+      "Chad H Webb"
+    ],
+    "gabriel-w-reid": [
+      "Gabriel W. Reid"
+    ],
+    "joseph-smith": [
+      "Joseph Smith, Jr.",
+      "Joseph Smith",
+      "Joseph Smith Jr."
+    ]
+  },
+  "terms": [
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "person": "joseph-smith",
+      "begin": [
+        {
+          "source": "fp",
+          "date": "1832-01-25"
+        }
+      ],
+      "end": [
+        {
+          "source": "fp",
+          "date": "1844-06-27"
+        }
+      ],
+      "through": "1844-06-27",
+      "milestones": [
+        {
+          "source": "fp",
+          "date": "1832-01-25",
+          "event": "Sustained"
+        },
+        {
+          "source": "fp",
+          "date": "1844-06-27",
+          "event": "Died in office"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1847-12-27",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "brigham-young",
+      "end": [
+        {
+          "date": "1877-08-29",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1847-12-27",
+          "source": "fp",
+          "event": "Sustained"
+        },
+        {
+          "date": "1877-08-29",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1847-12-27",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1877-08-29",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1880-10-10",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "john-taylor",
+      "end": [
+        {
+          "date": "1887-07-25",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1880-10-10",
+          "source": "fp",
+          "event": "Sustained"
+        },
+        {
+          "date": "1887-07-25",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1880-10-10",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1887-07-25",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1889-04-07",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "wilford-woodruff",
+      "end": [
+        {
+          "date": "1898-09-02",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1889-04-07",
+          "source": "fp",
+          "event": "Sustained"
+        },
+        {
+          "date": "1898-09-02",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1889-04-07",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1898-09-02",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1898-09-13",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "lorenzo-snow",
+      "end": [
+        {
+          "date": "1901-10-10",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1898-09-13",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1901-10-10",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1898-09-13",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1901-10-10",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1901-10-17",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "joseph-f-smith",
+      "end": [
+        {
+          "date": "1918-11-19",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1901-10-17",
+          "source": "fp",
+          "event": "Set Apart"
+        },
+        {
+          "date": "1918-11-19",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1901-10-17",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1918-11-19",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1918-11-23",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "heber-j-grant",
+      "end": [
+        {
+          "date": "1945-05-14",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1918-11-23",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1945-05-14",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1918-11-23",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1945-05-14",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1945-05-21",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "george-albert-smith",
+      "end": [
+        {
+          "date": "1951-04-04",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1945-05-21",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1951-04-04",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1945-05-21",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1951-04-04",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1951-04-09",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "david-o-mckay",
+      "end": [
+        {
+          "date": "1970-01-18",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1951-04-09",
+          "source": "fp",
+          "event": "Sustained"
+        },
+        {
+          "date": "1970-01-18",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1951-04-09",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1970-01-18",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1970-01-23",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "joseph-fielding-smith",
+      "end": [
+        {
+          "date": "1972-07-02",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1970-01-23",
+          "source": "fp",
+          "event": "Set Apart"
+        },
+        {
+          "date": "1972-07-02",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1970-01-23",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1972-07-02",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1972-07-07",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "harold-b-lee",
+      "end": [
+        {
+          "date": "1973-12-26",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1972-07-07",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1973-12-26",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1972-07-07",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1973-12-26",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1973-12-30",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "spencer-w-kimball",
+      "end": [
+        {
+          "date": "1985-11-05",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1973-12-30",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1985-11-05",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1973-12-30",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1985-11-05",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1985-11-10",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "ezra-taft-benson",
+      "end": [
+        {
+          "date": "1994-05-30",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1985-11-10",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1994-05-30",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1985-11-10",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1994-05-30",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1994-06-05",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "howard-w-hunter",
+      "end": [
+        {
+          "date": "1995-03-03",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1994-06-05",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "1995-03-03",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1994-06-05",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "1995-03-03",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1995-03-12",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "gordon-b-hinckley",
+      "end": [
+        {
+          "date": "2008-01-27",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1995-03-12",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "2008-01-27",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1995-03-12",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "2008-01-27",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2008-02-03",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "thomas-s-monson",
+      "end": [
+        {
+          "date": "2018-01-02",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2008-02-03",
+          "source": "fp",
+          "event": "Set Apart"
+        },
+        {
+          "date": "2018-01-02",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2008-02-03",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "2018-01-02",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2018-01-14",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "russell-m-nelson",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "fp"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2018-01-14",
+          "source": "fp",
+          "event": "Called"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "fp",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2018-01-14",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "fp"
+        }
+      ]
+    },
+    {
+      "office": "President of the Church",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2025-10-14",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dallin-h-oaks",
+      "milestones": [
+        {
+          "date": "2025-10-14",
+          "source": "fp",
+          "event": "Set Apart"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2025-10-14",
+          "source": "fp"
+        }
+      ],
+      "through": "2026-10-31"
+    },
+    {
+      "office": "Presiding body",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2008-01-27",
+          "source": "succession"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "2008-02-03",
+          "source": "succession"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2008-01-27",
+          "source": "transition",
+          "event": "Collective succession on dissolution"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2025-09-27",
+          "source": "oaks"
+        }
+      ],
+      "through": "2026-10-31",
+      "end": [
+        {
+          "date": "2025-10-14",
+          "source": "oaks"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2025-09-27",
+          "source": "transition",
+          "event": "Collective succession on dissolution"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2026-02-11",
+          "source": "clark-g-gilbert-1970"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "clark-g-gilbert",
+      "milestones": [
+        {
+          "date": "2026-02-11",
+          "source": "clark-g-gilbert-1970",
+          "event": "Called"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2008-04-05",
+          "source": "d-todd-christofferson-1945"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "d-todd-christofferson",
+      "milestones": [
+        {
+          "date": "2008-04-05",
+          "source": "d-todd-christofferson-1945",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2025-10-14",
+          "source": "d-todd-christofferson-1945"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "d-todd-christofferson",
+      "milestones": [
+        {
+          "date": "2025-10-14",
+          "source": "d-todd-christofferson-1945",
+          "event": "Set Apart"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2015-10-03",
+          "source": "dale-g-renlund-1952"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dale-g-renlund",
+      "milestones": [
+        {
+          "date": "2015-10-03",
+          "source": "dale-g-renlund-1952",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1984-04-07",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dallin-h-oaks",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1984-04-07",
+          "source": "dallin-h-oaks-1932",
+          "event": "Sustained"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "First Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2018-01-14",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dallin-h-oaks",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2018-01-14",
+          "source": "dallin-h-oaks-1932",
+          "event": "Called"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2018-03-31",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dallin-h-oaks",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2018-03-31",
+          "source": "dallin-h-oaks-1932",
+          "event": "Sustained"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "dallin-h-oaks-1932",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2004-10-02",
+          "source": "david-a-bednar-1952"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "david-a-bednar",
+      "milestones": [
+        {
+          "date": "2004-10-02",
+          "source": "david-a-bednar-1952",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2004-10-02",
+          "source": "dieter-f-uchtdorf-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dieter-f-uchtdorf",
+      "milestones": [
+        {
+          "date": "2004-10-02",
+          "source": "dieter-f-uchtdorf-1940",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2008-02-03",
+          "source": "dieter-f-uchtdorf-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dieter-f-uchtdorf",
+      "end": [
+        {
+          "date": "2018-01-02",
+          "source": "dieter-f-uchtdorf-1940"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2008-02-03",
+          "source": "dieter-f-uchtdorf-1940",
+          "event": "Set Apart"
+        },
+        {
+          "date": "2018-01-02",
+          "source": "dieter-f-uchtdorf-1940",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Acting President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2026-01-08",
+          "source": "dieter-f-uchtdorf-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "dieter-f-uchtdorf",
+      "milestones": [
+        {
+          "date": "2026-01-08",
+          "source": "dieter-f-uchtdorf-1940",
+          "event": "Called"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2015-10-03",
+          "source": "gary-e-stevenson-1955"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "gary-e-stevenson",
+      "milestones": [
+        {
+          "date": "2015-10-03",
+          "source": "gary-e-stevenson-1955",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2018-03-31",
+          "source": "gerrit-w-gong-1953"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "gerrit-w-gong",
+      "milestones": [
+        {
+          "date": "2018-03-31",
+          "source": "gerrit-w-gong-1953",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1995-04-01",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "milestones": [
+        {
+          "date": "1995-04-01",
+          "source": "henry-b-eyring-1933",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2007-10-06",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "end": [
+        {
+          "date": "2008-01-27",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2007-10-06",
+          "source": "henry-b-eyring-1933",
+          "event": "Sustained"
+        },
+        {
+          "date": "2008-01-27",
+          "source": "henry-b-eyring-1933",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "First Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2008-02-03",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "end": [
+        {
+          "date": "2018-01-02",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2008-02-03",
+          "source": "henry-b-eyring-1933",
+          "event": "Set Apart"
+        },
+        {
+          "date": "2018-01-02",
+          "source": "henry-b-eyring-1933",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2018-01-14",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2018-01-14",
+          "source": "henry-b-eyring-1933",
+          "event": "Called"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "henry-b-eyring-1933",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "First Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "2025-10-14",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "milestones": [
+        {
+          "date": "2025-10-14",
+          "source": "henry-b-eyring-1933",
+          "event": "Set Apart"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2026-01-08",
+          "source": "henry-b-eyring-1933"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "henry-b-eyring",
+      "milestones": [
+        {
+          "date": "2026-01-08",
+          "source": "henry-b-eyring-1933",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1994-06-23",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "jeffrey-r-holland",
+      "end": [
+        {
+          "date": "2025-12-27",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1994-06-23",
+          "source": "jeffrey-r-holland-1940",
+          "event": "Called"
+        },
+        {
+          "date": "2025-12-27",
+          "source": "jeffrey-r-holland-1940",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Acting President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2023-11-15",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "jeffrey-r-holland",
+      "end": [
+        {
+          "date": "2025-09-27",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2023-11-15",
+          "source": "jeffrey-r-holland-1940",
+          "event": "Set Apart"
+        },
+        {
+          "date": "2025-09-27",
+          "source": "jeffrey-r-holland-1940",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2025-10-14",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "jeffrey-r-holland",
+      "end": [
+        {
+          "date": "2025-12-27",
+          "source": "jeffrey-r-holland-1940"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2025-10-14",
+          "source": "jeffrey-r-holland-1940",
+          "event": "Set Apart"
+        },
+        {
+          "date": "2025-12-27",
+          "source": "jeffrey-r-holland-1940",
+          "event": "Died in Position"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1838-12-19",
+          "source": "john-taylor-1808"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "john-taylor",
+      "end": [
+        {
+          "date": "1880-10-10",
+          "source": "john-taylor-1808"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1838-12-19",
+          "source": "john-taylor-1808",
+          "event": "Set Apart"
+        },
+        {
+          "date": "1880-10-10",
+          "source": "john-taylor-1808",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1877-10-06",
+          "source": "john-taylor-1808"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "john-taylor",
+      "end": [
+        {
+          "date": "1880-10-10",
+          "source": "john-taylor-1808"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1877-10-06",
+          "source": "john-taylor-1808",
+          "event": "Sustained"
+        },
+        {
+          "date": "1880-10-10",
+          "source": "john-taylor-1808",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2009-04-04",
+          "source": "neil-l-andersen-1951"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "neil-l-andersen",
+      "milestones": [
+        {
+          "date": "2009-04-04",
+          "source": "neil-l-andersen-1951",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2023-12-07",
+          "source": "patrick-kearon-1961"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "patrick-kearon",
+      "milestones": [
+        {
+          "date": "2023-12-07",
+          "source": "patrick-kearon-1961",
+          "event": "Called"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2007-10-06",
+          "source": "quentin-l-cook-1940"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "quentin-l-cook",
+      "milestones": [
+        {
+          "date": "2007-10-06",
+          "source": "quentin-l-cook-1940",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2015-10-03",
+          "source": "ronald-a-rasband-1951"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "ronald-a-rasband",
+      "milestones": [
+        {
+          "date": "2015-10-03",
+          "source": "ronald-a-rasband-1951",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2015-07-15",
+          "source": "russell-m-nelson-1924"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "russell-m-nelson",
+      "end": [
+        {
+          "date": "2018-01-14",
+          "source": "russell-m-nelson-1924"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "2015-07-15",
+          "source": "russell-m-nelson-1924",
+          "event": "Called"
+        },
+        {
+          "date": "2018-01-14",
+          "source": "russell-m-nelson-1924",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1985-11-10",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "thomas-s-monson",
+      "end": [
+        {
+          "date": "1994-05-30",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1985-11-10",
+          "source": "thomas-s-monson-1927",
+          "event": "Called"
+        },
+        {
+          "date": "1994-05-30",
+          "source": "thomas-s-monson-1927",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Second Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1994-06-05",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "thomas-s-monson",
+      "end": [
+        {
+          "date": "1995-03-03",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1994-06-05",
+          "source": "thomas-s-monson-1927",
+          "event": "Called"
+        },
+        {
+          "date": "1995-03-03",
+          "source": "thomas-s-monson-1927",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "First Counselor in the First Presidency",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "date": "1995-04-01",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "thomas-s-monson",
+      "end": [
+        {
+          "date": "2008-01-27",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1995-04-01",
+          "source": "thomas-s-monson-1927",
+          "event": "Sustained"
+        },
+        {
+          "date": "2008-01-27",
+          "source": "thomas-s-monson-1927",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "President of the Quorum of the Twelve Apostles",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "1995-04-01",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "thomas-s-monson",
+      "end": [
+        {
+          "date": "2008-02-03",
+          "source": "thomas-s-monson-1927"
+        }
+      ],
+      "milestones": [
+        {
+          "date": "1995-04-01",
+          "source": "thomas-s-monson-1927",
+          "event": "Sustained"
+        },
+        {
+          "date": "2008-02-03",
+          "source": "thomas-s-monson-1927",
+          "event": "New Assignment"
+        }
+      ]
+    },
+    {
+      "office": "Apostle",
+      "body": "Quorum of the Twelve Apostles",
+      "begin": [
+        {
+          "date": "2018-03-31",
+          "source": "ulisses-soares-1958"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "ulisses-soares",
+      "milestones": [
+        {
+          "date": "2018-03-31",
+          "source": "ulisses-soares-1958",
+          "event": "Sustained"
+        }
+      ]
+    },
+    {
+      "office": "Relief Society General President",
+      "body": "General Relief Society Organization",
+      "begin": [
+        {
+          "date": "2007-03-31",
+          "source": "beck"
+        }
+      ],
+      "through": "2026-10-31",
+      "person": "julie-b-beck",
+      "end": [
+        {
+          "date": "2012-03-31",
+          "source": "beck"
+        }
+      ]
+    },
+    {
+      "office": "Presiding body",
+      "body": "First Presidency",
+      "begin": [
+        {
+          "source": "fp",
+          "date": "1832-03-08"
+        }
+      ],
+      "end": [
+        {
+          "source": "fp",
+          "date": "1844-06-27"
+        }
+      ],
+      "through": "1844-06-27"
+    }
+  ],
+  "statements": [
+    {
+      "id": "oaks-resurrection",
+      "person": "dallin-h-oaks",
+      "date": "2026-04",
+      "kind": "doctrine",
+      "point": "Universal resurrection",
+      "stance": "affirmed",
+      "collection": "general-conference",
+      "chunk_id": "eed4c3dfc77bcd9c9ec5aa02fc8a19dc090ed087f6966ffb95ab2aca8ec3ac2d",
+      "revision": "e87b51e6dd76642c6590859dc83f1693888e06a5e21a1a97861edf4ed4419f69",
+      "start": 1344,
+      "end": 1575,
+      "sha256": "0f95d03af238f7a602dc5cf748a1dd4ac0c135d3b21a86b596181c86442c3ce1",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/2026/04/49oaks?lang=eng",
+      "title": "Alive in Christ",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "event": "General Conference",
+      "byline": "Dallin H. Oaks",
+      "format": "address",
+      "edition": "2026/04"
+    },
+    {
+      "id": "oaks-peace",
+      "person": "dallin-h-oaks",
+      "date": "2026-04",
+      "kind": "doctrine",
+      "point": "Rejecting contention",
+      "stance": "choose peace",
+      "collection": "general-conference",
+      "chunk_id": "fd8d40d120e5d2c5ffd62c71ceb44b4e885aaa2f51dc8b7dac104d6be9fd66f8",
+      "revision": "e87b51e6dd76642c6590859dc83f1693888e06a5e21a1a97861edf4ed4419f69",
+      "start": 9359,
+      "end": 9696,
+      "sha256": "6b4187667d090f68ae151c09d518a13a9485782605820c628fb467fecbb94ed4",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/2026/04/49oaks?lang=eng",
+      "title": "Alive in Christ",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "event": "General Conference",
+      "byline": "Dallin H. Oaks",
+      "format": "address",
+      "edition": "2026/04"
+    },
+    {
+      "id": "nelson-peace",
+      "person": "russell-m-nelson",
+      "date": "2023-04",
+      "kind": "doctrine",
+      "point": "Rejecting contention",
+      "stance": "choose peace",
+      "collection": "general-conference",
+      "chunk_id": "735d0387b25ab238eb37c9c9dc95c723e3328a5bdf3b2dd338c57d57a0f21053",
+      "revision": "8810c70a1fe88c832ffd287c882dccfe373affba0cc6a82ca028b490b1c90267",
+      "start": 6632,
+      "end": 6954,
+      "sha256": "8479eeea50031e85006c936b248ef22116ffe47ff2341af8635465e1169c8d7e",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/2023/04/47nelson?lang=eng",
+      "title": "Peacemakers Needed",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "event": "General Conference",
+      "byline": "Russell M. Nelson",
+      "format": "address",
+      "edition": "2023/04"
+    },
+    {
+      "id": "monson-head",
+      "person": "thomas-s-monson",
+      "date": "2008-04",
+      "kind": "doctrine",
+      "point": "Head of the Church",
+      "stance": "Jesus Christ",
+      "collection": "general-conference",
+      "chunk_id": "bc18601113b0af68aec7579c7be5001f924a235904ae86fe3a945edfd78fb49c",
+      "revision": "4d2690c42a896d18a266df8b0bfc037806b37dc8ad48785857ea4367851c8257",
+      "start": 3686,
+      "end": 4567,
+      "sha256": "52f5bf21c6f3d699dfc68004d3064857e011297031ca27b4342f701d995f5339",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/2008/04/looking-back-and-moving-forward?lang=eng",
+      "title": "Looking Back and Moving Forward",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "event": "General Conference",
+      "byline": "Thomas S. Monson",
+      "format": "address",
+      "edition": "2008/04"
+    },
+    {
+      "id": "smith-gospel",
+      "person": "joseph-fielding-smith",
+      "date": "1972-04-06",
+      "kind": "doctrine",
+      "point": "Hope for peace through the gospel",
+      "stance": "restored gospel",
+      "collection": "general-conference",
+      "chunk_id": "8eb65546434f7f331717585cf01ba257cfe763d869adb81ae5f1f7c284a7a972",
+      "revision": "0036f8cff2d47293154f9a56d4eafc69639448d31cd142d92adb917a93c2aacf",
+      "start": 3137,
+      "end": 3537,
+      "sha256": "1bee86bd1714183e24b4f6de6e8e6d794be5490f3d390b735eed7f3ee3aa30fa",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/1972/04/counsel-to-the-saints-and-to-the-world?lang=eng",
+      "title": "Counsel to the Saints and to the World",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "aliases": [
+        "spiritual prosperity",
+        "peace in Christ"
+      ],
+      "event": "General Conference",
+      "byline": "Joseph Fielding Smith",
+      "format": "address",
+      "edition": "1972/04"
+    },
+    {
+      "id": "taylor-report",
+      "person": "john-taylor",
+      "date": "1852-08-22",
+      "kind": "report",
+      "point": "Mission report",
+      "stance": "delivery",
+      "collection": "journal-of-discourses",
+      "chunk_id": "4159e1df-0dbe-5666-8795-c596883c505f",
+      "revision": "7a1d473261dcf0dbdfeac41610bee3ec56c712ed93dd52a29dfffb3014fe3eb0",
+      "start": 0,
+      "end": 79,
+      "sha256": "5c9582f83785e65f82deddce6fd7191cbc373b09ea01dbf939faea7fc107557e",
+      "locator": "https://en.wikisource.org/wiki/Journal_of_Discourses/Volume_1/Elder_John_Taylor's_Mission_to_Europe_in_1849-1852",
+      "title": "Journal of Discourses, Volume 1, 5. Elder John Taylor’s Mission to Europe in 1849–1852",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "place": "Tabernacle, Great Salt Lake City",
+      "event": "Mission to Europe report",
+      "byline": "John Taylor",
+      "edition": "Journal of Discourses, volume 1, discourse 5"
+    },
+    {
+      "id": "dc107",
+      "kind": "scripture",
+      "date": "1835",
+      "point": "Quorum responsibilities",
+      "collection": "doctrine-and-covenants",
+      "chunk_id": "f27d3a33-6581-56d6-aafe-0bafc9061b8f",
+      "revision": "eb28b47e915f2843e14cffc6b850da7566104b17dc6e0d73daaf2577647cf62d",
+      "start": 178,
+      "end": 726,
+      "sha256": "eed44d610f99489703d98a126c4ea0d9b5731f08228372826ac2e2db359f86ef",
+      "locator": "https://www.churchofjesuschrist.org/study/scriptures/dc-testament/dc/107?lang=eng#p21",
+      "title": "D&C 107:21–28",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "recorded": "1835",
+      "place": "Kirtland, Ohio",
+      "edition": "Scripture text, section heading dates the record"
+    },
+    {
+      "id": "manual-2024",
+      "kind": "explanation",
+      "date": "2024",
+      "point": "Infinite Atonement",
+      "collection": "come-follow-me",
+      "chunk_id": "86df8c48-bd32-5142-96ad-211b278a08e2",
+      "revision": "f6328d240e08f3201ade1fd4c50f6a7b366ff95dc782fb8b8d53852221b16290",
+      "start": 0,
+      "end": 126,
+      "sha256": "84f11c23c214b4702b86bdb58fc9edd390a9c6f5112a691a31799083527e3f4b",
+      "locator": "https://www.churchofjesuschrist.org/study/manual/come-follow-me-for-home-and-church-book-of-mormon-2024/08?lang=eng",
+      "title": "Come, Follow Me—For Home and Church: Book of Mormon 2024, February 19–25: “O How Great the Plan of Our God”, 2 Nephi 6–10",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "official_publication": true,
+      "edition": "Come, Follow Me 2024",
+      "publication": "2024",
+      "links": [
+        {
+          "relation": "cites",
+          "target": "nephi-9"
+        }
+      ]
+    },
+    {
+      "id": "nephi-9",
+      "kind": "scripture",
+      "date": null,
+      "point": "Infinite Atonement",
+      "collection": "book-of-mormon",
+      "chunk_id": "b06bba76-9036-51c2-9a25-399e24d1f3d7",
+      "revision": "7987cacbbbf3d53a22da8d5b82023001b97467c642f4baa0d962365a536f5c60",
+      "start": 658,
+      "end": 998,
+      "sha256": "5b8e8c36d2951b859f7ccddaf989ec1ad4a39b2e6e397c2430d591f6a7ad5b55",
+      "locator": "https://www.churchofjesuschrist.org/study/scriptures/bofm/2-ne/9?lang=eng#p5",
+      "title": "2 Nephi 9:5–8",
+      "method": "Reviewed source span",
+      "review": "verified"
+    },
+    {
+      "id": "family-issuance",
+      "kind": "issuance",
+      "date": "1995-09-23",
+      "title": "The Family: A Proclamation to the World",
+      "collection": "general-conference",
+      "chunk_id": "0f435983f9cc47710d8a0e36f848dbc7f64719cf5014d771c884fc5d0fa1f7db",
+      "revision": "d873ad2e9a91d0fdc9e72f4470c1118b1620bc05b09eeff48b13b480e08fe01b",
+      "start": 1156,
+      "end": 1262,
+      "sha256": "7faafc28fdfbbe5f0a97ec1cc2506fe9664e3b375024b97a6f5f7a999afc44ea",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/1995/10/the-family-a-proclamation-to-the-world?lang=eng",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "covers": [
+        "family-duty"
+      ],
+      "bodies": [
+        "First Presidency",
+        "Quorum of the Twelve Apostles"
+      ],
+      "event": "General Relief Society Meeting",
+      "place": "Salt Lake City, Utah",
+      "format": "Proclamation",
+      "reader": "Gordon B. Hinckley",
+      "edition": "1995/10"
+    },
+    {
+      "id": "family-duty",
+      "kind": "official statement",
+      "date": "1995-09-23",
+      "title": "The Family: A Proclamation to the World",
+      "collection": "general-conference",
+      "chunk_id": "0f435983f9cc47710d8a0e36f848dbc7f64719cf5014d771c884fc5d0fa1f7db",
+      "revision": "d873ad2e9a91d0fdc9e72f4470c1118b1620bc05b09eeff48b13b480e08fe01b",
+      "start": 2946,
+      "end": 3476,
+      "sha256": "dbb1d2a3a1d44cd9c48cc08093c2ed9ea961fe9347f1283af06c465e9ebafa6d",
+      "locator": "https://www.churchofjesuschrist.org/study/general-conference/1995/10/the-family-a-proclamation-to-the-world?lang=eng",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "point": "Parents’ duties toward children",
+      "represented": [
+        "First Presidency",
+        "Quorum of the Twelve Apostles"
+      ],
+      "authorization": "family-issuance",
+      "links": [
+        {
+          "relation": "quotes",
+          "target": "ps127"
+        }
+      ],
+      "event": "General Relief Society Meeting",
+      "place": "Salt Lake City, Utah",
+      "format": "Proclamation",
+      "reader": "Gordon B. Hinckley",
+      "edition": "1995/10"
+    },
+    {
+      "id": "ps127",
+      "kind": "scripture",
+      "date": null,
+      "title": "Psalms 127:1–5",
+      "collection": "old-testament",
+      "chunk_id": "b0e6cd44-a5c3-592c-a160-4af0b5cc24d9",
+      "revision": "16a1fd220dff55c942f7fe188f482994171f2dd7502c1869cf992433e8e991ea",
+      "start": 254,
+      "end": 338,
+      "sha256": "e37c61a3754fe57cff7b0c01e8803b353a98d417ea16d3079a500705315205e8",
+      "locator": "https://www.churchofjesuschrist.org/study/scriptures/ot/ps/127?lang=eng#p1",
+      "method": "Reviewed source span",
+      "review": "verified",
+      "point": "Children as a heritage"
+    },
+    {
+      "id": "smith-letter",
+      "kind": "doctrine",
+      "date": "1843-02-28",
+      "title": "Teachings of the Prophet Joseph Smith, p. 280",
+      "collection": "teachings-of-the-prophet-joseph-smith",
+      "chunk_id": "64aabd55-382a-5885-ac1a-23d0006621b1",
+      "revision": "a5ba616cc8bb9be8074ee9acf52ee44ded0d47a17a65800e654be87da65aff62",
+      "start": 7,
+      "end": 166,
+      "sha256": "d8c8ddb95d824d5fd7c55f41324c3a529a0aa52c990f6e5ad7a9939e2ea61ab1",
+      "locator": "https://archive.org/details/teachingsofproph00smit/page/280/mode/1up",
+      "method": "Signed letter compared to the Joseph Smith Papers text. Date from original record. Edition spelling preserved.",
+      "review": "verified",
+      "person": "joseph-smith",
+      "point": "Expectation of the Second Coming in 1843",
+      "stance": "rejected",
+      "recorded": "1843-02-28",
+      "publication": "1940",
+      "edition": "1940 second edition",
+      "compiler": "Joseph Fielding Smith",
+      "format": "Letter to the editor",
+      "original": "https://www.josephsmithpapers.org/paper-summary/letter-to-editor-28-february-1843/1"
+    }
+  ],
+  "observations": [
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "First Presidency",
+      "members": [
+        "dallin-h-oaks",
+        "henry-b-eyring",
+        "d-todd-christofferson"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Quorum of the Twelve Apostles",
+      "members": [
+        "dieter-f-uchtdorf",
+        "david-a-bednar",
+        "quentin-l-cook",
+        "neil-l-andersen",
+        "ronald-a-rasband",
+        "gary-e-stevenson",
+        "dale-g-renlund",
+        "gerrit-w-gong",
+        "ulisses-soares",
+        "patrick-kearon",
+        "g-rald-causs",
+        "clark-g-gilbert"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Presidency of the Seventy",
+      "members": [
+        "carl-b-cook",
+        "arnulfo-valenzuela",
+        "edward-dube",
+        "michael-t-ringwood",
+        "marcus-b-nash",
+        "kevin-r-duncan",
+        "benjamin-m-z-tai"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Presiding Bishopric",
+      "members": [
+        "w-christopher-waddell",
+        "l-todd-budge",
+        "sean-douglas"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Relief Society",
+      "members": [
+        "camille-n-johnson",
+        "j-anette-dennis",
+        "kristin-m-yee"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Young Women",
+      "members": [
+        "emily-belle-freeman",
+        "tamara-w-runia",
+        "andrea-mu-oz-spannaus"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Young Men",
+      "members": [
+        "timothy-l-farnes",
+        "david-j-wunderli",
+        "sean-r-dixon"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Primary",
+      "members": [
+        "rosemary-k-chibota",
+        "nina-m-garfield",
+        "theresa-a-collins"
+      ]
+    },
+    {
+      "date": "2026-10",
+      "source": "chart",
+      "body": "Sunday School",
+      "members": [
+        "paul-v-johnson",
+        "chad-h-webb",
+        "gabriel-w-reid"
+      ]
+    }
+  ]
+}

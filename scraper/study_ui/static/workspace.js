@@ -315,6 +315,7 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
   if (session && passage.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
     card.append(passageLocation(session, passage, null, parent));
   }
+  if (!saved && session && !demonstration) card.append(peerLink("Inspect sources in History", "/" + session));
   if (saved) {
     card.tabIndex = -1;
     const source = passage.source || {};
@@ -330,6 +331,11 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
       ["Access granted", acquisition && new Date(acquisition.granted_at).toLocaleString()],
       ["Excerpt saved", acquisition && new Date(acquisition.acquired_at).toLocaleString()],
       ["Reference", source.reference], ["Edition", source.edition], ["Date", source.date],
+      ["Conference", source.conference], ["Date precision", source.date_precision], ["Compiler", source.compiler],
+      ["Pages", source.page_start && [source.page_start, source.page_end].filter(Boolean).join("–")],
+      ["Characters", source.start != null && [source.start, source.end].join("–")],
+      ["Scan SHA-1", source.scan_sha1], ["Transcription revision", source.transcription_revision],
+      ["Transcription", source.transcription],
       ["Document", source.document_id || source.talk_id], ["Chunk", source.chunk_id],
       ["Original title", source.original_title], ["Heading path", path],
       ["Section type", source.section_type], ["Section ID", source.section_id],
@@ -668,6 +674,7 @@ async function openEvidence(id) {
     byId("revision-panel").hidden = true;
     byId("notebook").hidden = true;
     byId("peer-panel").hidden = true;
+    byId("authority-panel").hidden = true;
     renderBranch(session);
     byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
@@ -684,6 +691,7 @@ async function openEvidence(id) {
     renderTree(session, tree);
     openNotebook(session, current);
     peerPanel(session, current);
+    authorityPanel(byId("authority-panel"), session);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
     const meta = branch ? [branchStatuses[session.status], `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];

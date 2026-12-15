@@ -1,0 +1,416 @@
+{
+  "collections": {
+    "general-conference": {
+      "documents": 4305,
+      "dated": 4305,
+      "earliest": "1971/04",
+      "latest": "2026/10",
+      "missing_author": 373,
+      "missing_session": 4305,
+      "missing_url": 0,
+      "evidence": 59760,
+      "linked": 59760,
+      "offsets": 59760,
+      "exact_body_offsets": 59760,
+      "sample": {
+        "point": "483d3fe5-aecb-56c5-a949-6df986713208",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": null
+      },
+      "corpus_documents": 4305,
+      "pending_documents": 0
+    },
+    "old-testament": {
+      "documents": 39,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 26555,
+      "linked": 26555,
+      "offsets": 26555,
+      "corpus_documents": 39,
+      "passages": 3198,
+      "sample": {
+        "point": "924129cd-d7bc-5621-8a53-a5abce819e03",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "new-testament": {
+      "documents": 28,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 7643,
+      "linked": 7643,
+      "offsets": 7643,
+      "corpus_documents": 28,
+      "passages": 908,
+      "sample": {
+        "point": "f6512db7-db4e-55ed-a777-acd57b7d96f7",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "book-of-mormon": {
+      "documents": 16,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 11251,
+      "linked": 11251,
+      "offsets": 11251,
+      "corpus_documents": 16,
+      "passages": 1446,
+      "sample": {
+        "point": "7af60c69-837d-5f5d-aba2-816da04df121",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "doctrine-and-covenants": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 4200,
+      "linked": 4200,
+      "offsets": 4200,
+      "corpus_documents": 1,
+      "passages": 591,
+      "sample": {
+        "point": "2467be15-6706-508c-89ef-c375ca8374e9",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "pearl-of-great-price": {
+      "documents": 5,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 1240,
+      "linked": 1240,
+      "offsets": 1240,
+      "corpus_documents": 5,
+      "passages": 139,
+      "sample": {
+        "point": "d3ee0022-9e03-5f0e-ad86-9a54f67c090e",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "jesus-the-christ": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 7445,
+      "linked": 7445,
+      "offsets": 7445,
+      "corpus_documents": 1,
+      "passages": 1274,
+      "sample": {
+        "point": "0df45a96-e25a-5992-a74e-390cf21d078b",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "journal-of-discourses": {
+      "documents": 26,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 106018,
+      "linked": 106018,
+      "offsets": 106018,
+      "corpus_documents": 26,
+      "passages": 23741,
+      "sample": {
+        "point": "a0741f43-ce81-5bb1-ab7a-21364888103f",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "page_linked": 23004,
+      "entries": 1452,
+      "speaker": 1427,
+      "date_in_opening": 1183,
+      "delivery_candidates": 1131,
+      "pending_documents": 0
+    },
+    "teachings-of-the-prophet-joseph-smith": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 3395,
+      "linked": 3395,
+      "offsets": 3395,
+      "corpus_documents": 1,
+      "passages": 768,
+      "page_linked": 768,
+      "sample": {
+        "point": "e3cbf180-fa2c-5213-872b-624239388e6b",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "bible-dictionary": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 6263,
+      "linked": 6263,
+      "offsets": 6263,
+      "corpus_documents": 1,
+      "passages": 1497,
+      "sample": {
+        "point": "1fb0080f-1872-5851-a473-1d33d70be39d",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "guide-to-the-scriptures": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 5969,
+      "linked": 5969,
+      "offsets": 5969,
+      "corpus_documents": 1,
+      "passages": 1110,
+      "sample": {
+        "point": "b38e41c7-fa76-52b9-8bb6-6bee332d7c12",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "joseph-smith-translation": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 945,
+      "linked": 945,
+      "offsets": 945,
+      "corpus_documents": 1,
+      "passages": 145,
+      "sample": {
+        "point": "d9f559a6-6a9d-584b-a4c8-91359a5683ab",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "topical-guide": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 24297,
+      "linked": 24297,
+      "offsets": 24297,
+      "corpus_documents": 1,
+      "passages": 4628,
+      "sample": {
+        "point": "d9c14c0f-0b8e-539f-b6c5-e9ff00e3a19a",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "saints": {
+      "documents": 3,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 14246,
+      "linked": 14246,
+      "offsets": 14246,
+      "corpus_documents": 3,
+      "passages": 2091,
+      "sample": {
+        "point": "1eddbe55-b51e-53fd-92ee-9353d9dd67a5",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "preach-my-gospel": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 2371,
+      "linked": 2371,
+      "offsets": 2371,
+      "corpus_documents": 1,
+      "passages": 413,
+      "sample": {
+        "point": "06e5b080-700c-521e-93db-f362428f7431",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "come-follow-me": {
+      "documents": 3,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 4432,
+      "linked": 4432,
+      "offsets": 4432,
+      "corpus_documents": 3,
+      "passages": 1141,
+      "sample": {
+        "point": "25026a06-20a4-55ae-81c1-44bc36a03bce",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "teachings-of-presidents": {
+      "documents": 1,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 3535,
+      "linked": 3535,
+      "offsets": 3535,
+      "corpus_documents": 1,
+      "passages": 656,
+      "sample": {
+        "point": "f2954d73-d973-58ed-8782-a933b56cc806",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "byu-speeches-mcconkie": {
+      "documents": 14,
+      "dated": 14,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 1307,
+      "linked": 1307,
+      "offsets": 1307,
+      "corpus_documents": 14,
+      "passages": 248,
+      "sample": {
+        "point": "d6c61024-c0f0-5360-8e32-72d2f4c790e7",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "mormon-doctrine-1966": {
+      "documents": 1,
+      "dated": 1,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 13378,
+      "linked": 13378,
+      "offsets": 13378,
+      "corpus_documents": 1,
+      "passages": 2962,
+      "page_linked": 2962,
+      "sample": {
+        "point": "82aaf0c6-6914-52d3-adbe-b5e85d3b9d0e",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    },
+    "imported": {
+      "documents": 37,
+      "dated": 0,
+      "scans": 0,
+      "months": 0,
+      "transcriptions": 0,
+      "evidence": 79749,
+      "linked": 79749,
+      "offsets": 79749,
+      "corpus_documents": 37,
+      "passages": 15358,
+      "sample": {
+        "point": "b4ce6f52-6a3f-5d32-a1aa-719a2bafa2c4",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "page_linked": 3594,
+      "pending_documents": 0
+    },
+    "historical-conference-reports": {
+      "documents": 147,
+      "dated": 0,
+      "scans": 147,
+      "months": 147,
+      "transcriptions": 147,
+      "evidence": 121282,
+      "linked": 121282,
+      "offsets": 121282,
+      "corpus_documents": 147,
+      "passages": 21232,
+      "page_linked": 21232,
+      "sample": {
+        "point": "d41ba85c-8eb5-591d-bb15-eea545630365",
+        "first_loss": {},
+        "index_text_and_offsets": true,
+        "graph_text": true
+      },
+      "pending_documents": 0
+    }
+  },
+  "candidate_version": "2741bcc1dfd6f1d2d63b48c7b2b18c04e1ff452e83c658d6b4bef0f6877ce9d9",
+  "candidates": 5757
+}

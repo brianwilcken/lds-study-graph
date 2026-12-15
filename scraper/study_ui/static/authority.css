@@ -1,0 +1,17 @@
+.authority > details { border: 0; margin: 0; }
+.authority > details > summary { font: bold 18px Georgia, serif; }
+.authority .hp-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-block: 12px; }
+.authority .hp-controls label { min-width: 0; margin: 0; }
+.authority .hp-controls select, .authority .hp-controls input { display: block; margin: 4px 0 0; }
+.authority .hp-controls .button { margin: 0; min-height: 38px; }
+.authority input[type=text] { width: 18rem; height: auto; }
+.authority label[hidden] { display: none; }
+.authority .hp-result { margin-top: 16px; }
+.authority .hp-result > h3 { font-size: 17px; }
+.authority .hp-reasons, .authority .hp-warning { border-left: 3px solid var(--green); padding: 4px 12px; }
+.authority .hp-warning { border-color: #aa7132; background: #fff6e6; }
+.authority .hp-reference { padding: 2px 4px; color: var(--green); border: none; background: transparent; text-decoration: underline; cursor: pointer; }
+.authority .hp-source { white-space: pre-wrap; }
+.authority .hp-history > button { text-align: left; }
+.authority details[open] > summary { font-weight: bold; }
+.authority .hp-entry:focus { outline: 2px solid var(--green); outline-offset: 3px; }

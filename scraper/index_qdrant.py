@@ -26,6 +26,7 @@ from scraper.export_neo4j import load_talk_authors
 from scraper.knowledge_graph import _load_chunks
 from scraper.passage_progress import save_count
 from scraper.pipeline_control import JobPaused, PAUSED_EXIT, PauseFiles, pause_requested
+from scraper.source_history import metadata
 from scraper.sections import SECTION_FIELDS
 from scraper.study_ui import ask_workers
 from scripts.cluster_hosts import EMBEDDING_FALLBACK, EMBEDDING_PRIMARY, embedding_endpoints, worker_label
@@ -83,9 +84,7 @@ def _corpus_passages(path: Path, library_revision: str | None = None) -> Iterato
         payload["title"] = document["title"]
         if library_revision is not None:
             payload["source_revision"] = library_revision
-        for key in ("author", "date"):
-            if key in document:
-                payload[key] = document[key]
+        payload.update(metadata(document))
         yield chunk_id, payload
 
 

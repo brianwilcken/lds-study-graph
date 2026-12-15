@@ -147,20 +147,20 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Historical provenance and authority
 
-- [ ] [D053 Audit what survives ingestion](provenance.md#d053-audit-what-survives-ingestion)
-- [ ] [D054 Trace the speaker and source of a statement](provenance.md#d054-trace-the-speaker-and-source-of-a-statement)
-- [ ] [D055 Maintain a cited leadership registry](provenance.md#d055-maintain-a-cited-leadership-registry)
-- [ ] [D056 Resolve incomplete and conflicting service dates](provenance.md#d056-resolve-incomplete-and-conflicting-service-dates)
-- [ ] [D057 Inspect office and presiding authority at delivery](provenance.md#d057-inspect-office-and-presiding-authority-at-delivery)
-- [ ] [D058 Distinguish collective and delegated statements](provenance.md#d058-distinguish-collective-and-delegated-statements)
-- [ ] [D059 Recognize institutional endorsement](provenance.md#d059-recognize-institutional-endorsement)
-- [ ] [D060 Identify presidential teachings in context](provenance.md#d060-identify-presidential-teachings-in-context)
-- [ ] [D061 Trace scriptural interpretations](provenance.md#d061-trace-scriptural-interpretations)
-- [ ] [D062 Answer a question as of a historical date](provenance.md#d062-answer-a-question-as-of-a-historical-date)
-- [ ] [D063 Compare contemporary and retrospective accounts](provenance.md#d063-compare-contemporary-and-retrospective-accounts)
-- [ ] [D064 Compare successive teachings on a specific point](provenance.md#d064-compare-successive-teachings-on-a-specific-point)
-- [ ] [D065 Check for later guidance within my scope](provenance.md#d065-check-for-later-guidance-within-my-scope)
-- [ ] [D066 Enable verified interpretation in Delve](provenance.md#d066-enable-verified-interpretation-in-delve)
+- [x] [D053 Audit what survives ingestion](provenance.md#d053-audit-what-survives-ingestion) · [Test it](../../guides/workspace.md#verify-d053)
+- [x] [D054 Trace the speaker and source of a statement](provenance.md#d054-trace-the-speaker-and-source-of-a-statement) · [Test it](../../guides/workspace.md#verify-d054)
+- [x] [D055 Maintain a cited leadership registry](provenance.md#d055-maintain-a-cited-leadership-registry) · [Test it](../../guides/workspace.md#verify-d055)
+- [x] [D056 Resolve incomplete and conflicting service dates](provenance.md#d056-resolve-incomplete-and-conflicting-service-dates) · [Test it](../../guides/workspace.md#verify-d056)
+- [x] [D057 Inspect office and presiding authority at delivery](provenance.md#d057-inspect-office-and-presiding-authority-at-delivery) · [Test it](../../guides/workspace.md#verify-d057)
+- [x] [D058 Distinguish collective and delegated statements](provenance.md#d058-distinguish-collective-and-delegated-statements) · [Test it](../../guides/workspace.md#verify-d058)
+- [x] [D059 Recognize institutional endorsement](provenance.md#d059-recognize-institutional-endorsement) · [Test it](../../guides/workspace.md#verify-d059)
+- [x] [D060 Identify presidential teachings in context](provenance.md#d060-identify-presidential-teachings-in-context) · [Test it](../../guides/workspace.md#verify-d060)
+- [x] [D061 Trace scriptural interpretations](provenance.md#d061-trace-scriptural-interpretations) · [Test it](../../guides/workspace.md#verify-d061)
+- [x] [D062 Answer a question as of a historical date](provenance.md#d062-answer-a-question-as-of-a-historical-date) · [Test it](../../guides/workspace.md#verify-d062)
+- [x] [D063 Compare contemporary and retrospective accounts](provenance.md#d063-compare-contemporary-and-retrospective-accounts) · [Test it](../../guides/workspace.md#verify-d063)
+- [x] [D064 Compare successive teachings on a specific point](provenance.md#d064-compare-successive-teachings-on-a-specific-point) · [Test it](../../guides/workspace.md#verify-d064)
+- [x] [D065 Check for later guidance within my scope](provenance.md#d065-check-for-later-guidance-within-my-scope) · [Test it](../../guides/workspace.md#verify-d065)
+- [x] [D066 Enable verified interpretation in Delve](provenance.md#d066-enable-verified-interpretation-in-delve) · [Test it](../../guides/workspace.md#verify-d066)
 
 ### Publication and export
 

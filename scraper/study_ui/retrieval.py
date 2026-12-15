@@ -17,6 +17,7 @@ from scraper.index_qdrant import (
     _sparse_vectors,
     _validate_collection_config,
 )
+from scraper.source_history import metadata as source_metadata
 from scraper.sections import PASSAGE_FIELDS
 from scraper.study_ui.graph import PassageGraph
 from scraper.study_ui import ask_workers, audit, document_access, source_catalog
@@ -296,7 +297,7 @@ def _source(payload: dict) -> dict:
         "chapter", "part", "verse_start", "verse_end", "page_start", "page_end", "time_start",
         "time_end", "audio_url", "start", "end", "content_hash", *PASSAGE_FIELDS,
     )
-    return {key: payload[key] for key in fields if payload.get(key) is not None} | {
+    return {key: payload[key] for key in fields if payload.get(key) is not None} | source_metadata(payload) | {
         "text_sha256": sha256(payload["text"].encode()).hexdigest(),
     }
 

@@ -316,6 +316,11 @@ function renderSynthesis(view, box, saved) {
   const {inputs, output, status} = saved;
   box.replaceChildren(element("h3", inputs.question), element("p",
     [status, saved.model, new Date(saved.created).toLocaleString(), saved.version_id].join(" · "), "passage-meta"));
+  if (!demonstration && ["complete", "partial"].includes(status)) {
+    const panel = element("section", "", "peer authority");
+    box.append(panel);
+    authorityPanel(panel, view.session, saved);
+  }
   if (inputs.credit) box.append(element("p", "Research by " + inputs.credit.authors.join(", ")));
   if (saved.changes.length) {
     box.append(element("strong", "Review changes"));

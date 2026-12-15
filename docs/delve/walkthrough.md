@@ -85,6 +85,9 @@ Each opens directly at its own starting point. Durations are planning estimates.
 | Sharing a private selection | 3 min | Choose a branch, inspect the reader’s view and withdraw an invitation. |
 | Forking and comparing updates | 3 min | Check lineage, inspect a pinned quotation and resolve competing commentary. |
 | Reviewing a contribution | 3 min | Request evidence on a paragraph, respond and compare submissions. |
+| Tracing a statement | 2 min | Follow a byline to the specific wording behind a determination. |
+| Researching a historical date | 2 min | Set a cutoff and check when an eyewitness recorded an account. |
+| Checking for later guidance | 2 min | Read a scoped age warning and identify incomplete coverage. |
 
 The sharing lessons use fictional researchers Mara and Eli. They illustrate
 competing interpretations of the recorded Alma excerpts. The isolated
