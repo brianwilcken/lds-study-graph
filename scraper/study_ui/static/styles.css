@@ -481,7 +481,13 @@ dialog::backdrop { background: #10271f70; }
 .delve-grid input.custom { border-color: var(--green); background: var(--green-soft); }
 #delve-advanced { border-block: 1px solid var(--line); padding: 10px 0; }
 #delve-advanced summary { cursor: pointer; color: var(--green); font-weight: 600; }
-#delve-advanced button, #delve-edit { margin-top: 8px; }
+#delve-advanced button { margin-top: 8px; }
+.branch-actions, .match-routes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.branch-actions p:empty { display: none; }
+.match-routes { margin-left: 25px; }
+.match-routes span { color: var(--green-dark); background: var(--green-soft); border-radius: 6px; padding: 3px 8px; font-size: 12px; }
+#delve-outcomes { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+#delve-results { margin-bottom: 20px; }
 .delve-grid small { font-weight: 400; color: var(--muted); }
 .delve-grid input:invalid { border-color: #b43535; }
 .delve-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 14px 0; font-size: 13px; }

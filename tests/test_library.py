@@ -1237,3 +1237,69 @@ def test_delve_private_snapshot_preserves_quote_but_requires_the_original_grant(
         assert recipient.post(url + "/branches", headers=WRITE, json={
             "parent_revision_id": branch["revision_id"], "parent_id": branch["branch_id"],
             "passage_id": "A"}).status_code == 404
+
+
+def test_delve_search_filters_and_preserves_only_authorized_private_passages(workspace, monkeypatch):
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "ABC")
+        a, b, c = points
+        sign_in(recipient, "admin")
+        grants = {key: owner.post(f"{BASE}/{key}/grants", headers=WRITE, json={"recipient": "admin"}).json()
+                  for key in (a, b)}
+        points[a]["payload"]["section_id"] = "chapter"
+        monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=[points[a]]))
+        result = recipient.post("/api/search", headers=WRITE, json={
+            "question": "Find manuscript", "collections": [], "document_ids": [a, b], "expand": False,
+        }).json()
+        url = f'/api/research/{result["session_id"]}'
+        start = {"parent_revision_id": recipient.get(url + "/evidence").json()["revision_id"], "passage_id": "A"}
+
+        def branch():
+            child = recipient.post(url + "/branches", headers=WRITE, json=start).json()
+            return url + "/branches/" + child["branch_id"], {"revision_id": child["revision_id"]}
+
+        def revoke(key):
+            path = f'{BASE}/{key}/grants/{grants[key]["grant_id"]}/revoke'
+            owner.post(path, headers=WRITE, json={}).raise_for_status()
+
+        saved, data = branch()
+        blocked, later = branch()
+        interrupted, mid = branch()
+        revoke(b)
+        owner.post(f"{BASE}/{b}/grants", headers=WRITE, json={"recipient": "admin"}).raise_for_status()
+        encode = Mock(return_value=([1.0], {"indices": []}, "digest"))
+        monkeypatch.setattr(retrieval, "encode_query", encode)
+        allowed = points[a]["payload"] | {"chunk_id": "A2", "text": "More from A", "end": 11}
+        bad = allowed | {"source_revision": "other", "text": "Wrong edition"}
+        query = Mock(return_value=[points[b], points[c], {"id": "other", "payload": bad},
+                                   {"id": "new", "payload": allowed}])
+        monkeypatch.setattr(retrieval, "query_points", query)
+        assert recipient.post(saved + "/search", headers=WRITE, json=data).json()["status"] == "complete"
+        assert query.call_count == 2
+        for call in query.call_args_list:
+            body = call.args[1]
+            assert body["using"] == "dense" and "prefetch" not in body
+            filters = json.dumps(body["filter"])
+            assert a in filters and allowed["source_revision"] in filters
+            assert b not in filters and c not in filters
+        new = recipient.get(saved).json()["result"]["passages"][-1]
+        assert new["quote"] == "More from A" and new["source"]["acquisition"]["grant_id"] == grants[a]["grant_id"]
+        assert new["source"]["acquisition"]["revision_id"] == data["revision_id"]
+        assert len(recipient.get(saved).json()["search"]["matches"]) == 1
+
+        def withdraw(session, body, **kwargs):
+            if "should" in body["filter"]:
+                revoke(a)
+            return [{"id": "new", "payload": allowed}]
+
+        monkeypatch.setattr(retrieval, "query_points", withdraw)
+        assert recipient.post(interrupted + "/search", headers=WRITE, json=mid).status_code == 409
+        aborted = recipient.get(interrupted).json()
+        assert aborted["status"] == "interrupted" and len(aborted["result"]["passages"]) == 1
+        assert recipient.post(blocked + "/search", headers=WRITE, json=later).status_code == 404
+        assert encode.call_count == 2
+        retained = recipient.get(saved).json()["result"]["passages"][-1]
+        assert retained["quote"] == "More from A" and retained["access_revoked"] and not retained["url"]
+        assert recipient.post(url + "/branches", headers=WRITE, json={
+            "parent_id": saved.split("/")[-1], "parent_revision_id": data["revision_id"],
+            "passage_id": new["id"]}).status_code == 404

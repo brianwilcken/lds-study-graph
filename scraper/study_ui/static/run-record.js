@@ -5,7 +5,7 @@ function renderRunRecord(session, numbers) {
   const panel = byId("run-record");
   const body = byId("run-body");
   const record = session.run_record;
-  const passages = session.result?.passages || [];
+  const passages = session.result?.passages.filter(p => p.origin !== "semantic") || [];
   panel.open = !session.result;
   body.replaceChildren();
   if (!record) {

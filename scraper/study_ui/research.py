@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 import json
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth, branches, commentary, document_access
+from scraper.study_ui import audit, auth, branches, commentary, delve_search, document_access
 
 router = APIRouter(prefix="/api/research")
 
@@ -347,6 +348,58 @@ def edit_settings(session_id: str, branch_id: str, data: branches.Edit, request:
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         return branches.edit(db, session_id, branch_id, request.state.user["username"], data)
+
+
+def _start_search(session_id, branch_id, revision_id, user):
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        snapshot, entry = branches.load(db, session_id, branch_id, user["username"])
+        if entry["revision_id"] != revision_id or entry["status"] not in ("pending", "failed", "interrupted"):
+            raise HTTPException(409, "Reopen this branch to see its current settings and search status.")
+        scope = delve_search.authorized_scope(snapshot, entry["start"], user)
+        scope.access.check(db)
+        db.execute("UPDATE research_branches SET status='running' WHERE revision_id=?", (revision_id,))
+    return snapshot, entry, scope
+
+
+def _save_search(record, scope):
+    with auth.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        # Serialize acquisition with grant withdrawal and source deletion.
+        scope.access.check(db)
+        now = audit.now()
+        revision_id = record["revision_id"]
+        for passage in record["passages"]:
+            source = passage["source"]
+            if grant := scope.access.grants.get(source.get("document_id")):
+                source["acquisition"] = grant | {
+                    "recipient": scope.access.recipient, "acquired_at": now, "revision_id": revision_id,
+                }
+        changed = db.execute("""UPDATE research_branches SET status=?
+                                WHERE revision_id=? AND status='running'""", (record["status"], revision_id))
+        if not changed.rowcount:
+            raise HTTPException(409, "The launching revision is no longer active.")
+        db.execute("""INSERT INTO research_branch_searches (revision_id, record) VALUES (?, ?)
+                      ON CONFLICT(revision_id) DO UPDATE SET record=excluded.record""", (revision_id, _encode(record)))
+
+
+@router.post("/{session_id}/branches/{branch_id}/search")
+async def search_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
+    user = request.state.user
+    try:
+        snapshot, entry, scope = await asyncio.to_thread(
+            _start_search, session_id, branch_id, data.revision_id, user)
+        try:
+            record = await delve_search.search(snapshot, entry, user, scope)
+            await asyncio.to_thread(_save_search, record, scope)
+        except BaseException:
+            with auth.connection() as db:
+                db.execute("""UPDATE research_branches SET status='interrupted'
+                              WHERE revision_id=? AND status='running'""", (entry["revision_id"],))
+            raise
+    except document_access.AccessChanged as exc:
+        raise HTTPException(409, document_access.NOTICE) from exc
+    return {"revision_id": data.revision_id, "status": record["status"]}
 
 
 @router.get("/{session_id}/branches/{branch_id}")

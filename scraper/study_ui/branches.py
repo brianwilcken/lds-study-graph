@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from scraper.study_ui import audit, delve_settings, locations
 
@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS research_branch_settings (
     retrieval TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS settings_by_branch ON research_branch_settings(branch_id);
+CREATE TABLE IF NOT EXISTS research_branch_searches (
+    revision_id TEXT PRIMARY KEY REFERENCES research_branch_settings(revision_id) ON DELETE CASCADE,
+    record TEXT NOT NULL
+);
 """
 
 
@@ -55,6 +59,7 @@ def _save_settings(db, branch_id, revision_id, retrieval):
 def initialize(db):
     delve_settings.presets()  # Validate operator configuration at startup.
     db.executescript(SCHEMA)
+    db.execute("UPDATE research_branches SET status='interrupted' WHERE status='running'")
     # D015 saved the context separately. Resolve the other five controls
     # once, without changing the existing revision or its evidence.
     for row in db.execute("""
@@ -71,6 +76,12 @@ def initialize(db):
 
 
 class Edit(delve_settings.Choices):
+    revision_id: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+class Search(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     revision_id: str = Field(pattern="^[0-9a-f]{32}$")
 
 
@@ -103,8 +114,9 @@ def tree(db, session_id, owner):
 
 def load(db, session_id, branch_id, owner):
     row = db.execute("""
-        SELECT b.*, f.payload, r.retrieval FROM research_branches b
+        SELECT b.*, f.payload, r.retrieval, q.record FROM research_branches b
         JOIN research_branch_settings r USING (branch_id, revision_id)
+        LEFT JOIN research_branch_searches q USING (revision_id)
         JOIN research_snapshots f USING (session_id, snapshot_id)
         JOIN research_sessions s USING (session_id)
         WHERE b.session_id = ? AND b.branch_id = ? AND s.owner = ?
@@ -116,7 +128,12 @@ def load(db, session_id, branch_id, owner):
     branch["start"] = json.loads(branch["start"])
     branch["retrieval"] = json.loads(branch["retrieval"])
     branch["model"] = branch["retrieval"]["model"]
-    return json.loads(branch.pop("payload")), branch
+    snapshot = json.loads(branch.pop("payload"))
+    record = branch.pop("record")
+    if record and branch["status"] not in ("running", "interrupted"):
+        branch["search"] = json.loads(record)
+        snapshot["result"]["passages"].extend(branch["search"].pop("passages"))
+    return snapshot, branch
 
 
 def edit(db, session_id, branch_id, owner, data):
@@ -137,6 +154,10 @@ def create(db, session_id, user, data, root=None):
     if data.parent_id:
         snapshot, parent = load(db, session_id, data.parent_id, user["username"])
         snapshot_id = parent["snapshot_id"]
+        if parent.get("search", {}).get("matches"):
+            # Descendants can start from new passages, without modifying
+            # the frozen evidence of siblings created before retrieval.
+            snapshot_id = audit.version(snapshot)
     else:
         parent = root
         # Freeze the evidence, decisions and answer together. No mutable Ask
@@ -162,7 +183,7 @@ def create(db, session_id, user, data, root=None):
     start = {"passage_id": data.passage_id, "edge_id": data.edge_id, "title": passage["title"],
              "collection": passage["collection"], "origin": "graph" if data.edge_id else passage["origin"],
              "quote": quote, "source": source}
-    if not data.parent_id:
+    if not data.parent_id or snapshot_id != parent["snapshot_id"]:
         db.execute("""INSERT INTO research_snapshots (session_id, snapshot_id, payload) VALUES (?, ?, ?)
                       ON CONFLICT(session_id, snapshot_id) DO NOTHING""",
                    (session_id, snapshot_id, json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))

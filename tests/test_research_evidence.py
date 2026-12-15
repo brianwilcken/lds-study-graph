@@ -801,3 +801,242 @@ def test_delve_rejects_invalid_operator_defaults(monkeypatch, config):
     monkeypatch.setenv("LDS_DELVE_PRESETS", config)
     with pytest.raises(ValueError):
         delve_settings.presets()
+
+
+def _passage_branch(browser, *, edge=False, **limits):
+    response = browser.post("/api/search", headers=HEADERS, json={
+        "question": QUESTION, "collections": [BOOK], "expand": edge, "follow_other_sources": True})
+    base = "/api/research/" + response.json()["session_id"]
+    root = browser.get(base + "/evidence").json()
+    data = {"parent_revision_id": root["revision_id"], "passage_id": "z", "overrides": limits,
+            "follow_up": "An entirely different question?"}
+    if edge:
+        data["edge_id"] = next(e["id"] for e in root["result"]["graph"]["edges"] if e["label"] == "mentions")
+    branch = browser.post(base + "/branches", headers=HEADERS, json=data).json()
+    return base + "/branches/" + branch["branch_id"], {"revision_id": branch["revision_id"]}
+
+
+def _vectors(monkeypatch):
+    encode = Mock(return_value=([0.1], {"indices": [2], "values": [0.2]}, "verified-digest"))
+    monkeypatch.setattr(retrieval, "encode_query", encode)
+    return encode
+
+
+def test_delve_parallel_prefiltered_routes_from_page_three_and_reopen(sources, monkeypatch):
+    from threading import Barrier
+
+    points, _ = sources
+    source = points[0]["payload"]
+    source.update(section_id="speech", passage_order=3, page_start=3)
+    encode = _vectors(monkeypatch)
+    barrier = Barrier(2, timeout=3)
+    queries = {}
+
+    def hit(page, section="speech", revision="edition-A"):
+        return {"id": str(page), "score": 0.75, "payload": source | {
+            "section_id": section, "passage_order": page, "page_start": page, "chunk_id": str(page),
+            "source_revision": revision, "text": f"Page {page}"}}
+
+    def read(session, query, **kwargs):
+        scope = query["filter"]
+        local = "must" in scope
+        queries[local] = query
+        barrier.wait()  # Sequential execution would time out.
+        if local:
+            return [hit(28), hit(4), hit(41, "next speech")]
+        return [hit(41, "next speech"), hit(4), hit(4, revision="edition-B")]
+
+    monkeypatch.setattr(retrieval, "query_points", read)
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: {BOOK, "imported", "old-testament"})
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        url, data = _passage_branch(browser, semantic_depth=3)
+        base = url.split("/branches")[0]
+        original = browser.get(base + "/evidence").json()
+        search = url + "/search"
+        assert browser.post(search, json=data).status_code == 403
+        for extra in [{"quote": "forged"}, {"collections": ["imported"]}, {"window": 10}]:
+            assert browser.post(search, headers=HEADERS, json=data | extra).status_code == 422
+        assert browser.post(search, headers=HEADERS, json={"revision_id": "0" * 32}).status_code == 409
+        sign_in(browser, "other")
+        assert browser.post(search, headers=HEADERS, json=data).status_code == 404
+        encode.assert_not_called()
+        sign_in(browser)
+        assert browser.post(search, headers=HEADERS, json=data).json()["status"] == "complete"
+        assert browser.post(search, headers=HEADERS, json=data).status_code == 409
+        assert browser.post(url + "/settings", headers=HEADERS, json=data).status_code == 409
+        assert encode.call_count == 1 and encode.call_args.args[1] == source["text"]
+        for query in queries.values():
+            assert query["limit"] == 3 and query["query"] == {"fusion": "rrf"}
+            assert [q["using"] for q in query["prefetch"]] == ["dense", "sparse"]
+            assert all(q["filter"] == query["filter"] for q in query["prefetch"])
+            archived, seed = query["filter"]["must_not"]
+            assert archived == {"key": "section_archived", "match": {"value": True}}
+            assert {"key": "chunk_id", "match": {"value": source["chunk_id"]}} in seed["must"]
+        assert {c["key"]: c["match"]["value"] for c in queries[True]["filter"]["must"]} == {
+            "collection": BOOK, "document_id": "doc", "source_revision": "edition-A", "section_id": "speech"}
+        assert queries[False]["filter"]["should"] == [{"must": [{"key": "collection", "match": {"any": [BOOK]}}]}]
+        saved = browser.get(url).json()
+        assert saved["search"]["revision_id"] == data["revision_id"]
+        assert saved["search"]["encoding"]["dense_model_digest"] == "verified-digest"
+        passages = {p["id"]: p for p in saved["result"]["passages"]}
+        matches = saved["search"]["matches"]
+        assert [passages[m["passage_id"]]["quote"] for m in matches] == ["Page 28", "Page 4", "Page 41", "Page 4"]
+        assert [[(r["route"], r["rank"]) for r in m["routes"]] for m in matches] == [
+            [("local", 1)], [("local", 2), ("corpus", 2)], [("corpus", 1)], [("corpus", 3)]]
+        assert browser.get(base + "/evidence").json() == original
+        assert saved["commentary"] == original["commentary"]
+        assert saved["run_record"] == original["run_record"]
+
+    monkeypatch.setattr(retrieval, "encode_query", Mock(side_effect=AssertionError("Unexpected embedding")))
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        assert browser.get(url).json() == saved
+        child = browser.post(base + "/branches", headers=HEADERS, json={
+            "parent_revision_id": saved["revision_id"], "parent_id": saved["branch_id"],
+            "passage_id": matches[0]["passage_id"]}).json()
+        nested = browser.get(base + "/branches/" + child["branch_id"]).json()
+        assert nested["start"]["quote"] == "Page 28" and nested["status"] == "pending"
+        assert nested["result"] == saved["result"]
+
+
+@pytest.mark.parametrize("boundary,expected", [(None, ["1", "3", "4", "5"]), (4, ["1", "3"])])
+def test_delve_unknown_section_uses_contiguous_neighbors_and_exact_graph_span(sources, monkeypatch, boundary, expected):
+    from scraper.study_ui import locations
+
+    anchor = sources[0][0]["payload"]
+    anchor.update(passage_order=2, section_type="unknown")
+    rows = [anchor if n == 2 else anchor | {"passage_order": n, "text": str(n), "chunk_id": str(n)}
+            for n in range(1, 11)]
+    if boundary:
+        rows[boundary - 1]["section_id"] = "another"
+    monkeypatch.setattr(locations, "_point", Mock(return_value=anchor))
+    monkeypatch.setattr(locations, "_read", Mock(return_value={"points": [
+        {"payload": row} for row in rows if not row.get("section_id")]}))
+    encode = _vectors(monkeypatch)
+    queries = []
+
+    def read(session, query, **kwargs):
+        queries.append(query)
+        return [{"id": str(n), "payload": rows[n - 1]} for n in (8, 3, 5)]
+
+    monkeypatch.setattr(retrieval, "query_points", read)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        url, data = _passage_branch(browser, edge=True, context_window=3)
+        assert browser.post(url + "/search", headers=HEADERS, json=data).json()["status"] == "complete"
+        assert encode.call_args.args[1] == "faith"
+        must = next(q["filter"]["must"] for q in queries if "must" in q["filter"])
+        assert {"is_empty": {"key": "section_id"}} in must
+        assert {"key": "chunk_id", "match": {"any": expected}} in must
+        matches = browser.get(url).json()["search"]["matches"]
+        assert {r["point_id"] for m in matches for r in m["routes"] if r["route"] == "local"} == (
+            {"3"} if boundary else {"3", "5"})
+        assert any(r["point_id"] == "8" and r["route"] == "corpus" for m in matches for r in m["routes"])
+
+
+@pytest.mark.parametrize("timeout", ["local", "corpus"])
+def test_delve_timeout_preserves_the_other_route(sources, monkeypatch, timeout):
+    import requests
+
+    first, second = sources[0]
+    first["payload"]["section_id"] = second["payload"]["section_id"] = "chapter"
+    _vectors(monkeypatch)
+
+    def read(session, query, **kwargs):
+        if ("must" in query["filter"]) == (timeout == "local"):
+            raise requests.ReadTimeout()
+        return [second]
+
+    monkeypatch.setattr(retrieval, "query_points", read)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        url, data = _passage_branch(browser)
+        assert browser.post(url + "/search", json=data, headers=HEADERS).json()["status"] == "partial"
+        saved = browser.get(url).json()
+        assert saved["status"] == "partial"
+        assert len(saved["result"]["passages"]) == 2
+        match, = saved["search"]["matches"]
+        assert match["passage_id"] == "a"
+        assert [op["route"] for op in saved["search"]["operations"] if op["outcome"] == "timeout"] == [timeout]
+        assert match["routes"][0]["route"] != timeout
+
+
+def test_delve_search_failure_retry_and_interrupted_restart(sources, monkeypatch):
+    points, _ = sources
+    points[0]["payload"]["section_id"] = "chapter"
+    encode = _vectors(monkeypatch)
+    encode.side_effect = retrieval.RetrievalUnavailable("offline")
+    query = Mock(return_value=[])
+    monkeypatch.setattr(retrieval, "query_points", query)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        url, data = _passage_branch(browser)
+        assert browser.post(url + "/search", json=data, headers=HEADERS).json()["status"] == "failed"
+        assert browser.get(url).json()["search"]["error"] == "unavailable"
+        query.assert_not_called()
+        with auth.connection() as db:
+            db.execute("UPDATE research_branches SET status='running'")
+        assert browser.post(url + "/search", json=data, headers=HEADERS).status_code == 409
+
+    encode.side_effect = None
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        assert browser.get(url).json()["status"] == "interrupted"
+        assert browser.post(url + "/search", json=data, headers=HEADERS).json()["status"] == "complete"
+        assert browser.get(url).json()["search"]["matches"] == []
+
+
+def test_delve_deadline_keeps_fast_route_and_ignores_late_points(sources, monkeypatch):
+    from threading import Event
+
+    first, second = sources[0]
+    first["payload"]["section_id"] = second["payload"]["section_id"] = "chapter"
+    _vectors(monkeypatch)
+    release = Event()
+
+    def read(session, query, **kwargs):
+        if "must" in query["filter"]:
+            release.wait(timeout=4)
+            return [second | {"payload": second["payload"] | {"chunk_id": "late", "text": "Late result"}}]
+        return [second]
+
+    monkeypatch.setattr(retrieval, "query_points", read)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        url, data = _passage_branch(browser, time_limit_seconds=1)
+        try:
+            assert browser.post(url + "/search", json=data, headers=HEADERS).json()["status"] == "partial"
+        finally:
+            release.set()
+        saved = browser.get(url).json()
+        assert [op["outcome"] for op in saved["search"]["operations"]] == ["timeout", "complete"]
+        assert [p["id"] for p in saved["result"]["passages"]] == ["z", "a"]
+
+
+def test_delve_from_conference_graph_span_keeps_talk_local_and_corpus_separate(sources, monkeypatch):
+    from scraper.study_ui import delve_search
+
+    talk = {"collection": "general-conference", "kind": "conference_talk", "chunk_id": "chunk-3",
+            "talk_id": "talk", "section_id": "speech", "source_revision": "A", "text": "hope",
+            "start": 250, "end": 254, "title": "A talk"}
+    excerpt = retrieval._passage("evidence", talk, "graph")
+    snapshot = {"result": {"passages": [excerpt]}, "settings": {
+        "collections": [BOOK], "follow_other_sources": True, "graph_collections": [BOOK, "general-conference"]}}
+    branch = {"start": {"passage_id": excerpt["id"], "edge_id": None, **excerpt},
+              "retrieval": {"effective": {"semantic_depth": 100}}}
+    user = {"username": "reader", "role": "normal"}
+    scope = delve_search.authorized_scope(snapshot, branch["start"], user)
+    ready = {"general-conference", BOOK}
+    same = talk | {"chunk_id": "chunk-28"}
+    other = same | {"talk_id": "another"}
+    query = Mock(return_value=[{"id": "same", "payload": same}, {"id": "other", "payload": other}, sources[0][0]])
+    monkeypatch.setattr(retrieval, "query_points", query)
+    vectors = ([1.0], {"indices": [1], "values": [1.0]}, "digest")
+    local, corpus = [delve_search._search(name, snapshot, branch, user, scope, ready, vectors, None)
+                     for name in ("local", "corpus")]
+    assert [hit["point_id"] for _, hit in local[1]] == ["same"]
+    assert [hit["point_id"] for _, hit in corpus[1]] == ["z"]
+    body = query.call_args_list[0].args[1]
+    assert {"key": "talk_id", "match": {"value": "talk"}} in body["filter"]["must"]
+    assert all(item["limit"] >= body["limit"] == 100 for item in body["prefetch"])

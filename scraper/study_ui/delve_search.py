@@ -1,0 +1,221 @@
+"""Passage-driven Delve retrieval. Each route ranks its own eligible candidates."""
+
+import asyncio
+from dataclasses import dataclass
+import logging
+from time import monotonic
+
+from fastapi import HTTPException
+import requests
+
+from scraper.import_store import import_root, source_titles
+from scraper.study_ui import audit, auth, document_access, locations, retrieval
+
+_LOG = logging.getLogger(__name__)
+
+
+def _match(**fields):
+    return [{"key": key, "match": {"value": value}} for key, value in fields.items()]
+
+
+def _identity(collection, source):
+    owner = "talk_id" if collection == "general-conference" else "document_id"
+    return collection, source.get(owner), source.get("source_revision"), source["chunk_id"]
+
+
+@dataclass
+class Scope:
+    collections: list[str]
+    documents: dict
+    access: document_access.Access
+    omitted: int
+
+
+def authorized_scope(snapshot, start, user):
+    # A graph span may come from outside the original search selection.
+    # Allow its own local lookup without adding graph sources to the corpus.
+    settings = snapshot["settings"]
+    owner = user["username"]
+    locations.selection(snapshot["result"], user, start["passage_id"], start["edge_id"])
+    selected = settings.get("documents", {})
+    documents = {}
+    if selected:
+        with auth.connection() as db:
+            for row in document_access.readable(db, owner):
+                doc = selected.get(row["id"])
+                if (doc and doc["revision"] == row["sha256"]
+                        and doc.get("grant", {}).get("grant_id") == row["grant_id"]):
+                    documents[row["id"]] = doc
+    allowed = documents.copy()
+    if start["collection"] == "personal":
+        identifier = start["source"]["document_id"]
+        doc = (selected.get(identifier) or settings.get("graph_documents", {}).get(identifier))
+        if not doc or doc["revision"] != start["source"]["source_revision"]:
+            raise locations._unavailable()
+        allowed[identifier] = doc
+    access = document_access.Access.from_settings(owner, {"documents": allowed})
+    collections = [key for key in settings["collections"] if key in retrieval.COLLECTIONS
+                   and (key != "imported" or user["role"] == "elevated")]
+    omitted = len(selected) - len(documents) + len(settings["collections"]) - len(collections)
+    return Scope(collections, documents, access, omitted)
+
+
+def _corpus(scope, ready):
+    collections = [key for key in scope.collections if key in ready]
+    filters = [{"must": [{"key": "collection", "match": {"any": collections}}]}] if collections else []
+    # Keep IDs paired with their authorized revisions, even before ranking.
+    for identifier, doc in scope.documents.items():
+        filters.append({"must": _match(collection="personal", document_id=identifier,
+                                       source_revision=doc["revision"])})
+    if not filters:
+        raise retrieval.RetrievalUnavailable("No selected sources remain available.")
+
+    def accepts(row):
+        if row["collection"] != "personal":
+            return row["collection"] in collections
+        doc = scope.documents.get(row.get("document_id"))
+        return doc and row["source_revision"] == doc["revision"]
+
+    return {"should": filters}, accepts, {"collections": collections, "documents": list(scope.documents),
+                                          "omitted": scope.omitted + len(scope.collections) - len(collections)}
+
+
+def _local(snapshot, branch, user, ready):
+    start = branch["start"]
+    source, collection = start["source"], start["collection"]
+    if collection != "personal" and collection not in ready:
+        raise retrieval.RetrievalUnavailable("The starting collection is unavailable.")
+    owner = "talk_id" if collection == "general-conference" else "document_id"
+    chunks = None
+    if not source.get("section_id") or not source.get("source_revision"):
+        # D014 validates overlaps and stops at gaps, known boundaries and
+        # ambiguous positions. A numeric range alone would jump those gaps.
+        hit = locations.resolve(snapshot["result"], user, start["passage_id"], start["edge_id"],
+                                window=branch["context_window"])
+        source = hit["source"]
+        if hit["archived"]:
+            raise locations._unavailable()
+        if not source.get("section_id"):
+            chunks = [piece["chunk_id"] for piece in hit["before"] + hit["after"]]
+    fields = {"collection": collection, owner: source[owner], "source_revision": source["source_revision"]}
+    if chunks is None:
+        fields["section_id"] = source["section_id"]
+    must = _match(**fields)
+    if chunks is not None:
+        must += [{"is_empty": {"key": "section_id"}}, {"key": "chunk_id", "match": {"any": chunks}}]
+
+    def accepts(row):
+        return (all(row.get(k) == v for k, v in fields.items())
+                and (chunks is None or (not row.get("section_id") and row["chunk_id"] in chunks)))
+
+    return {"must": must}, accepts, fields | {"window_chunks": chunks}
+
+
+def _encode(start, deadline):
+    with requests.Session() as session:
+        session.trust_env = False
+        return retrieval.encode_query(session, start["quote"], deadline=deadline)
+
+
+def _search(route, snapshot, branch, user, scope, ready, vectors, deadline):
+    document_access.check()
+    start = branch["start"]
+    if route == "local":
+        filters, accepts, details = _local(snapshot, branch, user, ready)
+    else:
+        filters, accepts, details = _corpus(scope, ready)
+    if details.get("window_chunks") == []:
+        return details, []
+    seed = {"collection": start["collection"]}
+    for key in ("document_id", "talk_id", "source_revision", "chunk_id"):
+        if start["source"].get(key) is not None:
+            seed[key] = start["source"][key]
+    filters["must_not"] = [*_match(section_archived=True), {"must": _match(**seed)}]
+    limit = branch["retrieval"]["effective"]["semantic_depth"]
+    dense, sparse, _ = vectors
+    query = retrieval.passage_query(dense, sparse, filters, limit)
+    with requests.Session() as session:
+        session.trust_env = False
+        points = retrieval.query_points(session, query, deadline=deadline)
+    document_access.check()
+    hits = []
+    for rank, point in enumerate(points[:limit], 1):
+        row = point["payload"]
+        if (row.get("section_archived") or not row.get("source_revision") or not accepts(row)
+                or all(row.get(k) == v for k, v in seed.items())):
+            continue
+        hits.append((row, {"route": route, "rank": rank, "score": point.get("score"),
+                           "point_id": str(point["id"])}))
+    return details, hits
+
+
+async def _route(name, deadline, *args):
+    step = {"route": name, "started_at": audit.now(), "outcome": "complete"}
+    hits = []
+    try:
+        async with asyncio.timeout(deadline - monotonic()):
+            step["scope"], hits = await asyncio.to_thread(_search, name, *args, deadline)
+    except (TimeoutError, requests.Timeout):
+        step["outcome"] = "timeout"
+    except (HTTPException, *retrieval._SERVICE_ERRORS) as exc:
+        _LOG.warning("Delve %s search unavailable", name, exc_info=True)
+        step["outcome"] = "timeout" if isinstance(exc.__cause__, requests.Timeout) else "unavailable"
+    step.update(ended_at=audit.now(), count=len(hits))
+    return step, hits
+
+
+def _merge(snapshot, results):
+    # Reuse inherited full passages (and their citation numbers). A graph
+    # quotation can be narrower than the chunk containing it.
+    existing = {(_identity(p["collection"], p["source"]), p["quote"]): p["id"]
+                for p in snapshot["result"]["passages"] if p.get("source", {}).get("chunk_id")}
+    titles = {key: doc["title"] for group in ("documents", "graph_documents")
+              for key, doc in snapshot["settings"].get(group, {}).items()}
+    if any(row["collection"] == "imported" for _, hits in results for row, _ in hits):
+        titles.update(source_titles(import_root()))
+    matches, passages = {}, []
+    for _, hits in results:
+        for row, route in hits:
+            key = _identity(row["collection"], row)
+            if key not in matches:
+                pid = existing.get((key, row["text"]))
+                if pid is None:
+                    pid = "delve-" + audit.version(key)
+                    passages.append(retrieval._passage(pid, row, "semantic", titles))
+                matches[key] = {"passage_id": pid, "routes": []}
+            routes = matches[key]["routes"]
+            if not any(r["route"] == route["route"] for r in routes):
+                routes.append(route)
+    return list(matches.values()), passages
+
+
+async def search(snapshot, branch, user, scope):
+    settings = branch["retrieval"]["effective"]
+    deadline = monotonic() + settings["time_limit_seconds"]
+    start = branch["start"]
+    record = {"revision_id": branch["revision_id"], "started_at": audit.now(),
+              "input_version": audit.version(start), "matches": [], "passages": []}
+    with document_access.watch(scope.access):
+        try:
+            async with asyncio.timeout(deadline - monotonic()):
+                ready = (await asyncio.to_thread(retrieval.ready_collections)
+                         if scope.collections or start["collection"] != "personal" else set())
+                vectors = await asyncio.to_thread(_encode, start, deadline)
+        except (TimeoutError, requests.Timeout):
+            record["error"] = "timeout"
+        except retrieval._SERVICE_ERRORS:
+            record["error"] = "unavailable"
+        if "error" in record:
+            return record | {"status": "failed", "ended_at": audit.now(), "operations": []}
+        record["encoding"] = {**retrieval._MODEL_METADATA, "dense_model_digest": vectors[2],
+                              "method": "reciprocal rank fusion" if vectors[1]["indices"] else "dense"}
+        results = await asyncio.gather(*(
+            _route(name, deadline, snapshot, branch, user, scope, ready, vectors)
+            for name in ("local", "corpus")
+        ))
+    record["operations"] = [step for step, hits in results]
+    record["matches"], record["passages"] = _merge(snapshot, results)
+    completed = sum(op["outcome"] == "complete" for op in record["operations"])
+    record["status"] = ("failed", "partial", "complete")[completed]
+    record["ended_at"] = audit.now()
+    return record

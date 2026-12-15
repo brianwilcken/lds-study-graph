@@ -12,7 +12,7 @@ remain in use.
 ### Jupiter
 
 Jupiter runs the workspace as a user service. After updating Python code,
-wait for active searches to finish, then restart the existing web service.
+wait for active Ask and Delve searches to finish, then restart the existing web service.
 The browser can load new controls while the server still runs older code.
 
 ```bash
@@ -667,8 +667,7 @@ boundaries and revocation during a lookup, run
 Branches live inside the original **History** entry. Saving or reopening
 a branch makes no search or inference request. The reader saves the
 context window size and checks access again when you request nearby text.
-This increment stops at the pending state. [D020](../delve/stories/branching.md#d020-receive-a-cited-answer-about-the-starting-excerpt)
-will complete the passage investigation.
+When ready, use [Find passages](#verify-d017) to start retrieval.
 
 For automated checks of snapshots, graph decisions, ownership and
 revocation, run
@@ -704,9 +703,10 @@ under **Locate passage** before opening **Delve** supplies a context override
 for that child. Existing D015 branches keep their saved windows and receive
 the other five limits once during upgrade.
 
-These initial Delve presets are provisional. The context window controls
-the branch reader now. Retrieval remains pending while the search and
-scoring steps are implemented in [D017 and D018](../delve/stories/branching.md#d017-find-passages-inside-and-beyond-the-source-section).
+These initial Delve presets are provisional. Passage search uses the
+semantic depth, time limit and, when needed, context window. Graph hops,
+candidate limits and relevance thresholds apply to the planned
+[graph and scoring step](../delve/stories/branching.md#d018-explore-and-score-the-associated-graph).
 Ordinary Ask keeps its own budgets.
 
 | Control | Low | Medium | High | Allowed integers |
@@ -729,6 +729,49 @@ inheritance in isolation, run
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_research_evidence.py -k delve
+```
+
+### Verify D017
+
+1. In **Ask**, select only **Book of Mormon** and ask “What does Alma 32
+   teach about faith and planting a seed?” You can also open a saved Ask
+   with those sources in **History**.
+2. Choose **Delve** beneath an Alma 32 passage. Set **Similar passages**
+   to **5** in **Advanced retrieval settings**. Enter a follow-up and
+   choose **Save branch**. Check the starting quotation and settings.
+3. Choose **Find passages**. Expect **Passage matches** with two counts.
+   **Same section** searches all of Alma 32. **Selected sources** searches
+   the Book of Mormon. Each can return up to five matches. The selected
+   excerpt supplies the query, even when your follow-up uses different
+   wording. The starting passage is excluded from both lists.
+4. Check a match with two rank labels. A single card shows where each
+   search ranked it. The citation number stays stable when a match already
+   appeared in the inherited evidence. Choose **Locate passage** to check
+   the text and **Source details** to compare section IDs and revisions.
+5. Choose **Delve** on a new match to start a child. Return to the parent
+   in the tree and reload. The saved matches and routes should reappear
+   without a new search. **Original Ask** still shows the original answer.
+
+For a graph excerpt the search uses the exact selected span. The local
+search follows that span's section, chapter or speech, including when
+the graph led outside the original selection. **Selected sources** stays
+within the original search scope and current permissions. A withdrawn
+grant cannot supply new text. When the section is unknown, **Nearby
+passages** uses the branch's window on each side, stopping at document
+edges, gaps and known boundaries. Zero neighbors leaves only the broader
+search in this case.
+
+If one search times out, **Partial passage search** identifies the failed
+route and preserves the other route's matches. If both fail or the service
+restarts mid-search, use **Retry passage search**. Branch commentary and
+graph connections still come from the inherited snapshot. Model review
+and new commentary are planned for D018 and D020.
+
+For repeatable tests of the 40-page speech, overlapping routes, unknown
+boundaries, timeouts, and revoked grants, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k delve
 ```
 
 ## Load sources

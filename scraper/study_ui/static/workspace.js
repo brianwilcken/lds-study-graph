@@ -278,7 +278,7 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
   const library = acquisition ? "Shared by " + acquisition.owner : passage.collection === "personal" ? "My library" : "";
   const origin = passage.origin === "graph" ? element("span",
     [library, "Graph connection"].filter(Boolean).join(" · "), "origin graph-origin")
-    : element("span", library || "Search match", "origin");
+    : element("span", library || (passage.origin === "semantic" ? "Delve match" : "Search match"), "origin");
   top.append(heading, origin);
   card.append(top);
   if (passage.source_deleted) {
@@ -622,7 +622,7 @@ async function openEvidence(id) {
     }
     renderTree(session, tree);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
-    const meta = branch ? ["Retrieval pending", `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
+    const meta = branch ? [branchStatuses[session.status], `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
     if (result.progress && !branch) {
       const { hop, completed_batches, total_batches } = result.progress;
@@ -630,18 +630,20 @@ async function openEvidence(id) {
     }
     byId("saved-meta").textContent = meta.join(" · ");
     byId("saved-refresh").hidden = session.status !== "running";
-    byId("saved-count").textContent = String(result.passages.length);
-    byId("saved-empty").hidden = result.passages.length > 0;
     // Preserve the original numbering even if a cited passage is missing.
     const ids = session.commentary?.evidence_ids;
     const order = ids?.length ? ids : result.passages.map((p) => p.id);
     const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
-    byId("saved-passages").replaceChildren(...result.passages.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
+    const matches = renderMatches(session, numbers);
+    const other = result.passages.filter(p => !matches.has(p.id));
+    byId("saved-count").textContent = String(other.length);
+    byId("saved-empty").hidden = other.length > 0;
+    byId("saved-passages").replaceChildren(...other.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
     renderSavedCommentary(session, numbers);
     renderRunRecord(session, numbers);
     content.hidden = false;
     const messages = [branch ? "Original Ask · " + session.original_question : result.graph_notice];
-    if (session.status === "running") messages.push("Ask is still working. Refresh progress to see the latest saved results.");
+    if (session.status === "running") messages.push("Refresh progress to see the latest saved results.");
     if (session.status === "interrupted" || session.status === "failed") {
       messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
     }

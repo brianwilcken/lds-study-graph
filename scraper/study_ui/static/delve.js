@@ -135,7 +135,7 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
   byId("delve-inherited").textContent = "Loading the saved starting point…";
   byId("delve-note").textContent = editing
     ? "Changes apply to this pending branch and future children. Existing children keep their settings."
-    : "This saves a child branch. Retrieval stays pending until you run it.";
+    : "Save the branch, then choose Find passages to search with this excerpt.";
   save.textContent = editing ? "Save settings" : "Save branch";
   dialog.showModal();
   dialog.scrollTop = 0;
@@ -188,6 +188,72 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
   }
 }
 
+const branchStatuses = {
+  pending: "Retrieval pending", running: "Searching passages", complete: "Passage search complete",
+  partial: "Partial passage search", failed: "Passage search failed", interrupted: "Passage search interrupted",
+};
+
+function searchButton(session, edit) {
+  const controls = element("div", "", "branch-actions");
+  const run = element("button", edit ? "Find passages" : "Retry passage search", "button primary compact");
+  run.id = "delve-search";
+  const status = element("p", "", "dialog-note");
+  status.setAttribute("role", "status");
+  run.onclick = async () => {
+    run.disabled = true;
+    if (edit) edit.disabled = true;
+    status.textContent = "Searching the original section and selected sources…";
+    const hash = location.hash;
+    try {
+      await request("/api/research/" + session.session_id + "/branches/" + session.branch_id + "/search",
+        { revision_id: session.revision_id });
+      if (location.hash !== hash) return;
+      await openEvidence(session.session_id);
+      if (location.hash === hash && !byId("delve-results").hidden) byId("delve-results-heading").focus();
+    } catch (error) {
+      status.textContent = error.message;
+      run.disabled = false;
+      if (edit) edit.disabled = false;
+    }
+  };
+  controls.append(run);
+  if (edit) controls.append(edit);
+  controls.append(status);
+  return controls;
+}
+
+function renderMatches(session, numbers) {
+  const record = session.search;
+  const list = byId("delve-matches");
+  list.replaceChildren();
+  byId("delve-results").hidden = !record;
+  const matched = new Set();
+  if (!record) return matched;
+  const local = record.operations.find(op => op.route === "local");
+  const names = { local: local?.scope?.window_chunks ? "Nearby passages" : "Same section",
+    corpus: "Selected sources" };
+  const outcomes = record.operations.map(op => {
+    const result = op.outcome === "complete" ? String(op.count) : op.outcome === "timeout" ? "timed out" : "unavailable";
+    return names[op.route] + " · " + result + (op.scope?.omitted ? " (some sources unavailable)" : "");
+  });
+  if (record.error) outcomes.push(record.error === "timeout" ? "Search preparation timed out." : "Search preparation failed.");
+  if (record.status === "complete" && !record.matches.length) outcomes.push("No additional passages found.");
+  if (record.matches.length) outcomes.push("Ranks show similarity within each search. Model review is pending.");
+  byId("delve-outcomes").textContent = outcomes.join("   /   ");
+  byId("delve-match-count").textContent = String(record.matches.length);
+  const passages = new Map(session.result.passages.map(p => [p.id, p]));
+  for (const match of record.matches) {
+    const passage = passages.get(match.passage_id);
+    matched.add(passage.id);
+    const card = passageCard(passage, numbers.get(passage.id), true, session.session_id, session);
+    const paths = element("div", "", "match-routes");
+    for (const hit of match.routes) paths.append(element("span", names[hit.route] + " #" + hit.rank));
+    card.querySelector(".passage-top").after(paths);
+    list.append(card);
+  }
+  return matched;
+}
+
 function renderTree(session, tree) {
   const nav = byId("research-tree");
   nav.hidden = !tree.branches.length;
@@ -201,7 +267,7 @@ function renderTree(session, tree) {
     link.href = branchLink(session.session_id, item.branch_id);
     if (item.branch_id === session.branch_id) link.setAttribute("aria-current", "page");
     link.append(element("span", item.branch_id ? item.title : "Original Ask"), element("b", item.question));
-    if (item.status === "pending") link.append(element("small", "Pending"));
+    if (item.branch_id) link.append(element("small", branchStatuses[item.status]));
     li.append(link);
     if (item.branch_id) {
       const parent = children.get(item.parent_id);
@@ -237,11 +303,14 @@ function renderBranch(session) {
   } else {
     card.append(passageLocation(session.session_id, passage, start.edge_id, session));
   }
+  let edit;
   if (session.status === "pending") {
-    const edit = element("button", "Edit retrieval settings", "button quiet compact");
+    edit = element("button", "Edit retrieval settings", "button quiet compact");
     edit.id = "delve-edit";
     edit.onclick = () => openDelve(session.session_id, session);
-    card.append(edit);
+  }
+  if (["pending", "failed", "interrupted"].includes(session.status) && !passage.source_deleted && !passage.access_revoked) {
+    card.append(searchButton(session, edit));
   }
   const info = element("details");
   info.append(element("summary", "Branch settings and inherited evidence"),

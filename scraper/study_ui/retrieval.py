@@ -49,7 +49,6 @@ COLLECTIONS = {
 _EMBEDDING_ENDPOINTS = embedding_endpoints((*EMBEDDING_PRIMARY, *EMBEDDING_FALLBACK))
 _DIRECT_LIMIT = 8
 _EXPANSION_LIMIT = 6
-_TIMEOUT = (3, 10)
 _SERVICE_ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError)
 _LOG = logging.getLogger(__name__)
 
@@ -58,39 +57,55 @@ class RetrievalUnavailable(RuntimeError):
     """Search could not reach or use one of its required services."""
 
 
-def _query_dense(session: requests.Session, question: str, digest: str) -> list[float]:
+def _timeout(deadline, seconds=10):
+    if deadline is None:
+        return (3, seconds)
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    return min(3, remaining), min(seconds, remaining)
+
+
+def _encoder_lease(url, task, wait, deadline):
+    if not ask_workers.is_big_four(url):
+        return nullcontext()
+    limit = monotonic() + wait
+    return ask_workers.reserve((url,), task=task, deadline=min(limit, deadline) if deadline else limit)
+
+
+def _query_dense(session: requests.Session, question: str, digest: str, *, deadline=None) -> list[float]:
     dense, _ = zip(*_EMBEDDING_ENDPOINTS)
     primary = os.getenv("LDS_STUDY_OLLAMA_URL", dense[0])
     fallback = os.getenv("LDS_STUDY_OLLAMA_FALLBACK_URL")
     endpoints = (primary, *dense[1:]) if fallback is None else (primary, fallback)
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
+        timeout = _timeout(deadline)
         try:
-            response = session.get(f"{url}/api/tags", timeout=_TIMEOUT)
+            response = session.get(f"{url}/api/tags", timeout=timeout)
             response.raise_for_status()
             if not any(
                 model["name"] == DENSE_MODEL and model["digest"] == digest
                 for model in response.json()["models"]
             ):
                 raise ValueError(f"{DENSE_MODEL} does not match the Qdrant model digest")
-            lease = (ask_workers.reserve((url,), task="Encoding a search", deadline=monotonic() + 30)
-                     if ask_workers.is_big_four(url) else nullcontext())
-            with lease:
-                dense, = _dense_vectors(session, url, [question], False, timeout=(3, 25))
+            with _encoder_lease(url, "Encoding a search", 30, deadline):
+                document_access.check()
+                dense, = _dense_vectors(session, url, [question], False, timeout=_timeout(deadline, 25))
             return dense
         except _SERVICE_ERRORS as exc:
             _LOG.warning("Dense embeddings unavailable at %s: %s", url, exc)
     raise RetrievalUnavailable("BGE-M3 embeddings are unavailable. Check Ollama and try again.")
 
 
-def _query_sparse(session: requests.Session, question: str) -> dict:
+def _query_sparse(session: requests.Session, question: str, *, deadline=None) -> dict:
     _, sparse = zip(*_EMBEDDING_ENDPOINTS)
     endpoints = (os.getenv("LDS_STUDY_FASTEMBED_URL", sparse[0]), *sparse[1:])
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
+        _timeout(deadline)
         try:
-            lease = (ask_workers.reserve((url,), task="Encoding a sparse search query", deadline=monotonic() + 15)
-                     if ask_workers.is_big_four(url) else nullcontext())
-            with lease:
-                vector, = _sparse_vectors(session, url, [question], input_type="query", timeout=(3, 25))
+            with _encoder_lease(url, "Encoding a sparse search query", 15, deadline):
+                document_access.check()
+                vector, = _sparse_vectors(session, url, [question], input_type="query", timeout=_timeout(deadline, 25))
             return vector
         except _SERVICE_ERRORS as exc:
             _LOG.warning("Sparse embeddings unavailable at %s: %s", url, exc)
@@ -121,14 +136,11 @@ def _source_filter(collections: list[str], document_ids: list[str]) -> dict:
     return {"should": [central, private]} if collections else private
 
 
-def _retrieve(session: requests.Session, question: str, collections: list[str],
-              document_ids: list[str] | None = None) -> list[dict]:
+def encode_query(session, question, *, deadline=None):
+    """Validate the index and encode once for all scopes of this search."""
     index = _index_url()
-    source_filter = _source_filter(collections, document_ids or [])
-    source_filter["must_not"] = [{"key": "section_archived", "match": {"value": True}}]
-
     try:
-        response = session.get(index, timeout=_TIMEOUT)
+        response = session.get(index, timeout=_timeout(deadline))
         response.raise_for_status()
         config = response.json()["result"]["config"]
         _validate_collection_config(config, index, _MODEL_METADATA)
@@ -141,29 +153,47 @@ def _retrieve(session: requests.Session, question: str, collections: list[str],
         ) from exc
 
     audit.report("search_settings", settings={**_MODEL_METADATA, "dense_model_digest": digest})
-    dense = _query_dense(session, question, digest)
-    sparse = _query_sparse(session, question)
+    dense = _query_dense(session, question, digest, deadline=deadline)
+    sparse = _query_sparse(session, question, deadline=deadline)
+    return dense, sparse, digest
 
+
+def passage_query(dense, sparse, source_filter, limit):
+    """Scope every prefetch as well as the final ranking."""
     query = {
         "query": dense, "using": "dense", "filter": source_filter,
-        "with_payload": True, "limit": _DIRECT_LIMIT,
+        "with_payload": True, "limit": limit,
     }
     if sparse["indices"]:
         query["prefetch"] = [
-            {"using": name, "query": vector, "filter": source_filter, "limit": 40}
+            {"using": name, "query": vector, "filter": source_filter, "limit": max(40, limit)}
             for name, vector in (("dense", dense), ("sparse", sparse))
         ]
         query["query"] = {"fusion": "rrf"}
         del query["using"]
+    return query
+
+
+def query_points(session, query, *, deadline=None):
+    document_access.check()
+    response = session.post(f"{_index_url()}/points/query", json=query, timeout=_timeout(deadline))
+    response.raise_for_status()
+    return response.json()["result"]["points"]
+
+
+def _retrieve(session: requests.Session, question: str, collections: list[str],
+              document_ids: list[str] | None = None) -> list[dict]:
+    source_filter = _source_filter(collections, document_ids or [])
+    source_filter["must_not"] = [{"key": "section_archived", "match": {"value": True}}]
+
+    dense, sparse, _ = encode_query(session, question)
+    query = passage_query(dense, sparse, source_filter, _DIRECT_LIMIT)
     audit.report("search_settings", settings={
         "method": "reciprocal rank fusion" if "prefetch" in query else "dense",
         "prefetch_limit": query["prefetch"][0]["limit"] if "prefetch" in query else None,
     })
     try:
-        document_access.check()
-        response = session.post(f"{index}/points/query", json=query, timeout=_TIMEOUT)
-        response.raise_for_status()
-        return response.json()["result"]["points"]
+        return query_points(session, query)
     except _SERVICE_ERRORS as exc:
         raise RetrievalUnavailable("Passage search is unavailable. Check Qdrant and try again.") from exc
 

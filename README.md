@@ -24,8 +24,10 @@ back to the evidence behind it.
 | **Record** | Which findings, citations, and open questions should I preserve? |
 
 Start with **Ask**, follow connections in **Explore** with an elevated
-account, or use **Delve** to save a branch from a passage. Branch retrieval
-is pending. The [implementation checklist](docs/delve/stories/README.md)
+account, or use **Delve** to save a branch from a passage. Choose
+[**Find passages**](docs/guides/workspace.md#verify-d017) to search the
+original section and the selected sources in parallel.
+The [implementation checklist](docs/delve/stories/README.md)
 tracks the remaining work, including **Synthesize** and **Publish**.
 
 ## Setup

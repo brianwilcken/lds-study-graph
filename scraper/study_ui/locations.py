@@ -53,7 +53,7 @@ def _context_piece(row, inner, direction):
                 verses = begin if begin == end else f"{begin}–{end}"
                 reference = reference.rsplit(":", 1)[0] + ":" + verses
     if text:
-        return {"passage_order": row["passage_order"], "reference": reference, "text": text}
+        return {"chunk_id": row["chunk_id"], "passage_order": row["passage_order"], "reference": reference, "text": text}
 
 
 def _conference_context(left, right, direction):
