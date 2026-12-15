@@ -543,3 +543,29 @@ dialog::backdrop { background: #10271f70; }
 .coverage-list { padding-inline-start: 1rem; }
 #saved-paragraphs p:focus, .version-view p:focus { background: var(--green-soft); outline: 2px solid var(--focus); }
 @media (max-width: 720px) { .review-columns { grid-template-columns: minmax(0, 1fr); } }
+
+/* Demo applications and review */
+.login-switch { margin-top: 20px; text-align: center; color: var(--muted); }
+.login-switch a { font-weight: 600; color: var(--green); }
+.login-intro { margin-top: .8rem; color: var(--muted); }
+.registration-card { width: min(100%, 500px); min-width: 0; }
+.registration-card .login-form { margin-top: 18px; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.registration-card small, .access-card small { color: var(--muted); }
+.registration-card textarea { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; resize: vertical; }
+.registration-card small + label { margin-top: 6px; }
+@media (max-width: 480px) {
+  .registration-card { padding: 18px; }
+  .registration-card h1 { font-size: 26px; }
+  .registration-card .login-brand { margin-bottom: 14px; padding-bottom: 14px; }
+}
+#reason-count { float: right; font-variant-numeric: tabular-nums; }
+.icon-access { border: 1.5px solid currentColor; border-radius: 8px 8px 2px 2px; height: 7px; margin-top: 9px; }
+.icon-access::before { content: ""; position: absolute; top: -10px; left: 2px; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
+#access-count { margin-left: auto; border-radius: 20px; background: var(--green-soft); color: var(--green-dark); padding: 1px 7px; font-size: 12px; }
+#access-view { max-width: 850px; }
+.access-toolbar, .access-actions { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+.access-toolbar select { background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 7px; border-radius: 7px; }
+#access-message { margin-top: 1rem; color: var(--green); }
+.access-card { margin-top: 1rem; padding: 1.25rem; overflow-wrap: anywhere; }
+.access-card h2 { font: 600 1.35rem var(--serif); color: var(--green-dark); }
+.access-reason { margin-block: 1rem; white-space: pre-wrap; }

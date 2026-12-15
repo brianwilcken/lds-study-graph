@@ -33,7 +33,7 @@ LOGIN_WINDOW = 300
 LOGIN_LIMITS = (8, 100)
 LOGIN_SLOTS = BoundedSemaphore(2)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
-LOGIN_ASSETS = {"/assets/login.js", "/assets/styles.css"}
+LOGIN_ASSETS = {"/assets/login.js", "/assets/register.js", "/assets/styles.css"}
 NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout"}
 
 
@@ -69,6 +69,30 @@ def initialize() -> None:
                 expires INTEGER NOT NULL,
                 attempts INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS access_reviewer (
+                slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                username TEXT REFERENCES users(username) ON DELETE SET NULL
+            );
+            -- Existing single-administrator installations get one reviewer.
+            -- Removing that account leaves the slot empty until explicitly assigned.
+            INSERT OR IGNORE INTO access_reviewer (slot, username)
+                SELECT 1, min(username) FROM users WHERE role = 'elevated' HAVING count(*) = 1;
+            CREATE TABLE IF NOT EXISTS access_requests (
+                id TEXT PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                full_name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                justification TEXT NOT NULL CHECK (length(justification) BETWEEN 1 AND 250),
+                submitted INTEGER NOT NULL,
+                salt BLOB,
+                password_hash BLOB,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','paused')),
+                account TEXT UNIQUE REFERENCES users(username) ON DELETE CASCADE,
+                CHECK ((status = 'pending' AND account IS NULL AND salt IS NOT NULL AND password_hash IS NOT NULL)
+                    OR (status != 'pending' AND account IS NOT NULL AND account = username
+                        AND salt IS NULL AND password_hash IS NULL))
+            );
+            CREATE INDEX IF NOT EXISTS requests_by_status ON access_requests(status, submitted);
         """)
 
 
@@ -78,6 +102,13 @@ def password_hash(password: str, salt: bytes) -> bytes:
 
 def token_hash(token: str | None) -> bytes | None:
     return sha256(token.encode()).digest() if token and TOKEN.fullmatch(token) else None
+
+
+def can_review(db, username: str) -> bool:
+    return db.execute("""
+        SELECT 1 FROM access_reviewer JOIN users USING(username)
+        WHERE username = ? AND role = 'elevated'
+    """, (username,)).fetchone() is not None
 
 
 def session_user(token: str | None) -> dict | None:
@@ -118,6 +149,7 @@ def start_session(username: str, password: str, previous: str | None) -> str | N
             created = db.execute("""
                 INSERT INTO sessions (token_hash, username, expires)
                 SELECT ?, username, ? FROM users WHERE username = ? AND password_hash = ?
+                AND NOT EXISTS (SELECT 1 FROM access_requests WHERE account=users.username AND status='paused')
             """, (token_hash(token), now + SESSION_SECONDS, username, user["password_hash"]))
             if not created.rowcount:
                 return None
@@ -141,11 +173,18 @@ def secure_cookie(request: Request) -> bool:
 async def authorize(request: Request, call_next):
     path = request.url.path
     read = request.method in {"GET", "HEAD"}
+    # The tunnel connects to loopback over HTTP even for HTTPS visitors.
+    # Never serve a sign-in form or process a write for a plaintext visitor.
+    if "cf-connecting-ip" in request.headers and request.headers.get("x-forwarded-proto") == "http":
+        host = request.headers.get("host", "").lower().removesuffix(":80")
+        if not read or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host):
+            return JSONResponse({"detail": "Use HTTPS to access PONDER."}, status_code=403)
+        return RedirectResponse(str(request.url.replace(scheme="https", netloc=host)), status_code=308)
     if read and path in LOGIN_ASSETS:
         return await call_next(request)
 
-    login_page = read and path == "/login"
-    login_api = request.method == "POST" and path == "/api/auth/login"
+    login_page = read and path in ("/login", "/register")
+    login_api = request.method == "POST" and path in ("/api/auth/login", "/api/auth/register")
     secure = secure_cookie(request)
     cookie = SECURE_COOKIE if secure else COOKIE
     request.state.auth_cookie = cookie
@@ -178,15 +217,26 @@ async def authorize(request: Request, call_next):
     return response
 
 
-@router.post("/login")
-async def login(request: Request) -> Response:
+async def credential_fields(request: Request) -> dict:
+    # Keep secrets out of validation responses and bound unauthenticated requests.
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > 8192:
-            raise HTTPException(413, "Sign-in request is too large.")
+            raise HTTPException(413, "Account form is too large.")
         body.extend(chunk)
     try:
         fields = json.loads(body)
+        if not isinstance(fields, dict):
+            raise ValueError
+        return fields
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(400, "Enter valid account details.") from exc
+
+
+@router.post("/login")
+async def login(request: Request) -> Response:
+    fields = await credential_fields(request)
+    try:
         username = fields["username"].strip().lower()
         password = fields["password"]
         if not USERNAME.fullmatch(username) or not isinstance(password, str) or not 0 < len(password) <= 256:
@@ -217,7 +267,7 @@ def logout(request: Request) -> Response:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage PONDER Restoration Studies accounts.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("create", "set-password", "set-role", "remove"):
+    for command in ("create", "set-password", "set-role", "set-reviewer", "remove"):
         options = commands.add_parser(command)
         options.add_argument("username")
         if command in {"create", "set-role"}:
@@ -243,11 +293,23 @@ def main() -> None:
         salt = token_bytes(16)
         digest = password_hash(password, salt)
     with connection() as db:
-        if args.command == "create":
+        if args.command == "set-reviewer":
+            updated = db.execute("""
+                INSERT OR REPLACE INTO access_reviewer (slot, username)
+                SELECT 1, username FROM users WHERE username = ? AND role = 'elevated'
+            """, (username,))
+            if not updated.rowcount:
+                parser.error("Select an existing elevated account.")
+        elif args.command == "create":
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM access_requests WHERE username=? AND status='pending'", (username,)).fetchone():
+                parser.error("Review the pending request for this username first.")
             result = db.execute("INSERT OR IGNORE INTO users VALUES (?, ?, ?, ?)",
                                 (username, args.role, salt, digest))
             if not result.rowcount:
                 parser.error("That account already exists.")
+            if args.role == "elevated":
+                db.execute("INSERT OR IGNORE INTO access_reviewer VALUES(1, ?)", (username,))
         else:
             if args.command == "set-password":
                 result = db.execute("UPDATE users SET salt = ?, password_hash = ? WHERE username = ?",

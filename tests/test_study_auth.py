@@ -137,6 +137,21 @@ def test_sessions_expire_and_role_changes_revoke_sessions(workspace, monkeypatch
         assert browser.get(workspace + "/api/workspace", timeout=3).status_code == 401
 
 
+def test_tunnel_requires_https_before_sign_in(workspace):
+    headers = {"Host": "ponder-research.org:80", "CF-Connecting-IP": "192.0.2.1", "X-Forwarded-Proto": "http"}
+    with requests.Session() as browser:
+        response = browser.get(workspace + "/login?demo=1", headers=headers, allow_redirects=False, timeout=3)
+        assert response.status_code == 308
+        assert response.headers["Location"] == "https://ponder-research.org/login?demo=1"
+        denied = browser.post(workspace + "/api/auth/login", headers=headers | WRITE, allow_redirects=False,
+                              json={"username": "reader", "password": PASSWORD}, timeout=3)
+        assert denied.status_code == 403 and "Set-Cookie" not in denied.headers
+        assert browser.get(workspace + "/login", timeout=3).status_code == 200
+        secure = headers | {"Host": "ponder-research.org", "X-Forwarded-Proto": "https"}
+        assert browser.get(workspace + "/login", headers=secure, timeout=3).status_code == 200
+        assert login(browser, workspace, "Reader", headers=secure | WRITE).status_code == 204
+
+
 def test_public_login_sets_secure_cookie_and_limits_failed_attempts(workspace, monkeypatch):
     monkeypatch.setattr(auth, "LOGIN_LIMITS", (2, 100))
     with requests.Session() as browser:

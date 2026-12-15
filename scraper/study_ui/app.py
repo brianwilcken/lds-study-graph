@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from scraper.study_ui import (
-    audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library, research, retrieval, review,
+    access_requests, audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library,
+    research, retrieval, review,
 )
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
@@ -55,6 +56,7 @@ app = FastAPI(title="PONDER Restoration Studies", lifespan=lifespan)
 app.middleware("http")(auth.authorize)
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
 app.include_router(auth.router)
+app.include_router(access_requests.router)
 app.include_router(imports_api.router)
 app.include_router(library.router)
 app.include_router(research.router)
@@ -131,6 +133,13 @@ def login_page(request: Request) -> Response:
     if request.state.user:
         return RedirectResponse("/", status_code=303)
     return FileResponse(_STATIC / "login.html")
+
+
+@app.get("/register", include_in_schema=False)
+def register_page(request: Request) -> Response:
+    if request.state.user:
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(_STATIC / "register.html")
 
 
 @app.get("/api/workspace")

@@ -11,6 +11,7 @@ let explorationId;
 let collectionNames = {};
 let historyRequest = 0;
 let elevated = false;
+let accessReviewer = false;
 let importsEnabled = false;
 let importRefresh;
 let savedImports = [];
@@ -698,22 +699,25 @@ async function openEvidence(id) {
 }
 
 function showView() {
+  const isAccess = accessReviewer && location.hash === "#access";
   const isGraph = elevated && location.hash === "#graph";
   const isImports = importsEnabled && location.hash === "#imports";
   const isLibrary = mode === "live" && location.hash === "#library";
   const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record|\/branches\/[a-f0-9]{32})?$/)?.[1];
   const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
   const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
-  const view = isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : isLibrary ? "library" : "ask";
+  const view = isAccess ? "access" : isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : isLibrary ? "library" : "ask";
   byId("source-section").hidden = view !== "ask";
-  byId("current-view").textContent = isGraph ? byId("graph-nav-label").textContent
+  byId("current-view").textContent = isAccess ? "Access requests" : isGraph ? byId("graph-nav-label").textContent
     : isImports ? "Imports" : isHistory ? "History" : isLibrary ? "My library" : "Ask";
   for (const link of document.querySelectorAll(".nav-link")) {
     byId(link.dataset.view + "-view").hidden = link.dataset.view !== view;
     if (link.dataset.view === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (isGraph) {
+  if (isAccess) {
+    refreshAccess();
+  } else if (isGraph) {
     if (editorResult && !graphs.editor) renderGraph("editor", editorResult.graph);
     else fitGraph("editor");
     if (!graphs.editor && !editorResult) byId("editor-graph").replaceChildren();
@@ -1567,7 +1571,7 @@ async function start() {
   window.addEventListener("hashchange", showView);
   window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
   try {
-    needsSources = location.hash.startsWith("#history") || location.hash === "#library";
+    needsSources = location.hash.startsWith("#history") || ["#library", "#access"].includes(location.hash);
     const workspace = await request(needsSources ? "/api/workspace?catalog=false" : "/api/workspace");
     const role = workspace.user?.role;
     if (role !== "normal" && role !== "elevated") {
@@ -1575,6 +1579,17 @@ async function start() {
     }
     mode = workspace.mode;
     elevated = role === "elevated";
+    if (elevated) {
+      try {
+        const { pending } = await request("/api/auth/requests/count");
+        if (Number.isInteger(pending)) {
+          accessReviewer = true;
+          setupAccess(pending);
+        }
+      } catch (error) {
+        showError("workspace-error", "Could not check access requests. " + error.message);
+      }
+    }
     byId("graph-nav").hidden = !elevated;
     byId("inspect-graph").hidden = !elevated;
     byId("sign-out").hidden = false;

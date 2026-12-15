@@ -28,6 +28,7 @@ handles both steps for central uploads. Personal files in **My library** stay pr
 
 ## Operations
 
+- [Demonstrate PONDER through Cloudflare](operations/cloudflare.md) covers the temporary link and permanent hostname.
 - [Infrastructure decisions](operations/infrastructure.md) distinguish
   today's home cluster from the planned production service.
 - [Start and stop pipeline jobs](operations/pipelines.md) covers workers,

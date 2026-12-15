@@ -1132,6 +1132,32 @@ The historical conference reports resume through this queue.
 | `normal` | Ask, including graph-assisted answers and Connections within Ask, personal History, and My library. |
 | `elevated` | All normal features, the Graph inspector, central Imports, and Ask access to the Imported files collection. Personal History and My library remain account-specific. |
 
+### Requesting demo access
+
+Choose **Request demo access** on the sign-in page or open `/register`.
+Enter your full name, email address, username, password (15–256 characters),
+and a justification of up to 250 characters. A pending request gives no access
+to the workspace. Reusing a username or email address leaves the existing
+record unchanged. Contact the administrator to check on your request.
+
+### Reviewing demo accounts
+
+Only the designated elevated account can open **Access requests**. The badge
+shows the pending count at sign-in. Select **Refresh** to check for new requests.
+Email addresses are self-reported. Confirm the applicant’s identity as needed
+and communicate your decision directly. PONDER sends no automatic email.
+
+* Under **Pending**, choose **Approve access** to grant normal research access.
+  The applicant can then sign in using the password they chose. **Decline**
+  deletes the request and allows the person to reapply.
+* Under **Approved**, **Pause access** revokes all sessions and preserves saved research.
+* Under **Paused**, **Resume access** allows a fresh sign-in.
+
+PONDER keeps the application details with approved and paused accounts until
+the account is removed. The reviewer cannot see passwords.
+
+### Local account administration
+
 Manage accounts on the machine hosting the workspace. Run these commands as
 the same OS user as the web service. Use the same `LDS_STUDY_AUTH_DB` path if
 the service overrides the default `data/study-auth.sqlite3`.
@@ -1144,7 +1170,16 @@ the service overrides the default `data/study-auth.sqlite3`.
 .venv/bin/python -m scraper.study_ui.auth remove reader
 ```
 
-Accounts are provisioned through the command line. Sessions last up to 24 hours.
+The first elevated account on a new installation, or the sole elevated account
+when upgrading, becomes the reviewer. If the upgrade finds several elevated
+accounts, explicitly select one. To assign or transfer review access, substitute
+the desired elevated username for `reviewer` below.
+
+```bash
+.venv/bin/python -m scraper.study_ui.auth set-reviewer reviewer
+```
+
+Sessions last up to 24 hours.
 Changing a password or role, or removing an account, revokes its sessions.
 Restart Uvicorn after updating the checkout so the API and browser UI use the same version.
 For Jupiter, keep Uvicorn bound to `127.0.0.1` and use HTTPS at Cloudflare.

@@ -6,13 +6,14 @@
   <meta name="theme-color" content="#16372d">
   <meta name="description" content="PONDER Restoration Studies is an independent research workspace for Latter-day Saint scripture, general conference talks, and Church history.">
   <title>PONDER Restoration Studies</title>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=access1">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js"></script>
   <script defer src="/assets/delve.js"></script>
   <script defer src="/assets/combined.js"></script>
   <script defer src="/assets/revision.js"></script>
-  <script defer src="/assets/workspace.js"></script>
+  <script defer src="/assets/access-requests.js"></script>
+  <script defer src="/assets/workspace.js?v=access1"></script>
 </head>
 <body>
   <div class="shell">
@@ -37,6 +38,10 @@
         <a href="#imports" id="imports-nav" class="nav-link" data-view="imports" hidden>
           <span class="nav-icon icon-import" aria-hidden="true">↓</span>Imports
         </a>
+        <a href="#access" id="access-nav" class="nav-link" data-view="access" hidden>
+          <span class="nav-icon icon-access" aria-hidden="true"></span>Access requests
+          <span id="access-count" hidden></span>
+        </a>
       </nav>
       <fieldset id="source-section" class="sources">
         <legend id="sources-heading">Search sources</legend>
@@ -55,6 +60,25 @@
       </header>
       <main class="content">
         <p id="workspace-error" class="notice notice-error" role="alert" hidden></p>
+
+        <section id="access-view" aria-labelledby="access-heading" hidden>
+          <header class="page-heading">
+            <h1 id="access-heading">Access requests</h1>
+            <p>Approval grants normal research access. Email addresses are supplied by applicants and have not been verified. Contact applicants directly to tell them your decision.</p>
+          </header>
+          <div class="access-toolbar">
+            <label for="access-filter">Show</label>
+            <select id="access-filter">
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="paused">Paused</option>
+            </select>
+            <button id="access-refresh" type="button" class="button quiet compact">Refresh</button>
+          </div>
+          <p id="access-message" role="status" hidden></p>
+          <p class="notice notice-error" id="access-error" role="alert" hidden></p>
+          <div id="access-list"></div>
+        </section>
 
         <div id="history-view" hidden>
         <section id="history-index" aria-labelledby="history-heading">

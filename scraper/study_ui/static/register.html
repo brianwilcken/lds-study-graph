@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16372d">
+  <title>Request access | PONDER Restoration Studies</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=access1">
+  <script defer src="/assets/register.js?v=access2"></script>
+</head>
+<body>
+  <main class="login-shell">
+    <section class="card login-card registration-card" aria-labelledby="request-heading">
+      <header class="login-brand">
+        <p class="wordmark">PONDER <span>Restoration Studies</span></p>
+      </header>
+      <h1 id="request-heading">Request demo access</h1>
+      <div id="application">
+        <p class="login-intro">The administrator reviews each request. You can sign in only after approval.</p>
+        <form class="login-form" id="registration-form" method="post" action="/api/auth/register">
+          <label for="full-name">Full name</label>
+          <input id="full-name" name="full_name" autocomplete="name" maxlength="160" required>
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+          <label for="username">Username</label>
+          <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="username-help" required>
+          <small id="username-help">Start with a letter or number. You can also use . _ @ + -</small>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="256" aria-describedby="password-help" required>
+          <small id="password-help">Use 15 to 256 characters.</small>
+          <label for="justification">Why should you be granted access?</label>
+          <textarea id="justification" name="justification" rows="3" maxlength="250" required aria-describedby="reason-help"></textarea>
+          <small id="reason-help">Briefly describe your research plans. <span id="reason-count">0 / 250</span></small>
+          <p class="notice notice-error" id="request-error" role="alert" hidden></p>
+          <button class="button primary" type="submit" disabled>Submit request</button>
+          <noscript>Enable JavaScript to submit your request.</noscript>
+        </form>
+      </div>
+      <p class="login-intro" id="receipt" hidden tabindex="-1">New requests await administrator approval. If the username or email is already in use, the existing details stay unchanged. Check back with the administrator before signing in.</p>
+      <p class="login-switch"><a href="/login">Back to sign in</a></p>
+    </section>
+  </main>
+</body>
+</html>

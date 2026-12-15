@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#16372d">
   <title>Sign in | PONDER Restoration Studies</title>
-  <link rel="stylesheet" href="/assets/styles.css">
-  <script defer src="/assets/login.js"></script>
+  <link rel="stylesheet" href="/assets/styles.css?v=access1">
+  <script defer src="/assets/login.js?v=access2"></script>
 </head>
 <body>
   <main class="login-shell">
@@ -22,8 +22,10 @@
         <label for="password">Password</label>
         <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
         <p class="notice notice-error" id="sign-in-error" role="alert" hidden></p>
-        <button class="button primary" type="submit">Sign in</button>
+        <button class="button primary" type="submit" disabled>Sign in</button>
+        <noscript>Enable JavaScript to sign in.</noscript>
       </form>
+      <p class="login-switch">New to PONDER? <a href="/register">Request demo access</a></p>
     </section>
   </main>
 </body>
