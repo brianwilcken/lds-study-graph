@@ -553,3 +553,72 @@ def test_imported_document_scope_is_applied_before_and_after_ranking(monkeypatch
     assert accepts(payload) and not accepts(other)
     with pytest.raises(retrieval.RetrievalUnavailable):
         delve_search._local({}, branch, {}, {second})
+
+
+@pytest.mark.parametrize("collection", ["historical-conference-reports", "imported"])
+def test_partial_graph_keeps_every_indexed_passage_searchable(tmp_path, monkeypatch, research_db, collection):
+    root, queue = tmp_path / "imports", tmp_path / "queue"
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(root))
+    monkeypatch.setattr(source_catalog, "ROOT", tmp_path)
+    monkeypatch.setattr(source_catalog, "DEFAULT_QUEUE", queue)
+    monkeypatch.setattr(study_app, "_MODE", "live")
+    url = "https://example.test/reports"
+    doc = _document("Reports", collection, "book", url, url)
+    passages = [next(_prose_passages(doc, title, url, title)) for title in ("Excerpts", "Appendix")]
+    job, _ = corpus_queue.enqueue(queue, {"documents": [doc], "chunks": passages})
+    directory, = import_store.register_prepared_jobs(root, queue)
+    state = directory / "state.json"
+    record = json.loads(state.read_text())
+    corpus_queue.marker(job, "graph", "partial").touch()
+    key = source_catalog.source_key(collection, doc["id"])
+    ids = {p["id"] for p in passages}
+    graph = Mock()
+    graph.published_chunks.return_value = {key: {passages[0]["id"], "unexpected-id"}}
+    monkeypatch.setattr(source_catalog, "PassageGraph", Mock(return_value=graph))
+    indexed = Mock(return_value=False)
+    monkeypatch.setattr(source_catalog, "_indexed", indexed)
+    window = [100]
+    monkeypatch.setattr(source_catalog, "monotonic", lambda: window[0])
+    browser = Mock()
+    browser.state.user = {"username": "reader", "role": "normal"}
+    assert not retrieval.ready_collections()
+    import_store.save_json(state, record | {"neo4j": "partial"})
+    assert not retrieval.ready_collections()  # No completed embedding stage.
+    corpus_queue.marker(job, "embeddings", "done").touch()
+    window[0] += 16
+    assert not retrieval.ready_collections()  # Missing expected Qdrant points.
+    assert indexed.call_args.args[2:] == (key, ids)
+    indexed.return_value = True
+    window[0] += 16
+    query = SearchRequest(question="Appendix", collections=[key])
+    if collection == "imported":
+        hidden = study_app.workspace_data(browser)
+        assert not hidden["collections"] and not hidden["partial_graphs"]
+        with pytest.raises(HTTPException) as denied:
+            study_app.search(query, browser)
+        assert denied.value.status_code == 403
+        browser.state.user = {"username": "admin", "role": "elevated"}
+
+    snapshot = study_app.workspace_data(browser)
+    gaps = {key: {"covered": 1, "total": 2}}
+    assert list(snapshot["collections"]) == [key] and snapshot["partial_graphs"] == gaps
+    assert study_app._sources(query, browser.state.user) == ([key], [key])
+    # The passage absent from Neo4j still makes it into Ask and Delve.
+    point = {"id": passages[1]["id"], "payload": passages[1]}
+    monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=[point]))
+    monkeypatch.setattr(study_app, "_explore", lambda request, result, *args: result)
+    answer = study_app.search(query, browser)
+    assert answer["passages"][0]["id"] == point["id"]
+    scope = delve_search.Scope([key], {}, None, 0, [key], {})
+    _, accepts, _ = delve_search._corpus(scope, retrieval.ready_collections())
+    assert accepts(point["payload"])
+
+    # Replacing a published graph keeps the previous coverage available.
+    import_store.save_json(state, record | {"neo4j": "running", "neo4j_graph_version": "previous"})
+    assert study_app.workspace_data(browser)["partial_graphs"] == gaps
+    corpus_queue.marker(job, "graph", "partial").unlink()
+    corpus_queue.marker(job, "graph", "done").touch()
+    graph.published_chunks.return_value = {key: ids}
+    import_store.save_json(state, record | {"neo4j": "done"})
+    assert study_app.workspace_data(browser)["partial_graphs"] == {}
+    assert study_app.research.session(answer["session_id"], browser)["settings"]["partial_graphs"] == gaps

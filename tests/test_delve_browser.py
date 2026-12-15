@@ -78,3 +78,43 @@ def test_delve_reconnects_to_single_run(workspace, monkeypatch):
         finally:
             finish.set()
             browser.close()
+
+
+@pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")
+def test_partial_graph_label_and_saved_coverage(workspace, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from scraper.study_ui import retrieval, source_catalog
+
+    key = "historical-conference-reports"
+    gaps = {key: {"covered": 21224, "total": 21232}}
+    ready = source_catalog.ReadyCollections([key, "book-of-mormon"], gaps)
+    monkeypatch.setattr(retrieval, "ready_collections", lambda: ready)
+    run = research.begin("reader", "Study the reports", {
+        "model": "gemma4:26b", "collections": [key], "graph_collections": [key],
+        "expand": True, "effort": "low", "partial_graphs": gaps,
+    })
+    run.finish("no_results")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv("PONDER_CHROMIUM"))
+        page = browser.new_page(locale="en-US", viewport={"width": 1250, "height": 780})
+        page.set_default_timeout(8000)
+        try:
+            page.goto(workspace + "/login")
+            page.fill("#username", "reader")
+            page.fill("#password", PASSWORD)
+            page.click("#sign-in-form button")
+            page.click('button:has-text("Explore on my own")')
+            source = page.locator("label.source-option", has_text="Historical Conference Reports")
+            assert "Partial graph · 21,224 of 21,232 passages" in source.inner_text()
+            assert "8 passages lack graph data" in source.get_attribute("title")
+            assert page.locator(".source-coverage").count() == 1
+            source.click()
+            assert not source.locator("input").is_checked()
+            source.click()
+            assert source.locator("input").is_checked()
+            ready = source_catalog.ReadyCollections([key], {})
+            page.goto(workspace + "/#history")
+            page.locator(".history-row summary").first.click()
+            assert "Historical Conference Reports · 21,224 of 21,232 passages" in page.inner_text(".history-row")
+        finally:
+            browser.close()

@@ -1236,13 +1236,17 @@ a model. Repeat publication of the same mapping is idempotent.
 
 ## Load sources
 
-The source picker lists central collections after their passages are indexed in Qdrant
-and their extraction is published in Neo4j. Check the **Imports** page for
-queued material. With elevated access, return from **Imports** to **Ask**
-and scroll down to **Search sources → Imported files**. Each completed
-upload appears under its own title. An unfinished upload affects only
-that file. Prepared collections such as the historical conference reports
-still require the complete collection.
+The source picker lists central collections once all their passages are
+indexed in Qdrant and a complete or partial graph has been published in
+Neo4j. **Partial graph** shows how many passages have graph data. Every
+passage remains searchable and citable in Ask and Delve, including those
+without graph connections. History preserves the coverage at search time.
+
+For a partial extraction, choose **Publish saved graph** in **Imports**.
+Once publication finishes, return to **Ask**. Prepared collections such
+as Historical Conference Reports appear under **Central sources**. With
+elevated access, look for individual uploads by title under **Imported
+files**. Retrying missing graph passages is optional.
 
 To check a single book, choose **Clear** for Central sources and Imported
 files. Leave any personal or shared documents unchecked, select the book

@@ -1,4 +1,4 @@
-"""Find source collections with complete graph and passage coverage."""
+"""Find searchable collections and measure their published graph coverage."""
 
 from collections import defaultdict
 from functools import lru_cache
@@ -9,7 +9,7 @@ from time import monotonic
 
 import requests
 
-from scraper.corpus_queue import DEFAULT_QUEUE, ROOT, STAGES, jobs_in_order, stage_status
+from scraper.corpus_queue import DEFAULT_QUEUE, ROOT, jobs_in_order, stage_status
 from scraper.import_store import import_root, records, source_titles
 from scraper.index_qdrant import _conference_passages
 from scraper.study_ui import scripture_refs
@@ -61,9 +61,33 @@ def imported_titles(keys) -> dict[str, str]:
     return dict(sorted(result.items(), key=lambda item: (item[1].casefold(), item[0])))
 
 
-def _published() -> frozenset[str]:
-    return frozenset(r["corpus_job"] for _, r in records(import_root())
-                     if r.get("corpus_job") and r.get("neo4j") == "done")
+class ReadyCollections(frozenset[str]):
+    """Keep selection and coverage tied to the same cached inventory."""
+
+    def __new__(cls, sources, partial_graphs):
+        available = super().__new__(cls, sources)
+        available.partial_graphs = partial_graphs
+        return available
+
+
+def partial_graphs(ready, keys):
+    gaps = getattr(ready, "partial_graphs", {})
+    return {key: gaps[key] for key in keys if key in gaps}
+
+
+def _published() -> frozenset[tuple[str, str]]:
+    # A new publication can be in progress while the previous partial
+    # graph is still available. Its version is recorded only after success.
+    published = set()
+    for _, record in records(import_root()):
+        job = record.get("corpus_job")
+        if not job:
+            continue
+        if record.get("neo4j") == "done":
+            published.add((job, "done"))
+        elif record.get("neo4j") == "partial" or record.get("neo4j_graph_version"):
+            published.add((job, "partial"))
+    return frozenset(published)
 
 
 @lru_cache(maxsize=1)
@@ -83,9 +107,10 @@ def _conference_ids(path: Path, _modified: int) -> tuple[set[str], set[str]]:
     return points, talks
 
 
-def _inventory(supported: frozenset[str], published: frozenset[str]) -> tuple[dict[str, set[str]], set[str]]:
+def _inventory(supported, published):
     expected = defaultdict(set)
     blocked = set()
+    partial = set()
     legacy = ROOT / "data/retrieval/corpus.json"
     if legacy.is_file():
         for source, ids in _corpus(legacy, legacy.stat().st_mtime_ns)[0].items():
@@ -94,9 +119,12 @@ def _inventory(supported: frozenset[str], published: frozenset[str]) -> tuple[di
     for job in jobs_in_order(DEFAULT_QUEUE):
         path = job / "corpus.json"
         groups, _, _ = _corpus(path, path.stat().st_mtime_ns)
-        if job.name not in published or any(stage_status(job, stage) != "done" for stage in STAGES):
+        graph = stage_status(job, "graph")
+        if (job.name, graph) not in published or stage_status(job, "embeddings") != "done":
             blocked.update(groups)
             continue
+        if graph == "partial":
+            partial.update(groups)
         for source, ids in groups.items():
             expected[source].update(ids)
 
@@ -112,7 +140,7 @@ def _inventory(supported: frozenset[str], published: frozenset[str]) -> tuple[di
                 expected[_CONFERENCE] = points
 
     return {source: ids for source, ids in expected.items() if ids and source not in blocked
-            and source.partition(":")[0] in supported}, talks
+            and source.partition(":")[0] in supported}, talks, partial
 
 
 def _indexed(session: requests.Session, index: str, source: str, ids: set[str]) -> bool:
@@ -128,21 +156,33 @@ def _indexed(session: requests.Session, index: str, source: str, ids: set[str]) 
 
 
 @lru_cache(maxsize=4)
-def _ready(supported: frozenset[str], index: str, _window: int, published: frozenset[str]) -> frozenset[str]:
-    expected, talks = _inventory(supported, published)
+def _ready(supported, index, _window, published) -> ReadyCollections:
+    expected, talks, partial = _inventory(supported, published)
     if not expected:
-        return frozenset()
+        return ReadyCollections([], {})
     with requests.Session() as session:
         session.trust_env = False
         db = PassageGraph(session)
         chunks = db.published_chunks(list(expected.keys() - {_CONFERENCE}))
-        graph_ready = {source for source, ids in expected.items() if ids <= chunks.get(source, set())}
-        if _CONFERENCE in expected and talks <= db.published_talks():
-            graph_ready.add(_CONFERENCE)
-        return frozenset(source for source in graph_ready if _indexed(session, index, source, expected[source]))
+        ready, gaps = set(), {}
+        for source, ids in expected.items():
+            if source == _CONFERENCE:
+                if not talks <= db.published_talks():
+                    continue
+                covered = len(ids)
+            else:
+                covered = len(ids.intersection(chunks.get(source, ())))
+                if covered < len(ids) and source not in partial:
+                    continue
+            # Graph gaps do not remove matching passages from similarity search.
+            if _indexed(session, index, source, ids):
+                ready.add(source)
+                if covered < len(ids):
+                    gaps[source] = {"covered": covered, "total": len(ids)}
+        return ReadyCollections(ready, gaps)
 
 
-def ready_collections(supported: frozenset[str], index: str) -> frozenset[str]:
+def ready_collections(supported: frozenset[str], index: str) -> ReadyCollections:
     # Reuse one live inventory across the workspace and its search requests.
     with _CATALOG_LOCK:
         return _ready(supported, index, int(monotonic() // 15), _published())

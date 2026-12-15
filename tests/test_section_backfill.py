@@ -157,3 +157,59 @@ def test_conference_absolute_offsets_and_repeated_words(tmp_path, monkeypatch):
     assert source["start"] == offset and source["source"]["passage_order"] == 2
     assert source["source"] == locations.resolve(result, {"role": "normal"}, b.point)["source"]
     assert all(c.args == (b.point,) for c in point.call_args_list)
+
+
+def test_partial_graph_metadata_reaches_deferred_passages_without_new_nodes_or_vectors(monkeypatch):
+    corpus, _ = sample()
+    targets = list(section_plan.targets(corpus))
+    known, missing = targets
+    stores = MemoryStores(targets)
+    for point in stores.points.values():
+        point.pop("source_revision", None)
+    del stores.nodes[missing.point]
+    monkeypatch.setattr(stores.graph, "_read", lambda _, ids: [stores.nodes[i] for i in ids if i in stores.nodes])
+    assert stores.reconcile(targets, apply=False)["missing"] == 1
+    missing.graph_deferred = True
+    preview = stores.reconcile(targets, apply=False)
+    assert preview["passage_only"] == 1 and preview["payloads"] == 2 and preview["graph"] == 1
+    assert not preview["missing"] and not preview["vectors"] and not stores.writes
+    stores.points[missing.point]["text"] += " changed"
+    with pytest.raises(ValueError, match="mismatch"):
+        stores.reconcile(targets, apply=True)
+    assert not stores.writes
+    stores.points[missing.point]["text"] = missing.payload["text"]
+    assert stores.reconcile(targets, apply=True) == preview
+    assert stores.writes == ["graph", "payloads"] and set(stores.nodes) == {known.point}
+    assert stores.points[missing.point]["source_revision"] == known.metadata["source_revision"]
+    assert stores.reconcile(targets, apply=True)["unchanged"] == 2
+    del stores.points[missing.point]
+    assert stores.reconcile(targets, apply=False)["missing"] == 1
+
+
+def test_partial_backfill_uses_published_version_and_preserves_passage_boundaries(tmp_path, monkeypatch):
+    corpus, _ = sample()
+    queue = tmp_path / "queue"
+    root = tmp_path / "imports"
+    job, _ = migration.corpus_queue.enqueue(queue, corpus)
+    monkeypatch.setattr(migration.corpus_queue, "DEFAULT_QUEUE", queue)
+    monkeypatch.setattr(migration.corpus_queue, "GRAPH_EXPORTS", tmp_path / "exports")
+    monkeypatch.setenv("LDS_IMPORT_ROOT", str(root))
+    directory, = migration.import_store.register_prepared_jobs(root, queue)
+    (job / "graph.partial").touch()
+    (job / "embeddings.done").touch()
+    assert not list(migration.partial_sources([]))
+    export = migration.corpus_queue.graph_export(job.name)
+    export.parent.mkdir(parents=True)
+    export.write_text(json.dumps({"failed_chunks": [{"chunk_id": corpus["chunks"][1]["id"]}]}))
+    state = directory / "state.json"
+    record = json.loads(state.read_text())
+    migration.import_store.save_json(state, record | {
+        "neo4j": "partial", "neo4j_graph_version": migration.corpus_queue.graph_export_version(export)})
+    batch, = migration.partial_sources(["book-of-mormon"])
+    assert [t.graph_deferred for t in batch] == [False, True]
+    assert [t.point for t in batch] == [p["id"] for p in corpus["chunks"]]
+    assert not any(t.children for t in batch)
+    assert not list(migration.partial_sources(["old-testament"]))
+    export.write_text("{}")
+    with pytest.raises(ValueError, match="Published graph changed"):
+        list(migration.partial_sources([]))

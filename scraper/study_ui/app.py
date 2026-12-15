@@ -166,6 +166,7 @@ def workspace_data(request: Request, catalog: bool = True) -> dict:
         collections.update(source_catalog.imported_titles(ready))
     documents = library.searchable(user["username"]) if catalog else {}
     return {"mode": "live", "collections": collections, "collections_notice": notice,
+            "partial_graphs": source_catalog.partial_graphs(ready, collections),
             "documents": {key: doc["title"] for key, doc in documents.items()},
             "shared_documents": {key: doc["grant"]["owner"] for key, doc in documents.items() if "grant" in doc},
             "models": commentary.MODEL_OPTIONS, "default_model": commentary.default_model(), "example": None,
@@ -189,7 +190,7 @@ def _requested_sources(request: SearchRequest, user: dict) -> list[str]:
     return requested
 
 
-def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
+def _sources(request: SearchRequest, user: dict, *, partial_graphs=None) -> tuple[list[str], list[str]]:
     requested = _requested_sources(request, user)
     if _MODE == "sample":
         return requested, list(SAMPLE_COLLECTIONS) if request.follow_other_sources else requested
@@ -203,7 +204,10 @@ def _sources(request: SearchRequest, user: dict) -> tuple[list[str], list[str]]:
     selected = [key for key in requested if key in allowed]
     if "collections" in request.model_fields_set and len(selected) != len(requested):
         raise HTTPException(409, "A selected source is awaiting publication. Refresh the source list.")
-    return selected, allowed if request.follow_other_sources else selected
+    graph_scope = allowed if request.follow_other_sources else selected
+    if partial_graphs is not None:
+        partial_graphs.update(source_catalog.partial_graphs(ready, graph_scope if request.expand else selected))
+    return selected, graph_scope
 
 
 def _status(result: dict) -> str:
@@ -246,6 +250,8 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
         eligible = library.searchable(owner) if request.follow_other_sources else documents
         graph_documents = {key: doc for key, doc in eligible.items() if doc["graph_ready"]}
 
+    partial_graphs = {}
+
     def begin(selected, allowed):
         settings = request.model_dump(exclude={"question", "document_ids"})
         settings["model"] = request.model or commentary.default_model()
@@ -253,13 +259,15 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
             settings["documents"] = documents
         if graph_documents:
             settings["graph_documents"] = graph_documents
+        if partial_graphs:
+            settings["partial_graphs"] = partial_graphs
         settings.update(collections=selected, graph_collections=allowed if request.expand else [])
         if labels := source_catalog.imported_titles(selected + settings["graph_collections"]):
             settings["import_titles"] = labels
         return research.begin(owner, request.question, settings, role=user["role"])
 
     try:
-        selected, allowed = _sources(request, user)
+        selected, allowed = _sources(request, user, partial_graphs=partial_graphs)
         if _MODE == "sample":
             result, hits = _search(request.model_copy(update={"collections": selected})), []
             if not stream:

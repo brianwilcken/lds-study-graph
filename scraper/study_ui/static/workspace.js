@@ -452,6 +452,10 @@ const researchStatuses = {
   partial: "Partial results", stopped: "Exploration stopped", failed: "Failed", interrupted: "Interrupted",
 };
 
+function graphCoverage({ covered, total }) {
+  return covered.toLocaleString() + " of " + total.toLocaleString() + " passages";
+}
+
 function historyRow(session) {
   const row = element("details", "", "history-row");
   const entry = element("div", "", "history-entry");
@@ -474,6 +478,8 @@ function historyRow(session) {
     ["Sources", [names(settings.collections), ...Object.values(settings.documents || {}).map(
       (doc) => (doc.grant ? "Shared by " + doc.grant.owner : "My library") + " · " + doc.title)].filter(Boolean).join(", ") || "None available"],
     ["Graph", graph],
+    ...(settings.partial_graphs ? [["Partial graph coverage", Object.entries(settings.partial_graphs)
+      .map(([key, coverage]) => names([key]) + " · " + graphCoverage(coverage)).join(" / ")]] : []),
     ...(settings.graph_documents ? [["Library graph scope",
       Object.values(settings.graph_documents).map((doc) => doc.title).join(", ")]] : []),
     ["Effort", settings.effort],
@@ -1516,7 +1522,16 @@ function renderSources(workspace) {
       input.value = id;
       input.checked = previous.get(id) ?? (kind === "collection");
       inputs.push(input);
-      label.append(input, document.createTextNode(name));
+      const text = element("span", name);
+      const coverage = kind === "collection" && workspace.partial_graphs?.[id];
+      if (coverage) {
+        const detail = element("small", "Partial graph · " + graphCoverage(coverage), "source-coverage");
+        const missing = coverage.total - coverage.covered;
+        label.title = "All passages are searchable. " + missing.toLocaleString() +
+          (missing === 1 ? " passage lacks" : " passages lack") + " graph data.";
+        text.append(detail);
+      }
+      label.append(input, text);
       return label;
     });
     if (documents.length || imports.length) {

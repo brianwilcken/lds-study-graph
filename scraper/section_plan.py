@@ -21,6 +21,7 @@ class Target:
     metadata: dict
     children: list[dict] = field(default_factory=list)
     talk_passages: list[str] | None = None
+    graph_deferred: bool = False
 
     @property
     def owner(self):

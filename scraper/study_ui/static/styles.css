@@ -99,6 +99,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 #source-filters:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .source-option { display: flex; align-items: center; gap: 8px; color: #e3ece6; font-size: 13px; margin-bottom: 10px; cursor: pointer; }
 .source-option { overflow-wrap: anywhere; }
+.source-coverage { display: block; margin-top: 3px; color: #ffdb9e; font-size: 12px; line-height: 1.35; }
 .source-option input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: #dcead7; }
 .source-heading {
   display: flex; justify-content: space-between; align-items: baseline; gap: 4px; width: 100%;

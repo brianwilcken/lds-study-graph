@@ -135,12 +135,13 @@ class Stores:
         counts = Counter()
         for t in batch:
             key = t.owner if conference else t.point
-            if key not in nodes or t.point not in points:
+            passage_only = t.graph_deferred and not conference and not t.children and key not in nodes
+            if (key not in nodes and not passage_only) or t.point not in points:
                 counts["missing"] += 1
                 if details:
                     print("missing", t.point)
                 continue
-            node = nodes[key]
+            node = nodes.get(key)
             current = points[t.point]
             _verify(current, t, t.payload["text"])
             if current.get("chunk_id") != t.payload["chunk_id"]:
@@ -155,7 +156,9 @@ class Stores:
                 metadata = metadata | {"content_hash": index_qdrant.payload_digest(t.payload)}
             if not _matches(current, metadata):
                 changes[t.point] = metadata
-            if conference:
+            if passage_only:
+                counts["passage_only"] += 1
+            elif conference:
                 fields = {k: v for k, v in t.metadata.items() if k in SECTION_FIELDS}
                 fields["passage_ids"] = t.talk_passages
                 if not _matches(node["payload"], fields):
@@ -217,8 +220,39 @@ def _load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def partial_sources(selected):
+    """Attach revision and order to legacy passages without splitting or re-extracting."""
+    for _, record in import_store.records(import_store.import_root()):
+        job = record.get("corpus_job")
+        if not job or record.get("neo4j") != "partial":
+            continue
+        directory = corpus_queue.DEFAULT_QUEUE / "jobs" / job
+        if (corpus_queue.stage_status(directory, "graph") != "partial"
+                or corpus_queue.stage_status(directory, "embeddings") != "done"):
+            continue
+        corpus = _load(directory / "corpus.json")
+        if selected and not any(d["collection"] in selected for d in corpus["documents"]):
+            continue
+        corpus_queue.validate_corpus(corpus)
+        if any(d["collection"] == "personal" for d in corpus["documents"]):
+            raise ValueError("Private sources must be read from the live library registry")
+        export = corpus_queue.graph_export(job)
+        if record.get("neo4j_graph_version") != corpus_queue.graph_export_version(export):
+            raise ValueError(f"Published graph changed for {job[:12]}")
+        deferred = {row["chunk_id"] for row in _load(export)["failed_chunks"]}
+        # Use immutable passage boundaries. Unknown section boundaries stay
+        # unknown and Delve limits local context to verified neighbors.
+        targets = list(section_plan.targets(corpus, record={"sha256": record.get("sha256")}, collections=selected))
+        for target in targets:
+            target.graph_deferred = target.point in deferred
+        yield targets
+
+
 def sources(args):
     selected = args.collection
+    if args.partial_only:
+        yield from partial_sources(selected)
+        return
     if args.talks:
         yield section_plan.talks(args.talks)
         return
@@ -307,6 +341,7 @@ def main():
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--corpus", type=Path, help="One published central snapshot")
     inputs.add_argument("--talks", type=Path, help="Raw conference talks")
+    inputs.add_argument("--partial-only", action="store_true", help="Update metadata for published partial graphs")
     parser.add_argument("--structured", type=Path, help="Reparsed version of --corpus with identical wording")
     parser.add_argument("--collection", action="append", help="Limit by collection, repeatable")
     parser.add_argument("--all-workers", action="store_true", help="Use all compatible cluster embedding hosts for splits")
@@ -332,7 +367,7 @@ def main():
         parser.exit(1, f"Section backfill stopped. {exc}\n")
     for name, counts in sorted(totals.items()):
         print(name, " ".join(f"{k}={counts[k]}" for k in
-                            ("affected", "unchanged", "missing", "split", "vectors", "payloads", "graph")))
+                            ("affected", "unchanged", "missing", "split", "vectors", "payloads", "graph", "passage_only")))
     if any(c["missing"] for c in totals.values()):
         parser.exit(1, "Missing published targets were skipped. Check both indexes.\n")
 

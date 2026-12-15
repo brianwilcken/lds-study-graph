@@ -464,8 +464,12 @@ the local Compose service. The **Imports** page shows saved passage counts
 and percentages for graph extraction and Qdrant, including reused work.
 It also shows the status of Neo4j publication. If graph extraction is **Partial**,
 use **Publish saved graph** in the import row to load the available work into
-Neo4j. This action also works while the queues are paused. **Retry missing
-passages** reuses the extraction checkpoint. Use **Retry** for a failed stage.
+Neo4j. This action also works while the queues are paused. Once all expected
+passages are indexed, the published source is selectable with a **Partial
+graph** label. Coverage counts distinct expected passage IDs present in
+Neo4j. Passages missing from the graph remain available in Qdrant. The
+optional **Retry missing passages** action reuses the extraction checkpoint.
+Use **Retry** for a failed stage.
 Saved passages, OCR pages, speech segments, graph results, and embeddings are
 reused where available.
 
@@ -516,6 +520,21 @@ section decisions. It leaves uncertain sections unknown and runs no new
 OCR or model-based heading recovery. It defers unfinished imports. Run
 it again when their publication completes. Only attached, published
 library documents are eligible.
+
+For older central imports with **Partial graph** coverage, run the
+metadata-only backfill after publishing the saved graph. This mode verifies
+the published export version and preserves the original passage boundaries.
+It records revision and order for Delve even when a passage has no graph
+entry. Only IDs listed as deferred in that export may lack a Neo4j target.
+The command never creates missing graph entries or requests new vectors.
+
+```bash
+.venv/bin/python -m scraper.backfill_sections --partial-only --dry-run
+.venv/bin/python -m scraper.backfill_sections --partial-only --apply
+```
+
+The `passage_only` count records those expected graph gaps. Investigate
+any nonzero `missing` count separately.
 
 Unchanged passages keep their IDs and vectors. For a split, the existing
 embedding pipeline indexes the new pieces in a hidden state. Neo4j links
