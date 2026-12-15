@@ -190,7 +190,7 @@ function renderEvidence(box, inputs) {
     detail.append(wording(p));
     if (p.url) detail.append(sourceLink(p));
     renderPaths(detail, row.paths);
-    refs.set(row.number, detail);
+    refs.set(row.number, {detail, title: p.title});
   }
   for (const pin of inputs.pins.filter(p => p.omitted)) {
     box.append(element("p", "Omitted for this run · " + pin.citation.locator + " · " + pin.citation.chunk_id));
@@ -302,12 +302,15 @@ function showFindings(box, findings, refs) {
     const line = element("p", f.text + " ", "book-finding");
     box.append(element("strong", f.kind[0].toUpperCase() + f.kind.slice(1)), line);
     for (const n of f.citations) {
-      line.append(bookAction("[" + n + "]", () => {
-        const detail = refs.get(n);
+      const ref = refs.get(n);
+      if (!ref) continue;
+      const {detail, title} = ref;
+      const button = bookAction("[" + n + "]", () => {
         detail.open = true;
         detail.firstChild.focus();
         detail.scrollIntoView({block: "center"});
-      }));
+      });
+      line.append(citationTooltip(button, title));
     }
   }
 }

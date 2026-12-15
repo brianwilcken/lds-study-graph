@@ -45,6 +45,7 @@ def test_preview_download_and_history(workspace, width):
         page.check(".pub-figure > label input")
         page.click(".pub-show")
         page.wait_for_selector(".pub-paper img")
+        assert page.locator(".pub-paper .pub-ref").first.get_attribute("title") == first["title"]
         assert "WITHHELD" not in page.inner_text(".pub-paper")
         assert page.locator(".pub-paper img").evaluate("n=>n.naturalWidth") == 2400
         assert page.locator(".publication").evaluate("n=>n.scrollWidth <= n.clientWidth+1")

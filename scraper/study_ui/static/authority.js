@@ -93,6 +93,7 @@ function hpCapacity(box, row, roster) {
 function hpResult(box, data, current) {
   const roster = data.registry;
   const entries = new Map();
+  const titles = new Map(data.records.map(r => [r.number, r.title]));
   const cite = (parent, numbers) => {
     for (const n of numbers.filter(Boolean)) {
       const button = element("button", "[" + n + "]", "hp-reference");
@@ -104,7 +105,7 @@ function hpResult(box, data, current) {
         target.open = true;
         peerFocus(target);
       };
-      parent.append(button);
+      parent.append(citationTooltip(button, titles.get(n)));
     }
   };
   box.replaceChildren(element("h3", [authorityModes[data.mode], data.as_of, peerDate(data.created)].filter(Boolean).join(" · ")),

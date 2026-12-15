@@ -55,6 +55,7 @@ def test_notebook_and_citation_navigation(workspace, monkeypatch):
         page.click('button:has-text("Synthesize findings")')
         page.click('button:has-text("Preview evidence")')
         page.click('button:has-text("Generate synthesis")')
+        assert page.locator('#book-history .book-finding button').first.get_attribute("title") == p["title"]
         page.click('#book-history .book-finding button')
         page.wait_for_selector('#book-history details[open] blockquote')
         assert "Teach patiently." in page.inner_text("#book-history")

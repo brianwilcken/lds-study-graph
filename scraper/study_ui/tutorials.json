@@ -86,7 +86,7 @@
         "state": "first",
         "target": "#research-tree",
         "title": "Keep both questions",
-        "text": "The selected branch holds the follow-up. Original Ask takes you back to the first question and its evidence."
+        "text": "Leave the next follow-up blank to continue this branch’s question. Select Original Ask to return to the first question and its evidence."
       },
       {
         "id": "decision",
@@ -161,7 +161,7 @@
         "state": "first",
         "target": "#research-tree",
         "title": "Keep both questions",
-        "text": "The selected branch holds the follow-up. Original Ask takes you back to the first question and its evidence."
+        "text": "Leave the next follow-up blank to continue this branch’s question. Select Original Ask to return to the first question and its evidence."
       }
     ]
   },

@@ -419,7 +419,7 @@ function renderMatches(session, numbers) {
       if (numbers.has(hit.via)) {
         const via = element("button", "via passage " + numbers.get(hit.via), "button quiet compact");
         via.onclick = () => byId("saved-passage-" + hit.via)?.focus();
-        badge.append(" ", via);
+        badge.append(" ", citationTooltip(via, passages.get(hit.via)?.title));
       }
       paths.append(badge);
     }
@@ -552,6 +552,7 @@ function renderBranch(session) {
     if (full) {
       const quote = card.querySelector("blockquote");
       quote.id = "saved-passage-" + passage.id;
+      quote.dataset.citationTitle = passage.title || start.title;
       quote.tabIndex = -1;
       card.append(element("p", (session.included.includes(passage.id) ? "Included" : "Excluded") +
         (session.search.decisions[passage.id] ? " · " + assessment(session.search.decisions[passage.id]) : " · Corrected edition"), "dialog-note"));

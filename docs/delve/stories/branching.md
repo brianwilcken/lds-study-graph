@@ -13,8 +13,9 @@ without changing my previous results.
 
 - From a direct or graph-derived passage, create and reopen a child with the exact span,
   parent revision, questions, included and excluded evidence, graph, overrides, commentary
-  reference, model and source settings. Show the original question at every depth. A follow-up
-  takes priority in its own branch.
+  reference, model and source settings. Show the original question at every depth. A blank
+  follow-up continues the immediate parent’s question. An explicit follow-up sets the
+  question for the new branch and the default for its children.
 - Create two siblings and a grandchild. Navigate among them and the root in an ordered tree.
   Later edits leave the snapshots intact. This increment saves the starting point and context.
   Mark retrieval as pending until explicitly run.

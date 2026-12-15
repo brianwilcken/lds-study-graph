@@ -114,7 +114,7 @@ function versionView(version, other, current) {
     for (const id of item.citations) {
       const button = element("button", String(answer.evidence_ids.indexOf(id) + 1), "citation");
       button.onclick = () => source.replaceChildren(wording(lookup.get(id)));
-      line.append(button);
+      line.append(citationTooltip(button, lookup.get(id)?.title));
     }
     box.append(line, source);
   }

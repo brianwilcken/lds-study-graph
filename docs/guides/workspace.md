@@ -214,8 +214,10 @@ With an elevated account, choose **Explore** in the sidebar or on the
 **Stop exploration** keeps the results so far, including completed batches in
 the current hop, and starts the cited answer. The same Gemma model ranks the
 connections and writes commentary. Each paragraph appears after its citation
-numbers resolve to displayed passages. Read the linked excerpts to check the
-claims. If commentary fails, the passages and graph remain available.
+numbers resolve to displayed passages. Hover over a citation number in Ask,
+History, or Delve to see the passage title. Select the number to read the
+excerpt and check the claim. If commentary fails, the passages and graph
+remain available.
 
 See the [design and evaluation questions](../retrieval/agentic-retrieval.md) and the
 [pilot results and reproduction commands](../retrieval/evaluation.md).
@@ -358,8 +360,8 @@ routes, including zero matches and outages.
    brother of Jared building barges. What did each do when the Lord gave a
    difficult command? Give a separate cited paragraph for each example.”
    Wait for commentary to finish.
-2. Note the model, paragraph order, and two citation numbers. Open each
-   citation and note the passage title and wording.
+2. Note the model, paragraph order, and two citation numbers. Hover over
+   each number, then open it and check that the tooltip matches the passage title.
 3. Sign out and back in. Choose **History** and **Open answer** for the
    question. Compare the commentary and model with the original.
 4. Select each numbered citation in **Saved commentary**. Confirm that
@@ -790,10 +792,11 @@ boundaries and revocation during a lookup, run
    branch with “What role does patience play?” Both children should
    appear under the original question in creation order.
 5. Return to the first child and choose **Delve** under an inherited
-   passage. Leave the follow-up blank. The grandchild should use the
-   original Ask question. Reload the page, then navigate to its parent,
-   sibling branch and root. Check that each starting quotation and
-   follow-up stays with its own branch.
+   passage. Leave the follow-up blank. The grandchild should continue
+   the first child’s question. Check **Branch settings and inherited
+   evidence** for the original Ask and the parent question. Reload the
+   page and verify that the grandchild still shows the inherited question.
+   Select **Original Ask** to start another branch from the root.
 
 Branches live inside the original **History** entry. Saving or reopening
 a branch makes no search or inference request. The reader saves the

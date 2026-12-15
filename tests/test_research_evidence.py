@@ -636,7 +636,8 @@ def test_delve_tree_freezes_the_launching_revision_and_reopens_offline(sources, 
         edge = next(e["id"] for e in root["result"]["graph"]["edges"] if e["id"].startswith("relationship-"))
         grand = create({"parent_id": first["branch_id"], "parent_revision_id": first["revision_id"],
                         "passage_id": "z", "edge_id": edge, "follow_up": "  "})
-        assert grand["question"] == QUESTION and grand["follow_up"] is None
+        assert grand["question"] == first["question"] and grand["follow_up"] is None
+        assert grand["original_question"] == QUESTION
         assert grand["parent_question"] == first["question"] and grand["context_window"] == 5
         assert grand["start"]["quote"] == "faith" and grand["start"]["source"]["start"] == 30
         assert grand["snapshot_id"] == first["snapshot_id"] == second["snapshot_id"]
@@ -679,6 +680,7 @@ def test_delve_preserves_overrides_and_rejects_another_session_as_parent(sources
         request = {"passage_id": "z", "edge_id": mention["id"], "parent_revision_id": root["revision_id"]}
         child = browser.post(first + "/branches", headers=HEADERS, json=request).json()
         saved = browser.get(first + "/branches/" + child["branch_id"]).json()
+        assert saved["question"] == saved["original_question"] == QUESTION
         assert saved["start"]["quote"] == "faith" and saved["start"]["source"]["end"] == 35
         assert saved["settings"]["follow_other_sources"] and saved["overrides"] == {"context_window": 4}
         assert saved["context_window"] == 4
@@ -1225,6 +1227,8 @@ def test_delve_exact_graph_span_context_and_citation_alone(investigation, discus
     child, revision = state["launch"](parent_id=saved["branch_id"], parent_revision_id=data["revision_id"],
                                       passage_id=seed)
     assert browser.post(child + "/run", headers=HEADERS, json=revision).is_success
+    assert state["prompts"][-1]["question"] == follow
+    assert state["prompts"][-1]["original_question"] == state["question"]
     assert "Other passages qualify" not in str(state["prompts"][-1])
     assert browser.get(path).json() == saved
 

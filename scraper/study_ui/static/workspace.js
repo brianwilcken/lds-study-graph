@@ -29,6 +29,14 @@ function element(tag, text, className) {
   return item;
 }
 
+function citationTooltip(control, title) {
+  if (title) {
+    control.title = title;
+    control.setAttribute("aria-description", title);
+  }
+  return control;
+}
+
 function sourceLink(passage) {
   if (!passage.url) return element("span", passage.title);
   const link = element("a", passage.title + " ↗");
@@ -180,7 +188,7 @@ function appendExplanation(item, numbers) {
     const citation = element("a", String(number), "citation");
     citation.href = "#passage-" + sourceId;
     citation.setAttribute("aria-label", `Go to supporting passage ${number}`);
-    paragraph.append(citation);
+    paragraph.append(citationTooltip(citation, byId("passage-" + sourceId)?.dataset.citationTitle));
   }
   byId("explanation").append(paragraph);
 }
@@ -279,6 +287,7 @@ function passageLocation(session, passage, edgeId, parent) {
 function passageCard(passage, number, saved = false, session = liveSession, parent) {
   const card = element("article", "", "passage");
   card.id = (saved ? "saved-passage-" : "passage-") + passage.id;
+  card.dataset.citationTitle = passage.title || "";
   const top = element("div", "", "passage-top");
   const heading = element("h3");
   heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
@@ -374,10 +383,10 @@ function renderResult(result, append = false) {
   empty.hidden = resultTotal > 0;
   empty.textContent = "No matching passages in the selected sources.";
   showGraphEmpty("ask", result);
-  if (!append) renderExplanation(result.explanation, numbers, "", mode === "sample" ? count : "");
   for (const passage of result.passages.slice(passages.childElementCount)) {
     passages.append(passageCard(passage, numbers.get(passage.id)));
   }
+  if (!append) renderExplanation(result.explanation, numbers, "", mode === "sample" ? count : "");
   renderGraph("ask", result.graph);
   showView();
   return numbers;
@@ -551,7 +560,7 @@ function savedCitation(id, number) {
     passage.focus({ preventScroll: true });
     passage.scrollIntoView({ block: "start" });
   });
-  return citation;
+  return citationTooltip(citation, passage.dataset.citationTitle);
 }
 
 function renderSavedCommentary(session, numbers) {
@@ -646,7 +655,7 @@ function renderSavedConnections(result, numbers, session) {
         link.dataset.support = pid;
         link.type = "button";
         link.addEventListener("click", () => target.focus());
-        support.append(link);
+        support.append(citationTooltip(link, passage?.title));
       }
     }
   }

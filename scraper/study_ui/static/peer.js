@@ -126,17 +126,19 @@ function peerItem(item, review) {
   const quotes = new Map();
   const cite = (row, id) => {
     const ref = quotes.get(id);
-    if (ref) row.append(" ", peerAction("[" + ref.number + "]", () => {
+    if (!ref) return;
+    const button = peerAction("[" + ref.number + "]", () => {
       ref.box.open = true;
       peerFocus(ref.box);
-    }));
+    });
+    row.append(" ", citationTooltip(button, ref.title));
   };
   for (const [index, passage] of item.passages.entries()) {
     const box = element("details");
     box.append(element("summary", "[" + (index + 1) + "] " + passage.title), wording(passage));
     if (review) peerDiscussion(box, review, {key: item.key, kind: "passage", id: passage.id}, "passage " + (index + 1));
     box.open = Boolean(box.querySelector(".peer-thread[open]"));
-    quotes.set(passage.id, {box, number: index + 1});
+    quotes.set(passage.id, {box, number: index + 1, title: passage.title});
   }
   for (const [i, para] of item.paragraphs.entries()) {
     const kind = item.kind === "branch" ? "paragraph" : "claim";

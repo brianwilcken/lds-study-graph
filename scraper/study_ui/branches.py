@@ -343,7 +343,7 @@ def create(db, session_id, user, data, root=None):
          created_at, follow_up, question, start, context_window, counterarguments)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (session_id, branch_id, revision_id, data.parent_id, data.parent_revision_id, parent["question"],
-          snapshot_id, audit.now(), data.follow_up or None, data.follow_up or snapshot["original_question"],
+          snapshot_id, audit.now(), data.follow_up or None, data.follow_up or parent["question"],
           json.dumps(start, ensure_ascii=False), window, data.counterarguments))
     _save_settings(db, branch_id, revision_id, retrieval)
     return {"session_id": session_id, "branch_id": branch_id, "revision_id": revision_id, "status": "pending"}

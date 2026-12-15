@@ -32,6 +32,7 @@ def test_source_trail(workspace):
         page.click(".hp-controls .primary")
         page.click(".hp-trace > summary")
         page.click(".hp-reference")
+        assert page.locator(".hp-reference").first.get_attribute("title") == p["title"]
         assert "Teach patiently" in page.inner_text(".hp-entry[open] blockquote")
         page.locator(".hp-controls select").first.select_option("historical")
         page.fill(".hp-controls input", "1843")

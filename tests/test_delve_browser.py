@@ -1,4 +1,4 @@
-"""Browser regression for a lost Delve acknowledgment and a temporary progress outage."""
+"""Browser checks for Ask and Delve, including interrupted progress updates."""
 import asyncio
 import json
 import os
@@ -9,6 +9,40 @@ import pytest
 
 from scraper.study_ui import delve_run, research, tutorials
 from test_study_auth import PASSWORD, workspace
+
+
+@pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")
+def test_streamed_citation_titles_follow_the_passage_ids(workspace):
+    from playwright.sync_api import expect, sync_playwright
+
+    passages = [{"id": key, "title": title, "quote": "An excerpt.", "origin": "search"}
+                for key, title in [("one", "Alma 32:34"), ("two", '“Faith” & <Hope>')]]
+    result = {"passages": passages, "graph": {"nodes": [], "edges": []}, "explanation": []}
+    paragraph = {"text": "Compare these passages.", "citations": ["two", "one"]}
+    updates = [{"type": "retrieval", "result": result},
+               {"type": "commentary_paragraph", "paragraph": paragraph},
+               {"type": "commentary", "explanation": [paragraph, {"text": "Again.", "citations": ["one"]}]}]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv("PONDER_CHROMIUM"))
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.route("**/api/search/stream", lambda route: route.fulfill(body="\n".join(map(json.dumps, updates))))
+        page.goto(workspace + "/login")
+        page.fill("#username", "reader")
+        page.fill("#password", PASSWORD)
+        page.click("#sign-in-form button")
+        page.click('button:has-text("Explore on my own")')
+        page.fill("#question", "Compare faith and hope.")
+        page.click("#ask-button")
+        links = page.locator("#explanation a.citation")
+        expect(links).to_have_text(["2", "1", "1"])
+        for link, passage in zip(links.all(), [passages[1], passages[0], passages[0]]):
+            link.hover()
+            expect(link).to_have_attribute("title", passage["title"])
+            expect(link).to_have_accessible_description(passage["title"])
+        links.first.click()
+        assert page.url.endswith("#passage-two")
+        browser.close()
 
 
 @pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")
@@ -73,6 +107,11 @@ def test_delve_reconnects_to_single_run(workspace, monkeypatch):
             assert len(starts) == 1
             assert page.inner_text("#saved-answer-heading") == "Delve commentary"
             assert example["commentary"]["paragraphs"][0]["text"][:32] in page.inner_text("#saved-answer")
+            citation = page.locator("#saved-paragraphs .citation").first
+            assert citation.get_attribute("title") == recording["passages"][recording["seed"]]["title"]
+            citation.click()
+            page.click("#branch-start .citation-return")
+            assert citation.evaluate("el => el === document.activeElement")
             assert "could not complete" not in page.inner_text("body")
             assert not errors, errors
         finally:

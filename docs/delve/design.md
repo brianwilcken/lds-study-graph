@@ -208,9 +208,11 @@ created forks untouched.
 
 **Questions 10–14**
 
-The original Ask question remains the default at every depth. An optional
-follow-up takes priority within the new branch. Retain the original question
-as context and show both questions to the researcher.
+When the follow-up is blank, copy the immediate parent’s active question
+into the new branch. At the root this is the original Ask. A new follow-up
+becomes the active question for that branch and the default for its children.
+Keep the original Ask visible and supply it as background for commentary.
+Reopening a branch preserves the question saved at creation.
 
 | Starting point | Retrieval behavior |
 | --- | --- |

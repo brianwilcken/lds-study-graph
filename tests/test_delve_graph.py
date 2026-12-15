@@ -139,6 +139,22 @@ def study(research_db, monkeypatch):
         yield study
 
 
+def test_blank_follow_up_continues_the_nearest_question_across_graph_branches(study):
+    question = "How was Jacob taught?"
+    parent = study.create(passage_id="first", follow_up=question)
+    entity_branch = study.create(parent, entity_id="entity-one")
+    claim = study.create(entity_branch, edge_id="relationship-one", follow_up="")
+    for branch in (entity_branch, claim):
+        saved = study.branch(branch)
+        assert saved["question"] == saved["parent_question"] == question
+        assert saved["follow_up"] is None
+        assert saved["original_question"] == "How did the teachers teach?"
+    redirected = study.create(claim, passage_id="first", follow_up="Who was the teacher?")
+    descendant = study.create(redirected, passage_id="second")
+    assert study.branch(descendant)["question"] == "Who was the teacher?"
+    assert study.branch(claim)["question"] == question
+
+
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])
 def test_entity_selects_exact_identity_then_maps_excerpts(study, effort):
     parent = study.create(passage_id="first", follow_up="Earlier question")

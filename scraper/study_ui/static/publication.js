@@ -141,6 +141,7 @@ function pubSelection(view) {
 function pubPreview(box, result, save, retained) {
   const notes = result.sections.some(s => s.key === "citations");
   const refs = new Map();
+  const titles = new Map(result.works.map(work => [work.key, work.title]));
   box.replaceChildren(element("h3", save ? "Publication preview" : "Export record"),
     element("p", result.style + " · " + result.citations.length +
       (result.citations.length === 1 ? " citation · " : " citations · ") + result.works.length +
@@ -158,7 +159,7 @@ function pubPreview(box, result, save, retained) {
     const saved = retained?.find(r => r.number === ref.number);
     if (saved) row.append(element("blockquote", saved.quote), element("p",
       [saved.title, saved.revision, saved.chunk, saved.sha256].filter(Boolean).join(" · "), "passage-meta"));
-    refs.set(ref.number, row);
+    refs.set(ref.number, {row, title: titles.get(ref.key) || saved?.title || ref.locator});
   }
   const page = element("article", "", "pub-paper");
   box.append(page);
@@ -185,15 +186,16 @@ function pubPreview(box, result, save, retained) {
       line.append(p);
       if (b.url) hpLink(line, "Open source", b.url);
       if (notes) for (const n of b.citations) {
+        const ref = refs.get(n);
+        if (!ref) continue;
         const button = element("button", "[" + n + "]", "pub-ref");
         button.type = "button";
         button.onclick = () => {
           editions.open = true;
-          const row = refs.get(n);
-          row.open = true;
-          peerFocus(row);
+          ref.row.open = true;
+          peerFocus(ref.row);
         };
-        p.append(" ", button);
+        p.append(" ", citationTooltip(button, ref.title));
       }
       page.append(line);
     }

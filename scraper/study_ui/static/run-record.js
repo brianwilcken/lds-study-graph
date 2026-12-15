@@ -94,7 +94,9 @@ function renderRunRecord(session, numbers) {
     } else {
       add("No confirmed commentary input for this passage.");
     }
-    container.append(lines, action("Go to passage " + numbers.get(pid), () => byId("saved-passage-" + pid).focus()));
+    const target = byId("saved-passage-" + pid);
+    const jump = action("Go to passage " + numbers.get(pid), () => target.focus());
+    container.append(lines, citationTooltip(jump, target.dataset.citationTitle));
     for (const row of cited) {
       container.append(action("Cited in paragraph " + row.paragraph, () => {
         byId("saved-paragraphs").children[row.paragraph - 1]?.focus();
