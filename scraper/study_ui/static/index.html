@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#16372d">
-  <meta name="description" content="An independent study tool for Latter-day Saint scriptures, general conference talks, and Church history.">
-  <title>Scripture Study Graph</title>
+  <meta name="description" content="PONDER Restoration Studies is an independent research workspace for Latter-day Saint scripture, general conference talks, and Church history.">
+  <title>PONDER Restoration Studies</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js"></script>
@@ -17,7 +17,7 @@
     <aside class="sidebar">
       <a href="#ask" class="brand">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>Scripture Study Graph</span>
+        <span class="wordmark">PONDER <span>Restoration Studies</span></span>
       </a>
       <nav class="navigation" aria-label="Workspace">
         <a href="#ask" class="nav-link" data-view="ask" aria-current="page">
@@ -30,7 +30,7 @@
           <span class="nav-icon icon-library" aria-hidden="true"></span>My library
         </a>
         <a href="#graph" id="graph-nav" class="nav-link" data-view="graph" hidden>
-          <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Graph</span>
+          <span class="nav-icon icon-network" aria-hidden="true"></span><span id="graph-nav-label">Explore</span>
         </a>
         <a href="#imports" id="imports-nav" class="nav-link" data-view="imports" hidden>
           <span class="nav-icon icon-import" aria-hidden="true">↓</span>Imports
@@ -133,7 +133,19 @@
         <section id="ask-view" aria-labelledby="ask-heading">
           <header class="page-heading">
             <h1 id="ask-heading">Ask the sources</h1>
-            <p>An independent study tool for Latter-day Saint scriptures, general conference talks, and Church history.</p>
+            <p>Search Latter-day Saint scripture, general conference talks, and Church history.</p>
+            <details class="research-method">
+              <summary>The PONDER research method</summary>
+              <p><em>Platform for Organizing and Navigating Documentary Evidence of the Restoration</em></p>
+              <ol>
+                <li><strong>Pose</strong> a question about the sources.</li>
+                <li><strong>Observe</strong> the wording of each passage in context.</li>
+                <li><strong>Navigate</strong> connections among people, texts, and ideas.</li>
+                <li><strong>Delve</strong> into a source with a narrower question.</li>
+                <li><strong>Evaluate</strong> the evidence, its origins, and the limits of each interpretation.</li>
+                <li><strong>Record</strong> your findings, citations, and unresolved questions.</li>
+              </ol>
+            </details>
           </header>
 
           <form id="ask-form" class="composer">
@@ -201,7 +213,7 @@
                   <h2 id="connections-heading">Connections</h2>
                   <p class="count" id="graph-count"></p>
                 </div>
-                <a id="inspect-graph" class="button quiet compact" href="#graph" aria-label="Inspect search graph" hidden>Inspect <span aria-hidden="true">↗</span></a>
+                <a id="inspect-graph" class="button quiet compact" href="#graph" aria-label="Explore search graph" hidden>Explore <span aria-hidden="true">↗</span></a>
               </div>
               <div class="graph-body">
                 <div id="ask-graph" class="graph-canvas" aria-label="Graph of related sources and topics"></div>
@@ -220,7 +232,7 @@
 
         <section id="graph-view" aria-labelledby="graph-heading" hidden>
           <header class="page-heading">
-            <h1 id="graph-heading">Graph editor</h1>
+            <h1 id="graph-heading">Explore connections</h1>
             <p>Inspect nodes, relationships, and the passages behind them.</p>
           </header>
           <div class="editor-grid">

@@ -1,4 +1,4 @@
-# Move Scripture Study Graph from Ceres to Jupiter
+# Move PONDER Restoration Studies from Ceres to Jupiter
 
 [Documentation](../README.md#operations)
 

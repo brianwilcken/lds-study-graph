@@ -882,6 +882,30 @@ Only statements for which the disputed date could change the speaker’s
 office receive an uncertainty warning about that conflict. This concludes
 the Historical Provenance policy interview.
 
+## Entry 075
+
+**December 14, 2026 · Project identity and research method**
+
+The researcher adopted **PONDER Restoration Studies** as the working
+name of the independent project. PONDER stands for *Platform for Organizing
+and Navigating Documentary Evidence of the Restoration*. Use the full name
+on first reference in publications. Trademark clearance remains open
+before public release.
+
+The [six-step research method](../../README.md#the-ponder-research-method)
+is a proposal for the methods section of the eventual paper. For example,
+a researcher might **Pose** a question about eternal law, **Observe** the
+wording of a John Taylor passage, **Navigate** to related discourses,
+**Delve** into what Taylor meant by law, **Evaluate** whether the text
+supports a claim about who established that law, and **Record** the
+citations and any uncertainty. The [Ask pilot](../retrieval/evaluation.md)
+motivates this example. The method's effectiveness remains to be tested.
+
+Use **Ask** for initiating an inquiry, **Explore** for navigating the
+graph, **Delve** for branching from evidence, **Synthesize** for combining
+findings, and **Publish** for preparing scholarly work. The
+[story checklist](stories/README.md) tracks which features are available.
+
 ## Running bibliography
 
 All online sources were consulted on **December 13, 2026**. Claims C01–C10

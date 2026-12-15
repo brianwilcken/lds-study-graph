@@ -1,11 +1,32 @@
-# Scripture Study Graph
+# PONDER
 
-An independent study tool for Latter-day Saint scriptures, general conference
-talks, and Church history. Search passages, follow connections through the
-knowledge graph, and check answers against the cited excerpts.
+## Restoration Studies
+
+*Platform for Organizing and Navigating Documentary Evidence of the Restoration*
+
+PONDER Restoration Studies is an independent research workspace for
+Latter-day Saint scripture, general conference talks, and Church history.
+Search across collections, read passages in context, and trace a claim
+back to the evidence behind it.
 
 [Documentation](docs/README.md) · [Workspace](docs/guides/workspace.md) ·
 [Operations](docs/README.md#operations) · [Delve research](docs/README.md#delve)
+
+## The PONDER research method
+
+| Step | Research question |
+| --- | --- |
+| **Pose** | What question am I trying to answer? |
+| **Observe** | What does the passage say in its original context? |
+| **Navigate** | Which people, texts, and ideas connect to it? |
+| **Delve** | Which connection warrants a separate line of inquiry? |
+| **Evaluate** | How do authorship, date, and competing readings affect what I can conclude? |
+| **Record** | Which findings, citations, and open questions should I preserve? |
+
+Start with **Ask**, follow connections in **Explore** with an elevated
+account, or use **Delve** to save a branch from a passage. Branch retrieval
+is pending. The [implementation checklist](docs/delve/stories/README.md)
+tracks the remaining work, including **Synthesize** and **Publish**.
 
 ## Setup
 

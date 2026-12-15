@@ -64,7 +64,10 @@ def test_http_permissions_for_anonymous_normal_and_elevated(workspace):
     with requests.Session() as browser:
         landing = browser.get(workspace, allow_redirects=False, timeout=3)
         assert landing.status_code == 303 and landing.headers["Location"] == "/login"
-        assert "Sign in" in browser.get(workspace + "/login", timeout=3).text
+        sign_in = browser.get(workspace + "/login", timeout=3).text
+        assert "<title>Sign in | PONDER Restoration Studies</title>" in sign_in
+        expansion = "Platform for Organizing and Navigating Documentary Evidence of the Restoration"
+        assert expansion in sign_in
         assert browser.get(workspace + "/assets/login.js", timeout=3).ok
         assert browser.get(workspace + "/assets/index.html", timeout=3).status_code == 401
         assert browser.get(workspace + "/api/workspace", timeout=3).status_code == 401
@@ -72,7 +75,13 @@ def test_http_permissions_for_anonymous_normal_and_elevated(workspace):
         assert login(browser, workspace, "Reader", headers={}).status_code == 403
 
         assert login(browser, workspace, "Reader").status_code == 204
-        assert "Scripture Study Graph" in browser.get(workspace, timeout=3).text
+        home = browser.get(workspace, timeout=3).text
+        assert study_app.app.title == "PONDER Restoration Studies"
+        assert f"<title>{study_app.app.title}</title>" in home
+        assert expansion in home
+        steps = ("Pose", "Observe", "Navigate", "Delve", "Evaluate", "Record")
+        positions = [home.index(f"<li><strong>{step}</strong>") for step in steps]
+        assert positions == sorted(positions)
         catalog = browser.get(workspace + "/api/workspace", timeout=3).json()
         assert catalog["user"] == {"username": "reader", "role": "normal"}
         assert catalog["collections"] == {"book-of-mormon": "Book of Mormon"}

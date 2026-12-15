@@ -1,1 +1,1 @@
-"""Local research workspace for Scripture Study Graph."""
+"""Local research workspace for PONDER Restoration Studies."""

@@ -4,7 +4,8 @@
 
 **Research workspace design · December 13, 2026 · Main interview complete through Question 40**
 
-Delve lets a researcher select a passage, entity, or claim and investigate it
+Delve is the branching feature of [PONDER Restoration Studies](../../README.md#the-ponder-research-method).
+It lets a researcher select a passage, entity, or claim and investigate it
 while keeping the original question in view. The researcher can follow several
 lines of inquiry, change their mind about the evidence, and publish a synthesis
 that readers can trace back to the sources.

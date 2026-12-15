@@ -213,7 +213,7 @@ def logout(request: Request) -> Response:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Manage Scripture Study Graph accounts.")
+    parser = argparse.ArgumentParser(description="Manage PONDER Restoration Studies accounts.")
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("create", "set-password", "set-role", "remove"):
         options = commands.add_parser(command)

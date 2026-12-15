@@ -1,4 +1,9 @@
-# Scripture Study Graph documentation
+# PONDER Restoration Studies documentation
+
+*Platform for Organizing and Navigating Documentary Evidence of the Restoration*
+
+The [PONDER research method](../README.md#the-ponder-research-method)
+guides an investigation from the initial question to a record of the findings.
 
 Start with [installation and sample mode](../README.md#setup). Run commands
 from the repository root unless a guide specifies another location.

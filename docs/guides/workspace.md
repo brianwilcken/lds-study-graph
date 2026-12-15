@@ -1,6 +1,11 @@
-# Local research workspace
+# PONDER Restoration Studies workspace
 
 [Documentation](../README.md#guides)
+
+On the **Ask** page, open **The PONDER research method** for six prompts
+to guide your inquiry. You can revisit any step as the evidence changes.
+The existing `lds-study-graph` checkout, service names and account database
+remain in use.
 
 ## Start live search
 
@@ -73,7 +78,8 @@ sources. An elevated account can also explore central **Imported files**.
 The same document permissions apply to both account roles.
 
 Ask shows the current hop, completed batches, active workers and new evidence.
-Select a connection to inspect its supporting passages with an elevated account.
+With an elevated account, choose **Explore** in the sidebar or on the
+**Connections** card. Select a connection to inspect its supporting passages.
 **Stop exploration** keeps the results so far, including completed batches in
 the current hop, and starts the cited answer. The same Gemma model ranks the
 connections and writes commentary. Each paragraph appears after its citation
@@ -442,7 +448,7 @@ previous downloads or erase separate backups.
    can affect which connections appear.
 4. Select just your manuscript. Repeat with exploration into other sources
    off, then on. Only the second search can bring in scripture. In the
-   elevated account's **Graph** inspector, check the labels, counts and
+   elevated account's **Explore** view, check the labels, counts and
    evidence links. Reopen the saved graph in **History**.
 5. Alternate between the two accounts and repeat to check isolation when
    the central catalog is cached. An earlier graph keeps the evidence

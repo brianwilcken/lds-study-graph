@@ -51,7 +51,7 @@ async def lifespan(_: FastAPI):
         await cleaner
 
 
-app = FastAPI(title="Scripture Study Graph", lifespan=lifespan)
+app = FastAPI(title="PONDER Restoration Studies", lifespan=lifespan)
 app.middleware("http")(auth.authorize)
 app.mount("/assets", StaticFiles(directory=_STATIC), name="assets")
 app.include_router(auth.router)

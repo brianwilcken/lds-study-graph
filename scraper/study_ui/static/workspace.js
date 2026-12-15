@@ -1571,8 +1571,7 @@ async function start() {
     byId("workspace-mode").textContent = isSample ? "Sample data" : "Live search";
     byId("workspace-mode").dataset.mode = mode;
     byId("workspace-mode").hidden = false;
-    byId("graph-nav-label").textContent = isSample ? "Graph editor" : "Graph";
-    byId("graph-heading").textContent = isSample ? "Graph editor" : "Search graph";
+    if (isSample) byId("graph-heading").textContent = "Explore the sample graph";
     byId("editor-graph-heading").textContent = isSample ? "Sample graph" : "Connections";
     for (const label of document.querySelectorAll(".entity-label")) label.textContent = isSample ? "Topic" : "Entity";
     for (const label of document.querySelectorAll(".book-legend")) label.hidden = isSample;
