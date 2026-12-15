@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from scraper.study_ui import audit, delve_settings, locations
 
@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS research_branches (
     question TEXT NOT NULL,
     start TEXT NOT NULL,
     context_window INTEGER NOT NULL,
+    counterarguments INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending',
     FOREIGN KEY (session_id, snapshot_id)
         REFERENCES research_snapshots(session_id, snapshot_id) ON DELETE CASCADE
@@ -59,6 +60,8 @@ def _save_settings(db, branch_id, revision_id, retrieval):
 def initialize(db):
     delve_settings.presets()  # Validate operator configuration at startup.
     db.executescript(SCHEMA)
+    if "counterarguments" not in {r["name"] for r in db.execute("PRAGMA table_info(research_branches)")}:
+        db.execute("ALTER TABLE research_branches ADD COLUMN counterarguments INTEGER NOT NULL DEFAULT 0")
     db.execute("UPDATE research_branches SET status='interrupted' WHERE status='running'")
     # D015 saved the context separately. Resolve the other five controls
     # once, without changing the existing revision or its evidence.
@@ -77,6 +80,7 @@ def initialize(db):
 
 class Edit(delve_settings.Choices):
     revision_id: str = Field(pattern="^[0-9a-f]{32}$")
+    counterarguments: StrictBool | None = None
 
 
 class Search(BaseModel):
@@ -86,6 +90,7 @@ class Search(BaseModel):
 
 
 class Start(delve_settings.Choices):
+    counterarguments: StrictBool = False
     parent_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     parent_revision_id: str = Field(pattern="^[0-9a-f]{32}$")
     passage_id: str = Field(min_length=1)
@@ -128,11 +133,20 @@ def load(db, session_id, branch_id, owner):
     branch["start"] = json.loads(branch["start"])
     branch["retrieval"] = json.loads(branch["retrieval"])
     branch["model"] = branch["retrieval"]["model"]
+    branch["counterarguments"] = bool(branch["counterarguments"])
     snapshot = json.loads(branch.pop("payload"))
     record = branch.pop("record")
-    if record and branch["status"] not in ("running", "interrupted"):
-        branch["search"] = json.loads(record)
-        snapshot["result"]["passages"].extend(branch["search"].pop("passages"))
+    if record:
+        search = json.loads(record)
+        if search.get("mode") == "delve":
+            snapshot["result"]["graph"] = search.pop("graph")
+            snapshot["result"]["graph_expanded"] = snapshot["settings"].get("expand", True)
+            snapshot["commentary"] = search.pop("commentary", None)
+            snapshot["commentary_ref"] = audit.version(snapshot["commentary"]) if snapshot["commentary"] else None
+            snapshot["included"] = search["included"]
+        if search.get("mode") == "delve" or branch["status"] not in ("running", "interrupted"):
+            branch["search"] = search
+            snapshot["result"]["passages"].extend(search.pop("passages"))
     return snapshot, branch
 
 
@@ -141,12 +155,13 @@ def edit(db, session_id, branch_id, owner, data):
     if branch["revision_id"] != data.revision_id or branch["status"] != "pending":
         raise HTTPException(409, "This branch changed or is no longer pending. Reopen it to review the settings.")
     retrieval = delve_settings.resolve(snapshot, branch, data)
-    if retrieval == branch["retrieval"]:
+    counter = data.counterarguments if data.counterarguments is not None else branch["counterarguments"]
+    if retrieval == branch["retrieval"] and counter == branch["counterarguments"]:
         return {"revision_id": data.revision_id}
     revision_id = uuid4().hex
     _save_settings(db, branch_id, revision_id, retrieval)
-    db.execute("UPDATE research_branches SET revision_id = ?, context_window = ? WHERE branch_id = ?",
-               (revision_id, retrieval["effective"]["context_window"], branch_id))
+    db.execute("UPDATE research_branches SET revision_id = ?, context_window = ?, counterarguments=? WHERE branch_id = ?",
+               (revision_id, retrieval["effective"]["context_window"], counter, branch_id))
     return {"revision_id": revision_id}
 
 
@@ -154,7 +169,7 @@ def create(db, session_id, user, data, root=None):
     if data.parent_id:
         snapshot, parent = load(db, session_id, data.parent_id, user["username"])
         snapshot_id = parent["snapshot_id"]
-        if parent.get("search", {}).get("matches"):
+        if parent.get("search"):
             # Descendants can start from new passages, without modifying
             # the frozen evidence of siblings created before retrieval.
             snapshot_id = audit.version(snapshot)
@@ -193,11 +208,11 @@ def create(db, session_id, user, data, root=None):
     db.execute("""
         INSERT INTO research_branches
         (session_id, branch_id, revision_id, parent_id, parent_revision_id, parent_question, snapshot_id,
-         created_at, follow_up, question, start, context_window)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         created_at, follow_up, question, start, context_window, counterarguments)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (session_id, branch_id, revision_id, data.parent_id, data.parent_revision_id, parent["question"],
           snapshot_id, audit.now(), data.follow_up or None, data.follow_up or snapshot["original_question"],
-          json.dumps(start, ensure_ascii=False), window))
+          json.dumps(start, ensure_ascii=False), window, data.counterarguments))
     _save_settings(db, branch_id, revision_id, retrieval)
     return {"session_id": session_id, "branch_id": branch_id, "revision_id": revision_id, "status": "pending"}
 

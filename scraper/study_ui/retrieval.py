@@ -66,19 +66,22 @@ def _timeout(deadline, seconds=10):
     return min(3, remaining), min(seconds, remaining)
 
 
-def _encoder_lease(url, task, wait, deadline):
+def _encoder_lease(url, task, wait, deadline, cancelled):
     if not ask_workers.is_big_four(url):
         return nullcontext()
     limit = monotonic() + wait
-    return ask_workers.reserve((url,), task=task, deadline=min(limit, deadline) if deadline else limit)
+    return ask_workers.reserve((url,), task=task, cancelled=cancelled,
+                               deadline=min(limit, deadline) if deadline else limit)
 
 
-def _query_dense(session: requests.Session, question: str, digest: str, *, deadline=None) -> list[float]:
+def _query_dense(session: requests.Session, question: str, digest: str, *, deadline=None, cancelled=None) -> list[float]:
     dense, _ = zip(*_EMBEDDING_ENDPOINTS)
     primary = os.getenv("LDS_STUDY_OLLAMA_URL", dense[0])
     fallback = os.getenv("LDS_STUDY_OLLAMA_FALLBACK_URL")
     endpoints = (primary, *dense[1:]) if fallback is None else (primary, fallback)
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
+        if cancelled is not None and cancelled.is_set():
+            raise RetrievalUnavailable("Search cancelled.")
         timeout = _timeout(deadline)
         try:
             response = session.get(f"{url}/api/tags", timeout=timeout)
@@ -88,7 +91,7 @@ def _query_dense(session: requests.Session, question: str, digest: str, *, deadl
                 for model in response.json()["models"]
             ):
                 raise ValueError(f"{DENSE_MODEL} does not match the Qdrant model digest")
-            with _encoder_lease(url, "Encoding a search", 30, deadline):
+            with _encoder_lease(url, "Encoding a search", 30, deadline, cancelled):
                 document_access.check()
                 dense, = _dense_vectors(session, url, [question], False, timeout=_timeout(deadline, 25))
             return dense
@@ -97,13 +100,15 @@ def _query_dense(session: requests.Session, question: str, digest: str, *, deadl
     raise RetrievalUnavailable("BGE-M3 embeddings are unavailable. Check Ollama and try again.")
 
 
-def _query_sparse(session: requests.Session, question: str, *, deadline=None) -> dict:
+def _query_sparse(session: requests.Session, question: str, *, deadline=None, cancelled=None) -> dict:
     _, sparse = zip(*_EMBEDDING_ENDPOINTS)
     endpoints = (os.getenv("LDS_STUDY_FASTEMBED_URL", sparse[0]), *sparse[1:])
     for url in dict.fromkeys(url.rstrip("/") for url in endpoints if url):
+        if cancelled is not None and cancelled.is_set():
+            raise RetrievalUnavailable("Search cancelled.")
         _timeout(deadline)
         try:
-            with _encoder_lease(url, "Encoding a sparse search query", 15, deadline):
+            with _encoder_lease(url, "Encoding a sparse search query", 15, deadline, cancelled):
                 document_access.check()
                 vector, = _sparse_vectors(session, url, [question], input_type="query", timeout=_timeout(deadline, 25))
             return vector
@@ -136,7 +141,7 @@ def _source_filter(collections: list[str], document_ids: list[str]) -> dict:
     return {"should": [central, private]} if collections else private
 
 
-def encode_query(session, question, *, deadline=None):
+def encode_query(session, question, *, deadline=None, cancelled=None):
     """Validate the index and encode once for all scopes of this search."""
     index = _index_url()
     try:
@@ -153,8 +158,8 @@ def encode_query(session, question, *, deadline=None):
         ) from exc
 
     audit.report("search_settings", settings={**_MODEL_METADATA, "dense_model_digest": digest})
-    dense = _query_dense(session, question, digest, deadline=deadline)
-    sparse = _query_sparse(session, question, deadline=deadline)
+    dense = _query_dense(session, question, digest, deadline=deadline, cancelled=cancelled)
+    sparse = _query_sparse(session, question, deadline=deadline, cancelled=cancelled)
     return dense, sparse, digest
 
 

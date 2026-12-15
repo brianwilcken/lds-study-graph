@@ -1303,3 +1303,55 @@ def test_delve_search_filters_and_preserves_only_authorized_private_passages(wor
         assert recipient.post(url + "/branches", headers=WRITE, json={
             "parent_id": saved.split("/")[-1], "parent_revision_id": data["revision_id"],
             "passage_id": new["id"]}).status_code == 404
+
+
+def test_delve_revocation_during_graph_review_discards_pending_evidence(workspace, monkeypatch):
+    from scraper.study_ui import ask_workers, commentary, delve_review, locations
+
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "AB")
+        a, b = points
+        sign_in(recipient, "admin")
+        grants = {key: owner.post(f"{BASE}/{key}/grants", headers=WRITE, json={"recipient": "admin"}).json()
+                  for key in points}
+        anchor = points[a]["payload"]
+        anchor["section_id"] = "one"
+        graph = Mock()
+        faith = {"id": "faith", "name": "Faith", "type": "concept"}
+        graph.seeds.return_value = [{"passage_id": "A", "entities": [faith]}]
+        graph.neighbors.return_value = []
+        graph.candidates.return_value = [{
+            "source": faith, "target": {"id": "hope", "name": "Hope", "type": "concept"},
+            "relationship_id": "r", "predicate": "related_to",
+            "excerpts": [{"direct_id": None, "excerpt": points[b]["payload"]}],
+        }]
+        monkeypatch.setattr(retrieval, "PassageGraph", Mock(return_value=graph))
+        monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=[points[a]]))
+        monkeypatch.setattr(locations, "_point", Mock(return_value=anchor))
+        monkeypatch.setattr(retrieval, "encode_query", Mock(return_value=([1.0], {"indices": []}, "digest")))
+        monkeypatch.setattr(retrieval, "query_points", Mock(return_value=[]))
+        monkeypatch.setattr(ask_workers, "commentary_models", lambda *_: {ask_workers.BIG_FOUR[0]: "gemma4:e4b"})
+        monkeypatch.setattr(commentary, "answer", Mock(side_effect=AssertionError("Unexpected commentary")))
+        result = recipient.post("/api/search", headers=WRITE, json={
+            "question": "Find manuscript", "collections": [], "document_ids": [a],
+            "expand": True, "follow_other_sources": True, "effort": "low",
+        }).json()
+        base = f'/api/research/{result["session_id"]}'
+        child = recipient.post(base + "/branches", headers=WRITE, json={
+            "parent_revision_id": recipient.get(base + "/evidence").json()["revision_id"], "passage_id": "A"
+        }).json()
+        path = base + "/branches/" + child["branch_id"]
+
+        async def withdraw(client, url, model, batch):
+            assert "B manuscript" in str(batch)
+            route = f'{BASE}/{b}/grants/{grants[b]["grant_id"]}/revoke'
+            owner.post(route, headers=WRITE, json={}).raise_for_status()
+            return [(5, row["candidate_id"], "Relevant") for row in batch["candidates"]]
+
+        monkeypatch.setattr(delve_review, "evaluate", withdraw)
+        response = recipient.post(path + "/run", headers=WRITE, json={"revision_id": child["revision_id"]})
+        assert response.status_code == 409
+        saved = recipient.get(path).json()
+        assert saved["status"] == "interrupted" and "B manuscript" not in str(saved)
+        assert not recipient.get(path + "/progress").json()["running"]
+        commentary.answer.assert_not_called()

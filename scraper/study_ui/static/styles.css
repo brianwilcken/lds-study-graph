@@ -508,3 +508,7 @@ dialog::backdrop { background: #10271f70; }
 #research-tree small { color: var(--muted); margin-left: auto; }
 #branch-start h2, #branch-start summary { margin-top: 10px; }
 #branch-start li { margin-left: 16px; font-size: 13px; }
+#delve-form .dialog-actions { gap: 8px; flex-wrap: wrap; }
+.match-routes p { flex-basis: 100%; font-size: 13px; }
+#run-body ol { padding-left: 20px; }
+#run-body li { margin: 8px 0; overflow-wrap: anywhere; }

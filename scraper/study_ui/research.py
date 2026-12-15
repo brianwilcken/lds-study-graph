@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from scraper.study_ui import audit, auth, branches, commentary, delve_search, document_access
+from scraper.study_ui import audit, auth, branches, commentary, delve_run, delve_search, document_access
 
 router = APIRouter(prefix="/api/research")
 
@@ -350,53 +350,102 @@ def edit_settings(session_id: str, branch_id: str, data: branches.Edit, request:
         return branches.edit(db, session_id, branch_id, request.state.user["username"], data)
 
 
-def _start_search(session_id, branch_id, revision_id, user):
+def _start_search(session_id, branch_id, revision_id, user, full):
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         snapshot, entry = branches.load(db, session_id, branch_id, user["username"])
-        if entry["revision_id"] != revision_id or entry["status"] not in ("pending", "failed", "interrupted"):
+        if (entry["revision_id"] != revision_id or entry["status"] not in ("pending", "failed", "interrupted")
+                or entry.get("search", {}).get("mode") == "delve"):
             raise HTTPException(409, "Reopen this branch to see its current settings and search status.")
-        scope = delve_search.authorized_scope(snapshot, entry["start"], user)
+        scope = delve_search.authorized_scope(snapshot, entry["start"], user, graph=full)
         scope.access.check(db)
         db.execute("UPDATE research_branches SET status='running' WHERE revision_id=?", (revision_id,))
     return snapshot, entry, scope
 
 
-def _save_search(record, scope):
+def _save_search(record, scope, *, checkpoint=False):
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         # Serialize acquisition with grant withdrawal and source deletion.
         scope.access.check(db)
         now = audit.now()
         revision_id = record["revision_id"]
-        for passage in record["passages"]:
-            source = passage["source"]
+
+        def acquire(source):
             if grant := scope.access.grants.get(source.get("document_id")):
-                source["acquisition"] = grant | {
+                source.setdefault("acquisition", grant | {
                     "recipient": scope.access.recipient, "acquired_at": now, "revision_id": revision_id,
-                }
+                })
+
+        for passage in record["passages"]:
+            acquire(passage["source"])
+        for edge in record.get("graph", {}).get("edges", []):
+            for span in edge.get("spans", []):
+                if "source" in span:
+                    acquire(span["source"])
+        status = "running" if checkpoint else record["status"]
         changed = db.execute("""UPDATE research_branches SET status=?
-                                WHERE revision_id=? AND status='running'""", (record["status"], revision_id))
+                                WHERE revision_id=? AND status='running'""", (status, revision_id))
         if not changed.rowcount:
             raise HTTPException(409, "The launching revision is no longer active.")
         db.execute("""INSERT INTO research_branch_searches (revision_id, record) VALUES (?, ?)
                       ON CONFLICT(revision_id) DO UPDATE SET record=excluded.record""", (revision_id, _encode(record)))
 
 
+_active = {}
+
+
+@router.get("/{session_id}/branches/{branch_id}/progress")
+async def progress(session_id: str, branch_id: str, request: Request):
+    key = (request.state.user["username"], session_id, branch_id)
+    if active := _active.get(key):
+        return {"running": True, **active[1].progress}
+    return {"running": False}
+
+
+@router.post("/{session_id}/branches/{branch_id}/stop")
+async def stop_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
+    active = _active.get((request.state.user["username"], session_id, branch_id))
+    if not active or active[0] != data.revision_id:
+        raise HTTPException(404, "No active investigation for this revision.")
+    active[1].cancel()
+    return {"stopping": True}
+
+
+@router.post("/{session_id}/branches/{branch_id}/run")
+async def run_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
+    return await _execute(session_id, branch_id, data, request.state.user, full=True)
+
+
 @router.post("/{session_id}/branches/{branch_id}/search")
 async def search_branch(session_id: str, branch_id: str, data: branches.Search, request: Request):
-    user = request.state.user
+    return await _execute(session_id, branch_id, data, request.state.user, full=False)
+
+
+async def _execute(session_id, branch_id, data, user, *, full):
+    key = (user["username"], session_id, branch_id)
     try:
         snapshot, entry, scope = await asyncio.to_thread(
-            _start_search, session_id, branch_id, data.revision_id, user)
+            _start_search, session_id, branch_id, data.revision_id, user, full)
+        control = delve_run.Control()
+        if full:
+            _active[key] = (data.revision_id, control)
         try:
-            record = await delve_search.search(snapshot, entry, user, scope)
+            if full:
+                record = await delve_run.investigate(
+                    snapshot, entry, user, scope, control,
+                    lambda record, scope: _save_search(record, scope, checkpoint=True))
+            else:
+                record = await delve_search.search(snapshot, entry, user, scope)
             await asyncio.to_thread(_save_search, record, scope)
         except BaseException:
             with auth.connection() as db:
                 db.execute("""UPDATE research_branches SET status='interrupted'
                               WHERE revision_id=? AND status='running'""", (entry["revision_id"],))
             raise
+        finally:
+            control.cancel()
+            _active.pop(key, None)
     except document_access.AccessChanged as exc:
         raise HTTPException(409, document_access.NOTICE) from exc
     return {"revision_id": data.revision_id, "status": record["status"]}
@@ -408,6 +457,13 @@ def branch(session_id: str, branch_id: str, request: Request):
     with auth.connection() as db:
         snapshot, entry = branches.load(db, session_id, branch_id, owner)
     saved = _visible(snapshot, owner)
+    decisions = entry.get("search", {}).get("decisions", {})
+    if decisions:
+        deleted = _deleted_sources(saved["settings"])
+        for item in decisions.values():
+            ref = item.get("reference")
+            if ref and ref.get("document_id") in deleted:
+                ref["locator"] = "Original source no longer available"
     return saved | entry | {"excluded": list(branches.exclusions(saved["run_record"]))}
 
 

@@ -64,6 +64,35 @@ class _Commentary(BaseModel):
     paragraphs: list[_Paragraph] = Field(max_length=_MAX_PARAGRAPHS)
 
 
+class _Discussion(BaseModel):
+    assessment: Literal["relevant", "inconclusive", "irrelevant"]
+    explanation: str = Field(max_length=2500)
+
+
+class _DelveCommentary(_Commentary):
+    starting_excerpt: _Discussion
+
+
+# Some workers append a separate verse list after a complete sentence.
+# Use only the structured citation IDs, never parse links from model prose.
+_TRAILING_VERSES = re.compile(
+    r"(?<=[.!?])\s+[\[(]?(?:[1-4]\s+)?(?:[A-Z][\w&-]*\s+){1,3}\d+:\d+[\d\s:,–—-]*[\])]?$"
+)
+
+
+_DELVE_INSTRUCTIONS = (
+    " The first numbered excerpt is the researcher's exact selection. Always provide starting_excerpt, "
+    "even when paragraphs is empty. In its explanation identify what excerpt 1 says and explain "
+    "how it answers the question or why it cannot settle it. Cite only excerpt 1 there. "
+    "This explanation will appear first. Use paragraphs for the rest of the answer. "
+    "End each sentence with punctuation and keep reference lists out of the text. "
+    "Prioritize the current question in light of the original Ask. Use surrounding context to "
+    "interpret the selection. Do not cite context independently. Consider complementary teachings, "
+    "qualifications and alternative readings in the Latter-day Saint tradition. Explain relevant "
+    "tensions in context. Seek counterarguments only when counterarguments_requested is true."
+)
+
+
 class _ParagraphStream:
     """Read complete JSON objects from the commentary array as tokens arrive."""
 
@@ -153,6 +182,8 @@ def _prompt(result: dict, context: int = 32768) -> dict:
     budget = min(_TOTAL_CHARS, available * 3)
     detail = min(180, context // (2 * max(1, len(numbers))))
     edges = relationships[:12]
+    if "delve" in result:
+        return _delve_prompt(result, edges, available)
     while True:
         prompt = {"question": result["question"], "excerpts": _excerpts(result, budget, detail),
                   "related_graph_edges": edges}
@@ -178,11 +209,42 @@ def _prompt(result: dict, context: int = 32768) -> dict:
             raise ValueError("This worker cannot fit the evidence and commentary in its context window.")
 
 
+def _delve_prompt(result, edges, available):
+    # Preserve the exact span, including whitespace. Reduce surrounding
+    # detail before removing lower-ranked evidence from a small window.
+    seed, *others = result["passages"]
+    metadata = result["delve"]
+    context = metadata["context"]
+    prompt = {"question": result["question"], "original_question": metadata["original_question"],
+              "counterarguments_requested": metadata["counterarguments"],
+              "excerpts": [{"number": 1, "title": seed["title"], "source_detail": seed.get("detail", "")[:180],
+                            "text": seed["quote"]}],
+              "related_graph_edges": edges}
+    terms = set(_WORDS.findall(result["question"].casefold())) - _STOP_WORDS
+    limit = min(_EXCERPT_CHARS, max(256, (_TOTAL_CHARS - len(seed["quote"])) // max(1, len(others))))
+    while True:
+        prompt["context"] = {side: text[-limit:] if side == "before" else text[:limit]
+                             for side, text in context.items()}
+        prompt["excerpts"][1:] = [
+            {"number": i, "title": p["title"][:180], "source_detail": p.get("detail", "")[:180],
+             "text": _excerpt(p["quote"], terms, limit)}
+            for i, p in enumerate(others, 2)]
+        prompt["related_graph_edges"] = [e for e in edges if max(e["citations"]) <= len(others) + 1]
+        if _estimated_tokens(prompt) + 256 <= available:
+            return prompt
+        if limit > 256:
+            limit = max(256, limit * 2 // 3)
+        elif others:
+            others = others[:len(others) * 3 // 4]
+        else:
+            raise ValueError("The selected excerpt cannot fit in this worker's context window.")
+
+
 def _plan(result, model, url):
     baseline = 8192 if model == "gemma4:26b" else 16384
     ceiling = ask_workers.commentary_context(url, model, baseline)
     prompt = _prompt(result, ceiling)
-    input_room = _estimated_tokens(prompt) + 1024
+    input_room = _estimated_tokens(prompt) + 1024 + (256 if "delve" in result else 0)
     output = min(_OUTPUT_TOKENS, ceiling - input_room)
     needed = input_room + output
     context = next(n for n in (8192, 16384, 32768) if n >= max(baseline, needed))
@@ -250,8 +312,11 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
     url = url or os.getenv("LDS_STUDY_COMMENTARY_URL", _DEFAULT_WORKER).rstrip("/")
     model = model or os.getenv("LDS_STUDY_COMMENTARY_MODEL", DEFAULT_MODEL)
     prompt, options = _plan(result, model, url)
-    passage_ids = [row["id"] for row in result["passages"]]
-    edge_ids = [e["id"] for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
+    delve = "delve" in result
+    system = _SYSTEM_PROMPT + (_DELVE_INSTRUCTIONS if delve else "")
+    passage_ids = [row["id"] for row in result["passages"][:len(prompt["excerpts"])]]
+    edges = [e for e in result["graph"]["edges"] if e["id"].startswith("relationship-")]
+    edge_ids = [e["id"] for e in edges[:12] if set(e["evidence"]) <= set(passage_ids)]
     paragraphs = []
 
     def received():
@@ -263,12 +328,12 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
         stream = _ParagraphStream()
         unfinished = ""
         previous = len(paragraphs)
-        schema = _Commentary.model_json_schema()
+        schema = (_DelveCommentary if delve else _Commentary).model_json_schema()
         schema["properties"]["paragraphs"]["maxItems"] = _MAX_PARAGRAPHS - previous
         payload = {
             "model": model, "stream": True, "think": False, "keep_alive": keep_alive,
             "format": schema, "options": options,
-            "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
+            "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": _encoded(request)}],
         }
 
@@ -279,6 +344,8 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             paragraph = _resolve_paragraph(entry, passage_ids)
             if not paragraph:
                 return
+            if delve:
+                paragraph["text"] = _TRAILING_VERSES.sub("", paragraph["text"])
             text = paragraph["text"]
             if len(text.split()) > 1 and not _FINISHED.search(text):
                 unfinished = text
@@ -297,7 +364,7 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
 
         document_access.check()
         audit.report("prompt", model=model, worker=ask_workers.worker_name(url),
-                     prompt_version=audit.version([_SYSTEM_PROMPT, request]), settings=options,
+                     prompt_version=audit.version([system, request]), settings=options,
                      continuation=request is not prompt)
         reply = {}
         outcome = "failed"
@@ -309,6 +376,19 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
             parsed = _Commentary.model_validate_json(stream.text)
             for entry in parsed.paragraphs[stream.count:]:
                 accept(entry)
+            if delve and not any(p.get("assessment") for p in paragraphs):
+                # A generic paragraph citing #1 is not a discussion. Require
+                # an independent explanation, including for negative findings.
+                raw = json.loads(stream.text).get("starting_excerpt")
+                try:
+                    discussion = _Discussion.model_validate(raw)
+                except ValueError:
+                    discussion = None
+                if discussion:
+                    text = _TRAILING_VERSES.sub("", _INLINE_CITATION.sub("", discussion.explanation).strip())
+                    if len(_WORDS.findall(text)) >= 5 and _FINISHED.search(text):
+                        paragraphs.insert(0, {"text": text, "citations": [passage_ids[0]],
+                                              "assessment": discussion.assessment})
             if unfinished:
                 outcome = "unfinished_sentence"
                 return unfinished

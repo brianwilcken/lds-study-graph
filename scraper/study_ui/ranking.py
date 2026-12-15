@@ -67,7 +67,7 @@ async def rank(client, url, model, batch):
     return picks
 
 
-async def score(batches, hosts, model, deadline, stop, report):
+async def score(batches, hosts, model, deadline, stop, report, *, evaluate=None):
     """Share host capacity with concurrent searches, encoders and commentary.
 
     Each queued batch can take the next available lease. A dropped host is
@@ -95,7 +95,7 @@ async def score(batches, hosts, model, deadline, stop, report):
                         progress()
                         try:
                             await asyncio.to_thread(document_access.check)
-                            picks = await rank(client, url, model, batch)
+                            picks = await (evaluate or rank)(client, url, model, batch)
                             await asyncio.to_thread(document_access.check)
                         except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
                             _LOG.warning("Ranking failed on %s", ask_workers.worker_name(url), exc_info=True)
@@ -115,7 +115,8 @@ async def score(batches, hosts, model, deadline, stop, report):
 
     progress()
     async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(None, connect=3)) as client:
-        tasks = asyncio.gather(*(dispatch(i, batch) for i, batch in enumerate(batches)))
+        jobs = [asyncio.create_task(dispatch(i, batch)) for i, batch in enumerate(batches)]
+        tasks = asyncio.gather(*jobs)
         stopped = asyncio.create_task(stop.wait())
         try:
             done, _ = await asyncio.wait([tasks, stopped], timeout=max(0, deadline - monotonic()),
@@ -124,6 +125,7 @@ async def score(batches, hosts, model, deadline, stop, report):
                 tasks.result()
         finally:
             stopped.cancel()
-            tasks.cancel()
-            await asyncio.gather(tasks, stopped, return_exceptions=True)
+            for job in jobs:
+                job.cancel()
+            await asyncio.gather(tasks, stopped, *jobs, return_exceptions=True)
     return scores

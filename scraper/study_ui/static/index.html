@@ -88,14 +88,6 @@
             </details>
             <div class="result-grid" id="saved-results">
               <div class="reading-column">
-                <section id="delve-results" aria-labelledby="delve-results-heading" hidden>
-                  <div class="section-heading">
-                    <h2 id="delve-results-heading" tabindex="-1">Passage matches</h2>
-                    <span class="count" id="delve-match-count"></span>
-                  </div>
-                  <p id="delve-outcomes" role="status"></p>
-                  <div id="delve-matches" class="passages"></div>
-                </section>
                 <article id="saved-answer" class="card" aria-labelledby="saved-answer-heading" hidden>
                   <div class="card-heading">
                     <h2 id="saved-answer-heading">Saved commentary</h2>
@@ -106,6 +98,14 @@
                     <p id="saved-notice" class="explanation-notice" hidden></p>
                   </div>
                 </article>
+                <section id="delve-results" aria-labelledby="delve-results-heading" hidden>
+                  <div class="section-heading">
+                    <h2 id="delve-results-heading" tabindex="-1">Passage matches</h2>
+                    <span class="count" id="delve-match-count"></span>
+                  </div>
+                  <p id="delve-outcomes" role="status"></p>
+                  <div id="delve-matches" class="passages"></div>
+                </section>
                 <section aria-labelledby="saved-passages-heading">
                   <div class="section-heading">
                     <h2 id="saved-passages-heading">Saved passages</h2>
@@ -383,6 +383,8 @@
           </label>
           <label>Model<select id="delve-model"></select></label>
         </div>
+        <label><input id="delve-counterarguments" type="checkbox"> Seek counterarguments</label>
+        <p class="dialog-note">Delve considers context, qualifications and alternative interpretations. Check this to add a separate search for contrary evidence within the same sources.</p>
         <details id="delve-advanced">
           <summary>Advanced retrieval settings <span id="delve-custom" class="count"></span></summary>
           <p class="dialog-note">Changing effort replaces all six values with the selected preset.</p>
@@ -394,7 +396,10 @@
       </div>
       <p class="dialog-note" id="delve-note"></p>
       <p id="delve-error" class="notice notice-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button id="delve-save" class="button primary" type="submit">Save branch</button></div>
+      <div class="dialog-actions">
+        <button id="delve-save" class="button quiet" type="submit">Save branch</button>
+        <button id="delve-run" class="button primary" type="submit">Run Delve</button>
+      </div>
     </form>
   </dialog>
   <dialog id="delete-document-dialog" aria-labelledby="delete-document-heading" aria-describedby="delete-document-warning">

@@ -23,9 +23,10 @@ _VISIBLE_CHUNK = """
 _SEEDS = """
 UNWIND $hits AS hit
 CALL (hit) {
-    MATCH (:ConferenceTalk {id: hit.talk_id})<-[mention:CONFERENCE_MENTIONED_IN]-
+    MATCH (talk:ConferenceTalk {id: hit.talk_id})<-[mention:CONFERENCE_MENTIONED_IN]-
           (entity:ConferenceEntity)
     WHERE 'general-conference' IN $collections AND hit.document_id IS NULL
+          AND (hit.revision IS NULL OR hit.revision = talk.source_revision)
           AND mention.start >= hit.start AND mention.end <= hit.end
     RETURN entity{.id, .name, .type} AS label, mention{.id, .start, .end, .text} AS mention
     UNION ALL
@@ -34,9 +35,12 @@ CALL (hit) {
           AND ((chunk.collection = 'personal' AND document.id = hit.document_id) OR
                (chunk.collection <> 'personal' AND hit.document_id IS NULL))
     OPTIONAL MATCH (document)-[:HAS_CHUNK]->(original:CorpusChunk)-[piece:SPLIT_INTO]->(chunk)
-    WITH chunk, coalesce(original, chunk) AS cited, coalesce(piece.start, 0) AS base
+    WITH document, chunk, coalesce(original, chunk) AS cited, coalesce(piece.start, 0) AS base
     MATCH (entity:ConferenceEntity)-[mention:CORPUS_MENTIONED_IN]->(cited)
     WHERE mention.start >= base AND mention.end <= base + size(chunk.text)
+          AND (hit.revision IS NULL OR hit.revision = coalesce(chunk.source_revision, document.source_revision))
+          AND (hit.span_start IS NULL OR
+               (mention.start >= base + hit.span_start AND mention.end <= base + hit.span_end))
     RETURN CASE WHEN chunk.collection = 'personal'
         THEN {id: entity.id, name: mention.entity_name, type: mention.entity_type}
         ELSE entity{.id, .name, .type} END AS label,

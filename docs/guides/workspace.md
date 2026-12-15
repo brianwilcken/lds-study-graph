@@ -667,7 +667,8 @@ boundaries and revocation during a lookup, run
 Branches live inside the original **History** entry. Saving or reopening
 a branch makes no search or inference request. The reader saves the
 context window size and checks access again when you request nearby text.
-When ready, use [Find passages](#verify-d017) to start retrieval.
+Choose [Run Delve](#verify-d020) for a cited answer or
+[Find passages only](#verify-d017) for a passage search.
 
 For automated checks of snapshots, graph decisions, ownership and
 revocation, run
@@ -705,7 +706,7 @@ the other five limits once during upgrade.
 
 These initial Delve presets are provisional. Passage search uses the
 semantic depth, time limit and, when needed, context window. Graph hops,
-candidate limits and relevance thresholds apply to the planned
+candidate limits and relevance thresholds apply to the
 [graph and scoring step](../delve/stories/branching.md#d018-explore-and-score-the-associated-graph).
 Ordinary Ask keeps its own budgets.
 
@@ -739,7 +740,7 @@ inheritance in isolation, run
 2. Choose **Delve** beneath an Alma 32 passage. Set **Similar passages**
    to **5** in **Advanced retrieval settings**. Enter a follow-up and
    choose **Save branch**. Check the starting quotation and settings.
-3. Choose **Find passages**. Expect **Passage matches** with two counts.
+3. Choose **Find passages only**. Expect **Passage matches** with two counts.
    **Same section** searches all of Alma 32. **Selected sources** searches
    the Book of Mormon. Each can return up to five matches. The selected
    excerpt supplies the query, even when your follow-up uses different
@@ -761,14 +762,87 @@ passages** uses the branch's window on each side, stopping at document
 edges, gaps and known boundaries. Zero neighbors leaves only the broader
 search in this case.
 
-If one search times out, **Partial passage search** identifies the failed
-route and preserves the other route's matches. If both fail or the service
-restarts mid-search, use **Retry passage search**. Branch commentary and
-graph connections still come from the inherited snapshot. Model review
-and new commentary are planned for D018 and D020.
+If one search times out, **Partial results** identifies the failed route
+and preserves the other route's matches. If both fail or the service
+restarts mid-search, choose **Find passages only** again. This option keeps
+the inherited commentary and graph. To investigate a result further, choose
+**Delve** under that passage.
 
 For repeatable tests of the 40-page speech, overlapping routes, unknown
 boundaries, timeouts, and revoked grants, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k delve
+```
+
+### Verify D018
+
+1. Ask “What does Alma 32 teach about faith and planting a seed?” with
+   **Book of Mormon** selected and **Follow graph connections** enabled.
+   Choose **Delve** on Alma 32:29–34 or another match with connections.
+2. Select **Low** and choose **Run Delve**. Watch the hop and batch counts.
+   In **Delve review record**, look for scores from 1 to 5 for passages
+   and relationships. Check **Delve connections** against the quoted
+   support. When several searches find one passage, its card lists the
+   routes together. Ordinary Low Ask still skips model ranking.
+3. Return to **Original Ask** and repeat on the same passage at **Medium**
+   and **High**. Compare **Branch settings** and **Delve review record**.
+   The candidate limit covers the starting excerpt, other passages and
+   relationships together. The search may finish early when it runs out
+   of connections. Each hop follows relationships with selected support.
+4. On a fresh High branch choose **Stop** after the first batch. Reopen
+   from **History**. Completed scores remain and unfinished candidates
+   show why they received no score. On another branch set **Time limit
+   (seconds)** to **1**. A timeout preserves completed work. This limit
+   covers retrieval and scoring. Commentary can take additional time.
+
+A model score below the threshold differs from a missing score, a time
+limit or a full candidate budget. The review record distinguishes these
+outcomes and keeps source references for graph leads beyond the budget.
+Turning off **Follow graph connections** on the original Ask restricts
+descendants to passage searches and passage review.
+
+### Verify D019
+
+1. Ask “Was Joseph Smith a true prophet of God?” Select a source with
+   relevant material and choose **Delve**. Leave **Seek counterarguments**
+   unchecked and run the branch. Check **Branch settings** and the route
+   counts above **Passage matches**. Expect no counterargument search.
+2. Return to **Original Ask**, choose the same passage, check **Seek
+   counterarguments**, and choose **Run Delve**. Expect a separate
+   **Counterarguments** count, even if the search finds no new passage.
+   Check that the selected sources stayed the same.
+3. Open **Delve** on a result of the second branch. Each new branch starts
+   with this option off. A pending branch keeps its own choice.
+
+The checkbox explicitly requests the extra search. PONDER does not classify
+a question as foundational or infer that request from its wording. Ordinary
+retrieval can surface qualifications, tensions and alternative readings.
+
+### Verify D020
+
+1. Choose **Delve** on a passage or the quotation supporting a graph
+   connection. Compare the preview with the source. Enter a follow-up,
+   set **Minimum relevance** to **5**, then choose **Run Delve**.
+2. Check the original Ask and follow-up. The exact starting excerpt stays
+   included even if it scores below 5. Use **Locate passage** to read its
+   context. The model receives the questions, excerpt, surrounding text
+   when available, and selected evidence. Earlier commentary stays out
+   of the prompt.
+3. Read **Delve commentary**. The opening assessment should explain how
+   the starting text bears on the question or why it cannot settle it.
+   Follow its citation to the excerpt, then choose **Back to commentary**.
+   A citation alone leaves the starting excerpt marked **unaddressed**.
+   The check identifies a missing explanation. Researchers judge whether
+   the explanation is fair.
+4. Reload the page and compare the commentary, graph, scores and citations.
+   Open the original question and return to the child. Reopening either
+   branch incurs no inference. If commentary fails, the saved discoveries
+   and review record remain readable.
+
+The following checks exercise dense graphs, scope changes, cancellation,
+low-scoring and inconclusive excerpts, missing discussion, inference
+failures and offline replay.
 
 ```bash
 .venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k delve

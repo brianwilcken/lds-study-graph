@@ -507,7 +507,7 @@ function savedCitation(id, number) {
   citation.type = "button";
   citation.setAttribute("aria-label", `Go to saved passage ${number}`);
   citation.addEventListener("click", () => {
-    byId("saved-passages").querySelector(".citation-return")?.remove();
+    byId("saved-content").querySelector(".citation-return")?.remove();
     const back = element("button", "↑ Back to commentary", "button quiet compact citation-return");
     back.type = "button";
     back.addEventListener("click", () => {
@@ -531,10 +531,13 @@ function renderSavedCommentary(session, numbers) {
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
     paragraph.tabIndex = -1;
+    if (item.assessment) paragraphs.append(element("strong", "Starting excerpt · " + item.assessment));
     for (const id of item.citations) paragraph.append(savedCitation(id, numbers.get(id)));
     paragraphs.append(paragraph);
   }
-  showError("saved-notice", answer.notice);
+  const warning = answer.discussion_paragraph === null
+    ? "Starting excerpt unaddressed. No explicit assessment of its relevance or limitations was recorded." : "";
+  showError("saved-notice", [warning, answer.notice].filter(Boolean).join(" "));
 }
 
 function renderSavedConnections(result, numbers, session) {
@@ -632,7 +635,7 @@ async function openEvidence(id) {
     byId("saved-refresh").hidden = session.status !== "running";
     // Preserve the original numbering even if a cited passage is missing.
     const ids = session.commentary?.evidence_ids;
-    const order = ids?.length ? ids : result.passages.map((p) => p.id);
+    const order = [...new Set([...(ids || session.search?.included || []), ...result.passages.map(p => p.id)])];
     const numbers = new Map(order.map((pid, i) => [pid, i + 1]));
     const matches = renderMatches(session, numbers);
     const other = result.passages.filter(p => !matches.has(p.id));
@@ -640,10 +643,11 @@ async function openEvidence(id) {
     byId("saved-empty").hidden = other.length > 0;
     byId("saved-passages").replaceChildren(...other.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
     renderSavedCommentary(session, numbers);
-    renderRunRecord(session, numbers);
+    if (session.search?.mode === "delve") renderReview(session, numbers);
+    else renderRunRecord(session, numbers);
     content.hidden = false;
     const messages = [branch ? "Original Ask · " + session.original_question : result.graph_notice];
-    if (session.status === "running") messages.push("Refresh progress to see the latest saved results.");
+    if (!branch && session.status === "running") messages.push("Refresh progress to see the latest saved results.");
     if (session.status === "interrupted" || session.status === "failed") {
       messages.push("This search ended early. Only saved results are shown. It will not restart automatically.");
     }

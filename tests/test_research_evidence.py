@@ -1040,3 +1040,300 @@ def test_delve_from_conference_graph_span_keeps_talk_local_and_corpus_separate(s
     body = query.call_args_list[0].args[1]
     assert {"key": "talk_id", "match": {"value": "talk"}} in body["filter"]["must"]
     assert all(item["limit"] >= body["limit"] == 100 for item in body["prefetch"])
+
+
+@pytest.fixture
+def investigation(sources, monkeypatch):
+    """Exercise full HTTP, real worker reservations, prompt construction and citation validation."""
+    from scraper.study_ui import ask_workers, delve_review, locations
+
+    points, graph = sources
+    first, second = [p["payload"] for p in points]
+    first.update(section_id="s", passage_order=2)
+    second.update(section_id="s", passage_order=3)
+    neighbor = first | {"chunk_id": "previous", "passage_order": 1, "text": "Nearby teaching."}
+    monkeypatch.setattr(locations, "_point", Mock(return_value=first))
+    monkeypatch.setattr(locations, "_read", Mock(return_value={"points": [{"payload": neighbor}, {"payload": first}]}))
+    encode = _vectors(monkeypatch)
+    monkeypatch.setattr(retrieval, "query_points", Mock(return_value=[points[1]]))
+    host = ask_workers.BIG_FOUR[0]
+    monkeypatch.setattr(ask_workers, "commentary_models", lambda _, model, fallback: {host: model})
+    seed = graph.seeds.return_value[0]
+
+    def seeds(hits, collections):
+        return [seed | {"passage_id": hits[0]["id"]}]
+
+    graph.seeds.side_effect = seeds
+
+    def dense(hits, ids, collections, terms, visited):
+        assert collections == [BOOK]
+        parent = ids[0]
+        rows = []
+        for index in range(20):
+            key = f"{parent}-{index}"
+            span = second | {"id": key, "start": 0, "end": len(second["text"])}
+            if index:
+                span.update(chunk_id=key, text=f"Another witness {key}", end=len(f"Another witness {key}"))
+            rows.append({"source": {"id": parent, "name": parent, "type": "concept"},
+                         "target": {"id": key, "name": key, "type": "concept"},
+                         "relationship_id": key, "predicate": "clarifies",
+                         "excerpts": [{"direct_id": None, "excerpt": span}]})
+        # Even if a provider ignores the filter, do not leak out-of-scope evidence.
+        rows[-1]["excerpts"][0]["excerpt"].update(collection="personal", text="private words")
+        return rows
+
+    graph.candidates.side_effect = dense
+    state = {"prompts": [], "batches": [], "graph": graph, "encode": encode,
+             "discussion": {"assessment": "inconclusive",
+                            "explanation": "The excerpt mentions faith but leaves the comparison unresolved."}}
+
+    async def evaluate(client, url, model, batch):
+        state["batches"].append(batch)
+        assert url == host
+        return [(1 if item.get("text") in (first["text"], "faith") else 4, item["candidate_id"], "Reason")
+                for item in batch["candidates"]]
+
+    async def receive(url, payload, consume, cancelled, received):
+        received()
+        state["prompts"].append(json.loads(payload["messages"][1]["content"]))
+        consume(json.dumps({"paragraphs": [{"text": "Other passages qualify the claim. Alma 32:21–26, 3:21–26",
+                                              "citations": [1, 2]},
+                                           {"text": "Unknown citation.", "citations": [9999]}],
+                            "starting_excerpt": state["discussion"]}))
+        return {"done_reason": "stop"}
+
+    monkeypatch.setattr(delve_review, "evaluate", evaluate)
+    monkeypatch.setattr(commentary, "_receive", receive)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        question = "Was Joseph Smith a true prophet of God?"
+        root = browser.post("/api/search", headers=HEADERS, json={
+            "question": question, "collections": [BOOK], "effort": "low", "expand": True}).json()
+        base = "/api/research/" + root["session_id"]
+        saved = browser.get(base + "/evidence").json()
+        assert not state["batches"] and not graph.candidates.called
+
+        def launch(**data):
+            response = browser.post(base + "/branches", headers=HEADERS, json={
+                "parent_revision_id": saved["revision_id"], "passage_id": "z", **data})
+            assert response.status_code == 201, response.text
+            branch = response.json()
+            return base + "/branches/" + branch["branch_id"], {"revision_id": branch["revision_id"]}
+
+        state.update(base=base, question=question, launch=launch, root=saved)
+        yield browser, state
+
+
+@pytest.mark.parametrize("preset", ["low", "medium", "high"])
+def test_delve_dense_hops_budget_routes_and_replay(investigation, preset):
+    browser, state = investigation
+    path, data = state["launch"](preset=preset, model="gemma4:12b")
+    assert browser.post(path + "/run", headers=HEADERS, json=data).json()["status"] == "complete"
+    saved = browser.get(path).json()
+    search = saved["search"]
+    limits = saved["retrieval"]["effective"]
+    assert search["model"] == "gemma4:12b" == saved["commentary"]["model"]
+    assert len(search["hops"]) == limits["graph_hops"]
+    assert sum(len(b["ids"]) for b in search["batches"]) == limits["candidate_limit"]
+    assert len({key for b in search["batches"] for key in b["ids"]}) == limits["candidate_limit"]
+    assert {item["kind"] for batch in state["batches"] for item in batch["candidates"]} == {"passage", "relationship"}
+    assert search["decisions"]["z"]["decision"] == "below_threshold"
+    assert search["included"][0] == "z"
+    assert "private words" not in json.dumps([saved, state["batches"]])
+    assert any(d["decision"] == "candidate_limit" for d in search["decisions"].values())
+    merged, = [m for m in search["matches"] if m["passage_id"] == "a"]
+    assert {r["route"] for r in merged["routes"]} == {"graph", "local", "corpus"}
+    edges = saved["result"]["graph"]["edges"]
+    assert any(e["label"] == "clarifies" and e["evidence"] == ["a"] for e in edges)
+    assert all(set(e["evidence"]) <= set(saved["included"]) for e in edges)
+    assert any(len(p) == limits["graph_hops"] + 1 for e in edges for p in e.get("paths", []))
+    assert data["revision_id"] == saved["commentary"]["revision_id"] == search["revision_id"]
+    assert saved["commentary"]["discussion_paragraph"] == 1
+    assert saved["commentary"]["paragraphs"][0]["citations"] == ["z"]
+    assert browser.post(path + "/run", headers=HEADERS, json=data).status_code == 409
+    assert browser.get(path).json() == saved
+    assert len(state["prompts"]) == 1
+
+
+def test_delve_counterarguments_require_explicit_opt_in(investigation):
+    browser, state = investigation
+    for explicit in (False, True):
+        path, data = state["launch"](counterarguments=explicit)
+        assert browser.post(path + "/run", headers=HEADERS, json=data).is_success
+        saved = browser.get(path).json()
+        record = saved["search"]
+        assert record["counterarguments"] is explicit
+        assert state["prompts"][-1]["counterarguments_requested"] is explicit
+        assert "a" in record["included"]
+        routes = {op["route"]: op["scope"] for op in record["operations"]}
+        assert ("counterarguments" in routes) is explicit
+        if explicit:
+            assert routes["counterarguments"] == routes["corpus"]
+        else:
+            assert len(state["encode"].call_args_list) == 1
+    assert len(state["encode"].call_args_list) == 3
+    assert state["question"] in state["encode"].call_args.args[1]
+    child, _ = state["launch"](parent_id=saved["branch_id"], parent_revision_id=data["revision_id"])
+    assert browser.get(child).json()["counterarguments"] is False
+
+
+@pytest.mark.parametrize("discussion", [True, False])
+def test_delve_exact_graph_span_context_and_citation_alone(investigation, discussion):
+    browser, state = investigation
+    if not discussion:
+        state["discussion"] = None
+    edge = next(e for e in state["root"]["result"]["graph"]["edges"] if e["label"] == "mentions")
+    follow = "What does this comparison show?"
+    path, data = state["launch"](edge_id=edge["id"], follow_up=follow, overrides={"context_window": 1})
+    response = browser.post(path + "/run", headers=HEADERS, json=data)
+    saved = browser.get(path).json()
+    assert response.json()["status"] == ("complete" if discussion else "partial")
+    answer = saved["commentary"]
+    seed = saved["search"]["seed_id"]
+    assert seed != "z" and answer["evidence_ids"].count(seed) == 1
+    assert answer["discussion_paragraph"] == (1 if discussion else None)
+    assert seed in answer["paragraphs"][-1]["citations"]
+    assert answer["paragraphs"][-1]["text"] == "Other passages qualify the claim."
+    assert "Unknown citation" not in str(answer)
+    prompt, = state["prompts"]
+    assert [p["text"] for p in prompt["excerpts"]].count("faith") == 1
+    assert "Nearby teaching." in prompt["context"]["before"]
+    assert prompt["context"]["after"] == "."
+    assert prompt["original_question"] == state["question"] and prompt["question"] == follow
+    hit = state["graph"].seeds.call_args.args[0][0]
+    assert (hit["span_start"], hit["span_end"]) == (30, 35)
+    # A nested branch gets source text, never the parent's interpretation.
+    child, revision = state["launch"](parent_id=saved["branch_id"], parent_revision_id=data["revision_id"],
+                                      passage_id=seed)
+    assert browser.post(child + "/run", headers=HEADERS, json=revision).is_success
+    assert "Other passages qualify" not in str(state["prompts"][-1])
+    assert browser.get(path).json() == saved
+
+
+def test_delve_failed_commentary_keeps_review(investigation, monkeypatch):
+    browser, state = investigation
+    path, data = state["launch"](overrides={"candidate_limit": 4, "relevance_threshold": 5})
+    monkeypatch.setattr(commentary, "answer", Mock(side_effect=RuntimeError("offline")))
+    assert browser.post(path + "/run", headers=HEADERS, json=data).json()["status"] == "partial"
+    saved = browser.get(path).json()
+    assert saved["included"] == ["z"] and saved["search"]["matches"]
+    assert saved["commentary"]["paragraphs"] == [] and "unavailable" in saved["commentary"]["notice"]
+    assert len(saved["search"]["batches"][0]["ids"]) == 4
+
+
+@pytest.mark.parametrize("preset", ["low", "medium", "high"])
+@pytest.mark.parametrize("stop", [True, False])
+def test_delve_stops_keep_completed_batches_and_release_workers(investigation, monkeypatch, preset, stop):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    import sqlite3
+    from threading import Event
+    from scraper.study_ui import delve_review
+    from scripts import worker_pools
+
+    browser, state = investigation
+    path, data = state["launch"](preset=preset, overrides={"time_limit_seconds": 10 if stop else 1})
+    original = delve_review.evaluate
+    blocked = Event()
+
+    async def stall(*args):
+        if not state["batches"]:
+            return await original(*args)
+        blocked.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(delve_review, "evaluate", stall)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(browser.post, path + "/run", headers=HEADERS, json=data)
+        assert blocked.wait(3)
+        progress = browser.get(path + "/progress").json()
+        assert progress["running"] and progress["completed"] == 1
+        if stop:
+            assert browser.post(path + "/stop", headers=HEADERS, json={"revision_id": "a"*32}).status_code == 404
+            assert browser.post(path + "/stop", headers=HEADERS, json=data).is_success
+        status = result.result(timeout=4).json()["status"]
+        assert status == ("stopped" if stop else "partial")
+    assert not browser.get(path + "/progress").json()["running"]
+    saved = browser.get(path).json()
+    reason = "stopped" if stop else "deadline"
+    assert saved["search"]["exploration_reason"] == reason
+    assert saved["search"]["batches"][0]["outcome"] == "complete"
+    assert saved["search"]["batches"][1]["outcome"] == reason
+    assert sum("score" in item for item in saved["search"]["decisions"].values()) == 6
+    assert bool(state["prompts"]) is not stop
+    with sqlite3.connect(worker_pools.DATABASE) as db:
+        assert not db.execute("SELECT task FROM slots WHERE task IS NOT NULL").fetchall()
+
+
+def test_delve_offline_restart_and_revision_guard(investigation, monkeypatch):
+    from scraper.study_ui import ask_workers
+
+    browser, state = investigation
+    path, old = state["launch"]()
+    changed = browser.post(path + "/settings", headers=HEADERS, json=old | {"counterarguments": True}).json()
+    assert old != changed
+    assert browser.post(path + "/run", headers=HEADERS, json=old).status_code == 409
+    assert not state["encode"].called
+    assert browser.post(path + "/run", headers=HEADERS, json=changed).is_success
+    saved = browser.get(path).json()
+    assert saved["search"]["counterarguments"]
+    offline = Mock(side_effect=AssertionError("Unexpected lookup on reopen"))
+    monkeypatch.setattr(retrieval, "encode_query", offline)
+    monkeypatch.setattr(retrieval, "PassageGraph", offline)
+    monkeypatch.setattr(ask_workers, "commentary_models", offline)
+    with TestClient(app.app, base_url="https://testserver") as restarted:
+        sign_in(restarted, "other")
+        assert restarted.get(path).status_code == 404
+        assert restarted.get(path + "/progress").json() == {"running": False}
+        sign_in(restarted)
+        assert restarted.get(path).json() == saved
+        offline.assert_not_called()
+
+
+def test_delve_review_schema_ignores_unknown_and_invalid_scores():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from scraper.study_ui import delve_review
+
+    client = Mock()
+    response = Mock()
+    result = {"1": {"score": 3, "reason": "A useful qualification."},
+              "2": {"score": 9, "reason": "Invalid score."}, "4": {"score": 5, "reason": "Unknown ID."}}
+    response.json.return_value = {"message": {"content": json.dumps(result)}}
+    client.post = AsyncMock(return_value=response)
+    batch = {"candidates": [{"candidate_id": i} for i in range(1, 4)]}
+    scores = asyncio.run(delve_review.evaluate(client, "http://worker", "gemma4:12b", batch))
+    assert scores == [(3, 1, "A useful qualification.")]
+    payload = client.post.call_args.kwargs["json"]
+    assert payload["format"]["required"] == ["1", "2", "3"]
+    assert payload["model"] == "gemma4:12b"
+
+
+def test_delve_graph_overlaps_both_queries_and_disabled_graph_stays_off(investigation, monkeypatch):
+    from threading import Barrier
+
+    browser, state = investigation
+    barrier = Barrier(3, timeout=3)
+    graph = state["graph"]
+    dense = graph.candidates.side_effect
+
+    def query(*args, **kwargs):
+        barrier.wait()
+        return []
+
+    def graph_call(*args):
+        barrier.wait()
+        return dense(*args)
+
+    monkeypatch.setattr(retrieval, "query_points", query)
+    graph.candidates.side_effect = graph_call
+    path, data = state["launch"](overrides={"graph_hops": 1})
+    assert browser.post(path + "/run", headers=HEADERS, json=data).json()["status"] == "complete"
+    saved = browser.get(path).json()
+    compact = [d for d in saved["search"]["decisions"].values() if d.get("reference")]
+    assert compact and all(d["decision"] == "candidate_limit" for d in compact)
+    graph.reset_mock()
+    monkeypatch.setattr(retrieval, "query_points", Mock(return_value=[]))
+    path, data = _passage_branch(browser)
+    assert browser.post(path + "/run", headers=HEADERS, json=data).is_success
+    assert not graph.seeds.called and not graph.candidates.called

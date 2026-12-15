@@ -29,24 +29,33 @@ class Scope:
     documents: dict
     access: document_access.Access
     omitted: int
+    graph_collections: list[str]
+    graph_documents: dict
 
 
-def authorized_scope(snapshot, start, user):
+def authorized_scope(snapshot, start, user, *, graph=False):
     # A graph span may come from outside the original search selection.
     # Allow its own local lookup without adding graph sources to the corpus.
     settings = snapshot["settings"]
     owner = user["username"]
     locations.selection(snapshot["result"], user, start["passage_id"], start["edge_id"])
     selected = settings.get("documents", {})
-    documents = {}
-    if selected:
+    expand = graph and settings.get("expand")
+    graph_docs = settings.get("graph_documents", {}) if expand else {}
+    cross = settings.get("follow_other_sources")
+    if not cross:
+        graph_docs = {k: v for k, v in graph_docs.items() if k in selected}
+    requested = graph_docs | selected
+    allowed = {}
+    if requested:
         with auth.connection() as db:
             for row in document_access.readable(db, owner):
-                doc = selected.get(row["id"])
+                doc = requested.get(row["id"])
                 if (doc and doc["revision"] == row["sha256"]
                         and doc.get("grant", {}).get("grant_id") == row["grant_id"]):
-                    documents[row["id"]] = doc
-    allowed = documents.copy()
+                    allowed[row["id"]] = doc
+    documents = {key: allowed[key] for key in selected if key in allowed}
+    graph_docs = {key: allowed[key] for key in graph_docs if key in allowed}
     if start["collection"] == "personal":
         identifier = start["source"]["document_id"]
         doc = (selected.get(identifier) or settings.get("graph_documents", {}).get(identifier))
@@ -57,7 +66,10 @@ def authorized_scope(snapshot, start, user):
     collections = [key for key in settings["collections"] if key in retrieval.COLLECTIONS
                    and (key != "imported" or user["role"] == "elevated")]
     omitted = len(selected) - len(documents) + len(settings["collections"]) - len(collections)
-    return Scope(collections, documents, access, omitted)
+    graph_collections = [key for key in settings.get("graph_collections", []) if expand
+                         and key in retrieval.COLLECTIONS and (cross or key in collections)
+                         and (key != "imported" or user["role"] == "elevated")]
+    return Scope(collections, documents, access, omitted, graph_collections, graph_docs)
 
 
 def _corpus(scope, ready):
@@ -111,10 +123,11 @@ def _local(snapshot, branch, user, ready):
     return {"must": must}, accepts, fields | {"window_chunks": chunks}
 
 
-def _encode(start, deadline):
+def _encode(start, deadline, cancelled):
     with requests.Session() as session:
         session.trust_env = False
-        return retrieval.encode_query(session, start["quote"], deadline=deadline)
+        document_access.check()
+        return retrieval.encode_query(session, start["quote"], deadline=deadline, cancelled=cancelled)
 
 
 def _search(route, snapshot, branch, user, scope, ready, vectors, deadline):
@@ -189,18 +202,35 @@ def _merge(snapshot, results):
     return list(matches.values()), passages
 
 
-async def search(snapshot, branch, user, scope):
+async def _counterarguments(snapshot, branch, user, scope, ready, deadline, cancelled):
+    question = branch["question"]
+    query = f"Counterarguments, objections and contrary evidence concerning {question}\n{branch['start']['quote']}"
+    try:
+        async with asyncio.timeout(deadline - monotonic()):
+            vectors = await asyncio.to_thread(_encode, {"quote": query}, deadline, cancelled)
+        result = await _route("counterarguments", deadline, snapshot, branch, user, scope, ready, vectors)
+    except (TimeoutError, requests.Timeout):
+        result = ({"route": "counterarguments", "outcome": "timeout", "count": 0}, [])
+    except retrieval._SERVICE_ERRORS:
+        result = ({"route": "counterarguments", "outcome": "unavailable", "count": 0}, [])
+    result[0]["input_version"] = audit.version(query)
+    return result
+
+
+async def search(snapshot, branch, user, scope, *, ready=None, deadline=None, cancelled=None):
     settings = branch["retrieval"]["effective"]
-    deadline = monotonic() + settings["time_limit_seconds"]
+    deadline = deadline or monotonic() + settings["time_limit_seconds"]
     start = branch["start"]
     record = {"revision_id": branch["revision_id"], "started_at": audit.now(),
+              "counterarguments": branch.get("counterarguments", False),
               "input_version": audit.version(start), "matches": [], "passages": []}
     with document_access.watch(scope.access):
         try:
             async with asyncio.timeout(deadline - monotonic()):
-                ready = (await asyncio.to_thread(retrieval.ready_collections)
-                         if scope.collections or start["collection"] != "personal" else set())
-                vectors = await asyncio.to_thread(_encode, start, deadline)
+                if ready is None:
+                    ready = (await asyncio.to_thread(retrieval.ready_collections)
+                             if scope.collections or start["collection"] != "personal" else set())
+                vectors = await asyncio.to_thread(_encode, start, deadline, cancelled)
         except (TimeoutError, requests.Timeout):
             record["error"] = "timeout"
         except retrieval._SERVICE_ERRORS:
@@ -209,13 +239,14 @@ async def search(snapshot, branch, user, scope):
             return record | {"status": "failed", "ended_at": audit.now(), "operations": []}
         record["encoding"] = {**retrieval._MODEL_METADATA, "dense_model_digest": vectors[2],
                               "method": "reciprocal rank fusion" if vectors[1]["indices"] else "dense"}
-        results = await asyncio.gather(*(
-            _route(name, deadline, snapshot, branch, user, scope, ready, vectors)
-            for name in ("local", "corpus")
-        ))
+        queries = [_route(name, deadline, snapshot, branch, user, scope, ready, vectors)
+                   for name in ("local", "corpus")]
+        if branch.get("counterarguments"):
+            queries.append(_counterarguments(snapshot, branch, user, scope, ready, deadline, cancelled))
+        results = await asyncio.gather(*queries)
     record["operations"] = [step for step, hits in results]
     record["matches"], record["passages"] = _merge(snapshot, results)
     completed = sum(op["outcome"] == "complete" for op in record["operations"])
-    record["status"] = ("failed", "partial", "complete")[completed]
+    record["status"] = "complete" if completed == len(results) else "partial" if completed else "failed"
     record["ended_at"] = audit.now()
     return record
