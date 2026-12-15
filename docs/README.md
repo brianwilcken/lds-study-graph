@@ -59,7 +59,9 @@ investigations, branch from evidence, and share findings. The
 nine milestones, starting with private Ask history.
 
 - The [guided walkthroughs](guides/workspace.md#help-and-guided-walkthroughs) introduce the
-  workspace through a recorded Alma 32 investigation and sixteen focused lessons.
+  workspace through a recorded Alma 32 investigation and nineteen focused lessons.
+- [Publication and export](guides/workspace.md#publication-and-export) covers selection,
+  Chicago citations, Word, PDF, Markdown archives, figures, BibTeX and saved export records.
 - [Sharing and peer review](guides/workspace.md#sharing-and-peer-review) covers
   reader invitations, independent forks, merging updates and reviewing contributions.
 - The [research ledger](delve/research-ledger.md) records prior work and

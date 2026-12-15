@@ -1,0 +1,36 @@
+.publication > details { border: 0; margin: 0; }
+.publication > details > summary { font: bold 18px Georgia, serif; }
+.publication .pub-tools { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+.publication .pub-tools label { flex: 1 1 210px; min-width: 0; margin: 0; }
+.publication .pub-tools label:first-child { flex: 2 1 290px; }
+.publication .pub-tools select, .publication input[type=text] { display: block; width: 100%; margin-top: 5px; }
+.publication .pub-tools .button { margin: 0; min-height: 38px; }
+.publication fieldset { min-width: 0; margin: 12px 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; }
+.publication legend { font-weight: 650; padding: 0 6px; }
+.publication .pub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(212px, 100%), 1fr)); gap: 3px 10px; }
+.publication input[type=checkbox] { accent-color: var(--green); vertical-align: middle; width: 16px; height: 16px; margin: 0 5px 0 0; }
+.publication label:has(input:disabled) { color: #70766f; }
+.publication .pub-excerpts, .publication .pub-figure, .publication .pub-notes-list { max-height: 420px; overflow: auto; }
+.pub-excerpt { display: flex; align-items: baseline; gap: 6px; border-bottom: 1px solid var(--line); }
+.pub-excerpt label { flex: 1; }
+.pub-excerpt details[open] { flex: 2; }
+.pub-excerpt details { border: 0; }
+.publication .pub-warning { border-left: 3px solid #b0751d; background: #fff7e7; padding: 8px 12px; }
+.publication .pub-paper { max-width: 820px; margin: 20px auto; padding: clamp(12px,4vw,40px); border: 1px solid var(--line); box-shadow: 0 4px 12px #18372c09; }
+.publication .pub-paper h3 { font: bold 21px Georgia, serif; margin: 24px 0 10px; }
+.publication .pub-paper h4 { font-size: 15px; margin: 18px 0 10px; }
+.publication .pub-paper p, .publication .pub-paper blockquote { font: 16px/1.6 Georgia, serif; white-space: pre-wrap; }
+.publication .pub-title p { font-size: 26px; line-height: 1.25; font-weight: bold; }
+.publication .pub-line strong { color: var(--green); font-size: 13px; }
+.publication .pub-notes p { font-style: italic; color: #674b25; }
+.publication .pub-bibliography p, .publication .pub-citations p, .publication .pub-audit p { font-size: 14px; }
+.publication .pub-line img { display: block; max-width: 100%; }
+.publication .pub-ref { background: none; border: none; text-decoration: underline; color: var(--green); padding: 0 3px; cursor: pointer; }
+.publication .pub-preview:not(:empty) { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 16px; }
+.publication .pub-preview > h3 { font-size: 18px; }
+.publication .pub-ref:focus, .publication details:focus { outline: 2px solid var(--green); }
+@media(max-width: 560px) {
+  .publication .pub-excerpt { display: block; }
+  .publication fieldset { padding: 8px; }
+  .publication .pub-grid label { padding-block: 3px; }
+}

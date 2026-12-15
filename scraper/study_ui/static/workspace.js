@@ -675,6 +675,7 @@ async function openEvidence(id) {
     byId("notebook").hidden = true;
     byId("peer-panel").hidden = true;
     byId("authority-panel").hidden = true;
+    byId("publication-panel").hidden = true;
     renderBranch(session);
     byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
@@ -692,6 +693,7 @@ async function openEvidence(id) {
     openNotebook(session, current);
     peerPanel(session, current);
     authorityPanel(byId("authority-panel"), session);
+    publicationPanel(session);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
     const meta = branch ? [branchStatuses[session.status], `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];

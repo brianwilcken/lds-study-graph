@@ -295,6 +295,7 @@ def _source(payload: dict) -> dict:
         "id", "document_id", "chunk_id", "talk_id", "title", "author", "speaker", "conference",
         "session", "date", "edition", "reference", "url", "source_url", "volume", "discourse",
         "chapter", "part", "verse_start", "verse_end", "page_start", "page_end", "time_start",
+        "publisher", "publication_date", "publication_place", "paragraph", "accessed", "delivery_date",
         "time_end", "audio_url", "start", "end", "content_hash", *PASSAGE_FIELDS,
     )
     return {key: payload[key] for key in fields if payload.get(key) is not None} | source_metadata(payload) | {

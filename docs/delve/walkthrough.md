@@ -88,6 +88,9 @@ Each opens directly at its own starting point. Durations are planning estimates.
 | Tracing a statement | 2 min | Follow a byline to the specific wording behind a determination. |
 | Researching a historical date | 2 min | Set a cutoff and check when an eyewitness recorded an account. |
 | Checking for later guidance | 2 min | Read a scoped age warning and identify incomplete coverage. |
+| Choosing material to publish | 2 min | Select saved versions, review excerpts and control private note inclusion. |
+| Preparing a graph illustration | 2 min | Choose two directed relationships and trace the caption references. |
+| Downloading and verifying exports | 2 min | Choose Word, PDF, Markdown or BibTeX and follow a saved citation. |
 
 The sharing lessons use fictional researchers Mara and Eli. They illustrate
 competing interpretations of the recorded Alma excerpts. The isolated

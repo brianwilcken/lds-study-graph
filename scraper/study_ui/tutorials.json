@@ -1170,5 +1170,160 @@
         "text": "Age alone cannot overturn a teaching. Reassess after a registry update and use Saved assessments to reopen the earlier result."
       }
     ]
+  },
+  {
+    "id": "publication",
+    "title": "Choosing material to publish",
+    "minutes": 2,
+    "goal": "Select saved versions and review exactly which private notes and sources are included.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "publish-start",
+        "target": "#publication-panel > details > summary",
+        "title": "Start from History",
+        "text": "Open a session in History. Choose Publication and export to prepare a manuscript from saved work.",
+        "action": "summary"
+      },
+      {
+        "id": "add",
+        "view": "history",
+        "state": "publish-add",
+        "target": "#publication-panel .pub-add",
+        "title": "Choose an exact version",
+        "text": "Pick a saved answer, branch, synthesis or assessment and its version. Choose Add version. In live research you can add several and change their order.",
+        "action": "button"
+      },
+      {
+        "id": "passages",
+        "view": "history",
+        "state": "publish-passages",
+        "target": "#publication-panel .pub-excerpt label",
+        "title": "Inspect each excerpt",
+        "text": "Under Choose excerpts, leave the Alma passage checked. Unchecking an excerpt also withholds paragraphs that cite it. Review warnings in the preview."
+      },
+      {
+        "id": "note",
+        "view": "history",
+        "state": "publish-note",
+        "target": "#publication-panel .pub-notes-list > p",
+        "title": "Protect private notes",
+        "text": "Choose private note versions only when you want their text published. A note used to generate commentary stays unchecked. Read the commentary for personal details too."
+      },
+      {
+        "id": "preview",
+        "view": "history",
+        "state": "publish-preview",
+        "target": "#publication-panel .pub-show",
+        "title": "Preview your selection",
+        "text": "Choose Preview publication. Review the sections in order and check that the quotations and generated analysis are clearly labeled.",
+        "action": "button"
+      },
+      {
+        "id": "map",
+        "view": "history",
+        "state": "publish-map",
+        "target": "#publication-panel .pub-preview details details > p:first-of-type",
+        "title": "Check citation order",
+        "text": "Open Versions and citation mapping to inspect the locator. The first citation of a work gets a full Chicago note. Later citations use short notes. Correct incomplete details in your editor."
+      }
+    ],
+    "section": "Publication and export"
+  },
+  {
+    "id": "illustrate",
+    "title": "Preparing a graph illustration",
+    "minutes": 2,
+    "goal": "Select evidence-backed arrows and check their direction before exporting a figure.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "figure",
+        "view": "history",
+        "state": "publish-figure",
+        "target": "#publication-panel .pub-add-figure",
+        "title": "Add a figure",
+        "text": "Add a version that contains supported relationships. Choose Add graph figure. Each figure belongs to that version.",
+        "action": "button"
+      },
+      {
+        "id": "arrows",
+        "view": "history",
+        "state": "publish-arrows",
+        "target": "#publication-panel .pub-figure > label:first-of-type",
+        "title": "Check endpoints and evidence",
+        "text": "Selecting an arrow checks its two nodes. Here Alma discusses faith and knowledge. Keep the numbered supporting excerpt selected."
+      },
+      {
+        "id": "illustrate",
+        "view": "history",
+        "state": "publish-illustrate",
+        "target": "#publication-panel .pub-show",
+        "title": "Check the figure in context",
+        "text": "Preview with Graph illustrations and Citation notes checked. Each arrow must have evidence in the selection.",
+        "action": "button"
+      },
+      {
+        "id": "caption",
+        "view": "history",
+        "state": "publish-caption",
+        "target": "#publication-panel .pub-figures img",
+        "title": "Trace the numbers",
+        "text": "Follow [1] in the caption to the saved evidence. Download the same selection as a high-resolution PNG or scalable SVG. Word and PDF embed it in the document."
+      }
+    ]
+  },
+  {
+    "id": "export",
+    "title": "Downloading and verifying exports",
+    "minutes": 2,
+    "goal": "Compare document formats, open the portable archive and find the original citation later.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "word",
+        "view": "history",
+        "state": "publish-word",
+        "target": "#publication-panel [data-format=docx]",
+        "title": "Continue writing in Word",
+        "text": "Choose Word manuscript. In Word, refresh the table of contents after editing. Footnotes renumber automatically. PDF provides a fixed reading copy. Practice creates no file.",
+        "action": "button"
+      },
+      {
+        "id": "bib",
+        "view": "history",
+        "state": "publish-bib",
+        "target": "#publication-panel [data-format=bib]",
+        "title": "Move references to a citation manager",
+        "text": "BibTeX contains just the cited editions. Check missing details in preview and correct them in your reference manager."
+      },
+      {
+        "id": "zip",
+        "view": "history",
+        "state": "publish-zip",
+        "target": "#publication-panel [data-format=zip]",
+        "title": "Take the folder offline",
+        "text": "The Markdown ZIP includes references and both image formats for each figure. Select Evidence audit before previewing to add audit.json. Move the extracted folder as a unit."
+      },
+      {
+        "id": "receipt",
+        "view": "history",
+        "state": "publish-receipt",
+        "target": "#publication-panel .pub-history button",
+        "title": "Reopen a download record",
+        "text": "In Export history, choose the dated Word record. This works even after a source is corrected or a branch is deleted.",
+        "action": "button"
+      },
+      {
+        "id": "receipt-text",
+        "view": "history",
+        "state": "publish-receipt-text",
+        "target": "#publication-panel .pub-record details details > p:first-of-type",
+        "title": "Verify the retained citation",
+        "text": "Open Versions and citation mapping and select the note to read the exact saved quotation. Future downloads recheck current access."
+      }
+    ]
   }
 ]

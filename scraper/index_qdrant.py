@@ -85,6 +85,9 @@ def _corpus_passages(path: Path, library_revision: str | None = None) -> Iterato
         if library_revision is not None:
             payload["source_revision"] = library_revision
         payload.update(metadata(document))
+        for key in ("publisher", "publication_date", "publication_place", "accessed", "delivery_date"):
+            if document.get(key):
+                payload[key] = document[key]
         yield chunk_id, payload
 
 

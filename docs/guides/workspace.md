@@ -55,6 +55,9 @@ You can practice permanent deletion here without affecting your research.
 | Tracing a statement | 2 min | Follow a byline to the specific wording behind a determination. |
 | Researching a historical date | 2 min | Set a cutoff and check when an eyewitness recorded an account. |
 | Checking for later guidance | 2 min | Read a scoped age warning and identify incomplete coverage. |
+| Choosing material to publish | 2 min | Select saved versions, review excerpts and control private note inclusion. |
+| Preparing a graph illustration | 2 min | Choose two directed relationships and trace the caption references. |
+| Downloading and verifying exports | 2 min | Choose Word, PDF, Markdown or BibTeX and follow a saved citation. |
 
 ### Verify D076
 
@@ -108,7 +111,7 @@ Chromium kept the citation and Run Delve targets clear of the bubble
 when zooming from 100% to 250% and back during steps 6 and 9. The
 browser suite also covers phone widths down to 320 CSS pixels and a
 landscape viewport of 760 by 360. On 15 December 2026, all four
-notebook lessons, three sharing lessons and three provenance lessons passed the direct-action and **Show me** checks. The
+notebook lessons, three sharing lessons, three provenance lessons and three publication lessons passed the direct-action and **Show me** checks. The
 browser verified focus, accessible step names and descriptions. These
 new lessons still need a manual screen reader check.
 
@@ -1562,6 +1565,67 @@ Include the passage on peace in *Counsel to the Saints and to the World* from Ap
 ### Verify D066
 
 Save an evidence-only assessment. Repeat with a model on an eligible passage and follow its citations to the statements. Reopen the first result from **Saved assessments**. Repeat on a completed Delve branch and a saved synthesis. The original work stays intact. The release tests change a registry date and confirm that earlier assessments retain their cited determination.
+
+## Publication and export
+
+From **History**, open a saved session and expand **Publication and export** below the provenance panel. For a practice run, select **Help & Tutorials → Jump to publication and export**. The three lessons simulate selection, illustration and verification without generating files or changing research.
+
+1. Under **Saved research**, choose the original answer, an active branch, a saved synthesis or a provenance assessment. Choose the exact **Version** and select **Add version**. Repeat for additional material. Use **Move up** and **Move down** to set the reading order within sections.
+2. Expand **Choose excerpts** to read or withhold individual passages. An unchecked passage also withholds paragraphs that cite it. Check the resulting warnings. A fork can publish only the material it acquired or independently researched.
+3. Choose **Publication sections**. The title defaults to the first selected question. The abstract uses the first supported paragraph from each selection. Methodology summarizes the recorded research method. Generated findings, commentary, differing interpretations and open questions appear where those kinds of text exist. Evidence review and model history are optional. Edit prose and references in your own editor after download.
+4. To publish your own writing, select **Researcher notes**, check the exact notes and choose a version of each. Supplying a note to a model is a separate choice. Check generated text for personal details or paraphrases before distributing a file.
+5. For an illustration, choose **Add graph figure** on a version with supported relationships. Select a directed relationship to check its endpoints. Review the evidence numbers against **Choose excerpts**. Keep exactly the endpoints and all supporting excerpts selected. Use several smaller figures for long labels or more than eight relationships.
+6. Select **Preview publication**. Follow the numbered references to inspect the first full Chicago note and later short notes. Check the bibliography, missing metadata, dependencies and retained quotations. Changing a selection clears the preview. If the source or its permissions change during generation, review a new preview.
+
+| Download | Contents |
+| --- | --- |
+| Word manuscript | Editable DOCX with native footnotes when citation notes are enabled, hierarchical headings, a contents field and selected illustrations. Refresh the contents after editing. |
+| PDF | Fixed pages with heading bookmarks, embedded fonts, figures and links from citations to the selected notes. |
+| Markdown ZIP | A portable folder with `manuscript.md`, `references.bib`, and both PNG and SVG for each illustration. Only selecting **Evidence audit** adds `audit.json` and its link. |
+| BibTeX | The works cited in this publication. Import into a reference manager and complete any missing details there. |
+| Figure PNG or SVG | One selected illustration with arrows and evidence numbers. The PNG is 2,400 pixels wide at 300 dpi. The SVG scales. Keep the original citation mapping when using the figure elsewhere. |
+
+The figure itself is static. If later editing in Word changes footnote numbering, check the evidence numbers inside the image against the original mapping. A link to an external source may need an internet connection. Private library storage addresses are omitted.
+
+**Export history** records each successfully generated file under the session owner's account. Select an entry to view its time, format, file checksum, selected versions, sections, credit and style. Expand **Versions and citation mapping**, then open a numbered entry to see the retained text, locator, revision and checksum. A record preserves the selection made at export time, including any explicitly published private notes. It survives branch deletion and source corrections. New downloads require a fresh preview and access check. A revoked grant leaves the saved quotation and citation readable. It grants no access to surrounding text or graph expansion.
+
+### Verify D067
+
+Choose a branch and a synthesis in one session. Move one above the other. Select only one of two note versions and uncheck an excerpt cited by a paragraph. Verify the preview shows the intended note, omits the dependent paragraph and warns about the missing support. Check that a note used only for commentary remains unchecked.
+
+### Verify D068
+
+Choose passages from two pages of the same edition and a passage from a different edition. Inspect **Versions and citation mapping**. Expect three locators and two bibliography entries. Check that missing author, publisher or date details generate warnings where applicable.
+
+### Verify D069
+
+Keep citation notes and bibliography enabled. Put two branches citing the same work in sequence. Check the full note and shortened note. Remove the first version, preview again and verify the remaining note becomes full. Compare a scripture reference with a dated historical address.
+
+### Verify D070
+
+Select two supported arrows connecting three nodes. Preview and download the PNG and SVG. Check that direction, labels and evidence numbers agree and that an unrelated node is absent. Withhold one supporting excerpt and try to preview again.
+
+### Verify D071
+
+Download the Word manuscript. Open the document, insert a footnote before the first source citation and update the entire table of contents. Check that Word renumbers the old first note, includes both heading levels and opens the source link. Compare each figure with the preview.
+
+### Verify D072
+
+Download a multipage PDF from the same preview. Use bookmarks and citation links. Check page breaks, accents, directional arrows and the placement of captions. Verify that the selected research credit and bibliography match the Word file.
+
+### Verify D073
+
+Import the BibTeX file into a reference manager. Verify unique keys, two editions, accented names and special characters. Check that the references belong to the selected works and that private notes and project documentation are absent.
+
+### Verify D074
+
+Download Markdown ZIP twice, with **Evidence audit** off and on. Extract both archives and move the folders. Open the Markdown offline. Follow the local references, image and audit links. Only the second archive should contain the audit.
+
+### Verify D075
+
+Use a test session with a fork and an accepted contribution. Export a synthesis. Save the file and reopen its entry in **Export history**. After correcting a transcription, withdrawing a test grant or permanently deleting a disposable branch, verify the original quotations still open there. A new preview must reflect current access. Never delete real research for this check.
+
+On December 15, 2026, Word 16 opened a generated test manuscript with a figure and five native footnotes. Inserting a note shifted the first citation to number two. Refreshing the contents populated both heading levels. Automated tests also cover a grant revoked during rendering, a failed PDF render, a reviewed contribution, a corrected source and permanent deletion. The browser exercises use temporary accounts. The new walkthroughs still need a manual screen reader check.
 
 ## Load sources
 

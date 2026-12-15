@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/research")
 def initialize() -> None:
     from scraper.study_ui import notebook, peer_store
     from scraper.study_ui.provenance import api as authority
+    from scraper.study_ui.publication import api as publication
     with auth.connection() as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS research_sessions (
@@ -67,6 +68,7 @@ def initialize() -> None:
         notebook.initialize(db)
         peer_store.initialize(db)
         authority.initialize(db)
+        publication.initialize(db)
         # The workspace runs one server process. No prior runs survive its restart.
         for row in db.execute("""
             SELECT revision_id, record FROM research_runs JOIN research_revisions USING (revision_id)

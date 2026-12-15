@@ -86,6 +86,8 @@ CALL (seed) {
             kind: chunk.kind, collection: chunk.collection, title: document.title, author: document.author,
             document_id: document.id, edition: document.edition, date: document.date,
             date_precision: document.date_precision, compiler: document.compiler, conference: document.conference,
+            publisher: document.publisher, publication_date: document.publication_date, paragraph: chunk.paragraph,
+            publication_place: document.publication_place, accessed: document.accessed, delivery_date: document.delivery_date,
             scan_sha1: document.scan_sha1, transcription: document.transcription,
             transcription_revision: document.transcription_revision,
             reference: chunk.reference, url: chunk.url, source_url: chunk.source_url, speaker: chunk.speaker,

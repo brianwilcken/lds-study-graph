@@ -164,12 +164,12 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Publication and export
 
-- [ ] [D067 Preview the material I want to publish](publication.md#d067-preview-the-material-i-want-to-publish)
-- [ ] [D068 Build a bibliography from selected citations](publication.md#d068-build-a-bibliography-from-selected-citations)
-- [ ] [D069 Preview Chicago notes](publication.md#d069-preview-chicago-notes)
-- [ ] [D070 Prepare a graph figure](publication.md#d070-prepare-a-graph-figure)
-- [ ] [D071 Download a Word manuscript](publication.md#d071-download-a-word-manuscript)
-- [ ] [D072 Distribute a PDF](publication.md#d072-distribute-a-pdf)
-- [ ] [D073 Exchange references with a citation manager](publication.md#d073-exchange-references-with-a-citation-manager)
-- [ ] [D074 Take my research offline](publication.md#d074-take-my-research-offline)
-- [ ] [D075 Verify a publication after the research changes](publication.md#d075-verify-a-publication-after-the-research-changes)
+- [x] [D067 Preview the material I want to publish](publication.md#d067-preview-the-material-i-want-to-publish) · [Test it](../../guides/workspace.md#verify-d067)
+- [x] [D068 Build a bibliography from selected citations](publication.md#d068-build-a-bibliography-from-selected-citations) · [Test it](../../guides/workspace.md#verify-d068)
+- [x] [D069 Preview Chicago notes](publication.md#d069-preview-chicago-notes) · [Test it](../../guides/workspace.md#verify-d069)
+- [x] [D070 Prepare a graph figure](publication.md#d070-prepare-a-graph-figure) · [Test it](../../guides/workspace.md#verify-d070)
+- [x] [D071 Download a Word manuscript](publication.md#d071-download-a-word-manuscript) · [Test it](../../guides/workspace.md#verify-d071)
+- [x] [D072 Distribute a PDF](publication.md#d072-distribute-a-pdf) · [Test it](../../guides/workspace.md#verify-d072)
+- [x] [D073 Exchange references with a citation manager](publication.md#d073-exchange-references-with-a-citation-manager) · [Test it](../../guides/workspace.md#verify-d073)
+- [x] [D074 Take my research offline](publication.md#d074-take-my-research-offline) · [Test it](../../guides/workspace.md#verify-d074)
+- [x] [D075 Verify a publication after the research changes](publication.md#d075-verify-a-publication-after-the-research-changes) · [Test it](../../guides/workspace.md#verify-d075)

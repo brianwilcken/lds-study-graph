@@ -206,11 +206,12 @@ def write_corpus_nodes(
 ) -> dict[str, int]:
     """Write the shared corpus document and passage schema and upserts."""
     document_fields = ("id", "title", "collection", "kind", "url", "source_url", "language",
+                       "publisher", "publication_date", "publication_place", "accessed", "delivery_date",
                        "volume", "edition", "compiler", "author", "date", "source_revision", "original_title")
     chunk_fields = (
         "id", "document_id", "collection", "kind", "reference", "url", "text",
         "part", "chapter", "verse_start", "verse_end", "volume", "discourse",
-        "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url", "source_url",
+        "paragraph", "speaker", "page_start", "page_end", "time_start", "time_end", "audio_url", "source_url",
         *PASSAGE_FIELDS,
     )
     # A colliding private ID must fail a uniqueness constraint, never

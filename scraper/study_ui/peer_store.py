@@ -64,7 +64,11 @@ def subset(row, keys):
 def quotation(p):
     # Never copy storage URLs, grants, surrounding text, document settings or audit records.
     source = subset(p["source"], "id document_id talk_id chunk_id source_revision text_sha256 start end reference "
-                    "section_id passage_order edition author speaker conference date page_start page_end volume content_hash")
+                    "section_id passage_order edition author speaker conference date page_start page_end volume content_hash "
+                    "compiler publisher publication_place publication_date delivery_date chapter verse_start verse_end "
+                    "time_start time_end paragraph part discourse")
+    if p["collection"] not in ("personal", "imported") and p["source"].get("title"):
+        source["title"] = p["source"]["title"]
     return subset(p, "id title detail quote collection kind origin") | {"source": source, "url": ""}
 
 

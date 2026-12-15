@@ -327,7 +327,7 @@ def test_notebook_show_me_and_rotation(browser, workspace):
     login(page, workspace, "reader")
     page.click('button:has-text("Explore on my own")')
     for lesson in tutorials.LESSONS:
-        if lesson["id"] not in {"note", "pin", "synth", "preserve", "share", "merge", "proposal", "provenance", "historical", "guidance"}:
+        if lesson["id"] not in {"note", "pin", "synth", "preserve", "share", "merge", "proposal", "provenance", "historical", "guidance", "publication", "illustrate", "export"}:
             continue
         page.click("#tutorial-help")
         page.click(f'[data-lesson="{lesson["id"]}"] button')

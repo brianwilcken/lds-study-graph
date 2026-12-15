@@ -38,8 +38,10 @@ and [set branches aside or restore them](docs/guides/workspace.md#verify-d024).
 Researchers can [synthesize findings](docs/guides/workspace.md#notes-pins-and-synthesis),
 [share a selection for review](docs/guides/workspace.md#sharing-and-peer-review)
 and [trace historical authority](docs/guides/workspace.md#historical-provenance-and-authority)
-on saved answers, branches and syntheses. The [implementation checklist](docs/delve/stories/README.md)
-tracks the remaining publication and export work.
+on saved answers, branches and syntheses. [Publication and export](docs/guides/workspace.md#publication-and-export)
+prepares Word manuscripts, PDF copies, portable Markdown archives, BibTeX references
+and selected figures. The [implementation checklist](docs/delve/stories/README.md)
+links each story to its verification steps.
 
 ## Setup
 
