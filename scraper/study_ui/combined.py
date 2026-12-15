@@ -76,6 +76,6 @@ def build(db, session_id, owner, root):
                 if chosen:
                     routes.setdefault(pid, [{"route": "manual"}])
         result = snapshot["result"]
-        graph = result["graph"] if search.get("mode") == "delve" else {"nodes": [], "edges": []}
+        graph = result["graph"] if search.get("mode") in ("delve", "shared") else {"nodes": [], "edges": []}
         contribute(entry, result, graph, routes)
     return {"nodes": list(nodes.values()), "edges": list(edges.values()), "passages": list(passages.values())}

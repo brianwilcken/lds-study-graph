@@ -223,6 +223,7 @@ function composeSynthesis(view, previous) {
   form.append(label, question, element("h3", "Active branches"));
   const branches = [];
   for (const branch of data.branches) {
+    if (!branch.branch_id && data.fork_container) continue;
     if (["pending", "running"].includes(branch.status)) continue;
     const bid = branch.branch_id || null;
     const selected = old ? old.selections.some(s => s.branch_id === bid) : bid === (session.branch_id || null);
@@ -315,6 +316,7 @@ function renderSynthesis(view, box, saved) {
   const {inputs, output, status} = saved;
   box.replaceChildren(element("h3", inputs.question), element("p",
     [status, saved.model, new Date(saved.created).toLocaleString(), saved.version_id].join(" · "), "passage-meta"));
+  if (inputs.credit) box.append(element("p", "Research by " + inputs.credit.authors.join(", ")));
   if (saved.changes.length) {
     box.append(element("strong", "Review changes"));
     for (const flag of saved.changes) box.append(element("p", flag, "manual-status"));

@@ -68,7 +68,7 @@ def test_recorded_investigation_references_and_catalog():
     ids = {item["id"] for item in tutorials.LESSONS}
     assert len(ids) == len(tutorials.LESSONS)
     assert {"intro", "graph", "relationship", "tree", "passage", "review", "library",
-            "note", "pin", "synth", "preserve"} <= ids
+            "note", "pin", "synth", "preserve", "share", "merge", "proposal"} <= ids
     for lesson in tutorials.LESSONS:
         assert lesson["goal"] and lesson["minutes"] and lesson["version"] >= 1
         assert len({s["id"] for s in lesson["steps"]}) == len(lesson["steps"])

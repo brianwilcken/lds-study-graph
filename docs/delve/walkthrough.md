@@ -82,6 +82,14 @@ Each opens directly at its own starting point. Durations are planning estimates.
 | Pinning evidence across branches | 3 min | Follow one quotation through two paths, exclude it locally, prune a branch and unpin it. |
 | Synthesizing research findings | 4 min | Compare two branch versions, omit a pin for one run and inspect a citation and batch record. |
 | Revisiting and preserving findings | 4 min | Review a change, generate a successor, compare findings and inspect what survives permanent deletion. |
+| Sharing a private selection | 3 min | Choose a branch, inspect the reader’s view and withdraw an invitation. |
+| Forking and comparing updates | 3 min | Check lineage, inspect a pinned quotation and resolve competing commentary. |
+| Reviewing a contribution | 3 min | Request evidence on a paragraph, respond and compare submissions. |
+
+The sharing lessons use fictional researchers Mara and Eli. They illustrate
+competing interpretations of the recorded Alma excerpts. The isolated
+frame renders the same preview, comparison and comment controls as the
+workspace. It creates no invitations, forks, proposals or discussions.
 
 ## Maintaining lesson coverage
 

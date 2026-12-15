@@ -47,7 +47,7 @@ def overlay(db, sid, snapshot, branch=None):
         return
     state = read(db, sid, bid, vid)
     for key in ("included", "manual", "result", "commentary", "commentary_ref", "evidence_changed",
-                "run_record", "retrieval", "settings", "acquired_at"):
+                "run_record", "retrieval", "settings", "acquired_at", "credit"):
         if key in state:
             snapshot[key] = state[key]
     for key in ("revision_id", "status", "model", "search", "retrieval", "context_window", "start"):
@@ -70,21 +70,25 @@ def summary(state):
             "count": len(state["included"]), "status": state["status"]}
 
 
-def append(db, previous, state, kind, details, *, detached=False, vid=None):
-    def insert(item, parent, action, at, extra, separate):
-        blob = zlib.compress(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode())
-        db.execute("INSERT INTO research_versions VALUES(?,?,?,?,?,?,?,?,?)",
-                   (item["revision_id"], item["session_id"], item.get("branch_id") or "", parent, action, at,
-                    separate, json.dumps(summary(item) | extra), blob))
+def insert(db, item, parent, action, at, extra, separate):
+    blob = zlib.compress(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode())
+    db.execute("INSERT INTO research_versions VALUES(?,?,?,?,?,?,?,?,?)",
+               (item["revision_id"], item["session_id"], item.get("branch_id") or "", parent, action, at,
+                separate, json.dumps(summary(item) | extra), blob))
 
+
+def append(db, previous, state, kind, details, *, detached=False, vid=None):
     old = previous["revision_id"]
     if not db.execute("SELECT 1 FROM research_versions WHERE version_id=?", (old,)).fetchone():
-        insert(previous, None, "original", previous["created_at"], {}, False)
+        insert(db, previous, None, "original", previous["created_at"], {}, False)
     db.execute("DELETE FROM inspected_candidates WHERE session_id=? AND version_id=?",
                (previous["session_id"], old))
+    if state.get("credit") and kind != "peer review":
+        owner = db.execute("SELECT owner FROM research_sessions WHERE session_id=?", (state["session_id"],)).fetchone()[0]
+        state["credit"] = state["credit"] | {"authors": list(dict.fromkeys(state["credit"]["authors"] + [owner]))}
     state["revision_id"] = vid or uuid4().hex
     answer = state.get("commentary")
     state["commentary_ref"] = answer.get("answer_id") if answer else None
     state["evidence_changed"] = bool(answer and answer["selection"] != state["included"])
-    insert(state, old, kind, audit.now(), details, detached)
+    insert(db, state, old, kind, audit.now(), details, detached)
     return {"revision_id": state["revision_id"], "detached": detached, "evidence_changed": state["evidence_changed"]}

@@ -277,7 +277,8 @@ def read(session_id: str, request: Request, branch_id: str | None = None):
                 if pin_id := by_key.get(combined._identity(p)):
                     local[pid] = pin_id
         return {"notes": notes(db, session_id, user["username"], tree), "pins": entries,
-                "local_pins": local, "branches": active}
+                "local_pins": local, "branches": active,
+                "fork_container": bool(db.execute("SELECT 1 FROM peer_forks WHERE session_id=?", (session_id,)).fetchone())}
 
 
 class Disposal(review.Edit):

@@ -145,7 +145,8 @@ def tree(db, session_id, owner):
 
 def move(db, session_id, branch_id, owner, revision_id, *, restore):
     """Each removed subtree has a separate marker, even under a later removal."""
-    db.execute("BEGIN IMMEDIATE")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     row = db.execute("""
         SELECT b.revision_id, b.pruned_by, parent.pruned_by AS parent_bin
         FROM research_branches b JOIN research_sessions s USING (session_id)
@@ -321,6 +322,7 @@ def create(db, session_id, user, data, root=None):
             "commentary_ref": audit.version(root["commentary"]) if root["commentary"] else None,
         }
         snapshot_id = audit.version(snapshot)
+    snapshot.pop("credit", None)
     if parent["revision_id"] != data.parent_revision_id:
         raise HTTPException(409, "The parent revision changed. Reopen it before starting a Delve.")
 

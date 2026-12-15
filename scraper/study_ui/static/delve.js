@@ -381,7 +381,8 @@ function renderMatches(session, numbers) {
   const record = session.search;
   const list = byId("delve-matches");
   list.replaceChildren();
-  byId("delve-results").hidden = !record;
+  byId("delve-results").hidden = !record || record.mode === "shared";
+  if (record?.mode === "shared") return new Set();
   const matched = new Set();
   if (!record) return matched;
   const local = record.operations.find(op => op.route === "local");
@@ -526,6 +527,14 @@ function renderBranch(session) {
   back.href = branchLink(session.session_id, session.parent_id);
   card.append(back);
   if (session.pruned_by) card.append(element("p", "In the Recycle Bin · Read-only history", "notice"));
+  if (session.search?.mode === "shared") {
+    byId("saved-answer-heading").textContent = "Saved commentary";
+    byId("saved-passages-heading").textContent = "Saved passages";
+    byId("saved-graph-heading").textContent = "Saved connections";
+    card.append(element("h2", "Shared selection"), element("p", "Research by " + session.credit.authors.join(", ") +
+      " · source version " + session.credit.source_version.slice(0, 8)));
+    return;
+  }
   if (start.kind) {
     card.append(element("h2", start.kind === "entity" ? "Starting entity" : "Claim under investigation"),
       element("p", start.title));

@@ -205,6 +205,7 @@ async def authorize(request: Request, call_next):
                     else JSONResponse({"detail": "Sign in to continue."}, status_code=401))
     elif user and user["role"] != "elevated" and not (
         path in NORMAL_PATHS or path.startswith("/assets/") or login_page or login_api
+        or ((read or request.method == "POST") and re.fullmatch(r"/api/peer(?:/[a-z-]+)?", path))
         or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/(?:source|grants))?)?", path))
         or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry|delete|grants(?:/[0-9a-f]{32}/revoke)?))?", path))
         or ((read or request.method == "POST") and re.fullmatch(

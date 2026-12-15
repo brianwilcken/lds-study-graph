@@ -283,7 +283,7 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
   const heading = element("h3");
   heading.append(element("span", String(number).padStart(2, "0"), "citation-number"), sourceLink(passage));
   const acquisition = passage.source?.acquisition;
-  const library = acquisition ? "Shared by " + acquisition.owner : passage.collection === "personal" ? "My library" : "";
+  const library = passage.quotation_only ? "Saved quotation" : acquisition ? "Shared by " + acquisition.owner : passage.collection === "personal" ? "My library" : "";
   const origin = passage.origin === "graph" ? element("span",
     [library, "Graph connection"].filter(Boolean).join(" · "), "origin graph-origin")
     : element("span", library || (passage.origin === "semantic" ? "Delve match" : "Search match"), "origin");
@@ -297,7 +297,7 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
     const locator = source.reference || source.chunk_id || passage.title;
     card.append(element("p", "Original source no longer available · " + locator, "passage-meta"));
   } else if (passage.access_revoked) {
-    card.append(element("p", "Access withdrawn. This saved excerpt and its citation remain available.", "passage-meta"));
+    card.append(element("p", passage.quotation_only ? "Separate source access is required for additional text." : "Access withdrawn. This saved excerpt and its citation remain available.", "passage-meta"));
   }
   if (passage.detail) card.append(element("p", passage.detail, "passage-meta"));
   if (passage.source?.inferred_heading) {
@@ -505,6 +505,7 @@ function historyRow(session) {
 
 async function loadHistory(older = false) {
   const current = ++historyRequest;
+  if (!older) peerInbox();
   const list = byId("history-list");
   const more = byId("history-more");
   const before = older && list.lastElementChild?.dataset.session;
@@ -551,7 +552,7 @@ function renderSavedCommentary(session, numbers) {
   const answer = session.commentary;
   const paragraphs = byId("saved-paragraphs");
   paragraphs.replaceChildren();
-  byId("saved-model").textContent = answer?.model || "";
+  byId("saved-model").textContent = [answer?.model, answer?.authors?.join(", ")].filter(Boolean).join(" · ");
   byId("saved-answer").hidden = !answer;
   if (!answer) return;
   for (const item of answer.paragraphs) {
@@ -666,10 +667,12 @@ async function openEvidence(id) {
     byId("saved-heading").textContent = session.question;
     byId("revision-panel").hidden = true;
     byId("notebook").hidden = true;
+    byId("peer-panel").hidden = true;
     renderBranch(session);
     byId("research-tree").hidden = true;
     byId("saved-results").hidden = !result;
     if (!result) {
+      byId("run-record").hidden = false;
       byId("saved-meta").textContent = researchStatuses[session.status] + " · No saved evidence";
       byId("saved-refresh").hidden = byId("saved-jump").hidden = true;
       renderRunRecord(session, new Map());
@@ -680,6 +683,7 @@ async function openEvidence(id) {
     }
     renderTree(session, tree);
     openNotebook(session, current);
+    peerPanel(session, current);
     const date = new Date(branch ? session.created_at : session.acquired_at).toLocaleString();
     const meta = branch ? [branchStatuses[session.status], `Branch saved ${date}`, session.retrieval.preset + " effort", session.model]
       : [researchStatuses[session.status], `Evidence saved ${date}`, session.settings.effort + " effort"];
@@ -699,9 +703,10 @@ async function openEvidence(id) {
     byId("saved-empty").hidden = other.length > 0;
     byId("saved-passages").replaceChildren(...other.map((p) => passageCard(p, numbers.get(p.id), true, id, session)));
     renderSavedCommentary(session, numbers);
-    renderRevisions(session, current);
+    if (!session.settings.fork_container) renderRevisions(session, current);
     if (session.search?.mode === "delve") renderReview(session, numbers);
     else renderRunRecord(session, numbers);
+    byId("run-record").hidden = Boolean(session.credit && !session.run_record || session.settings.fork_container);
     content.hidden = false;
     const messages = [branch ? "Original Ask · " + session.original_question : result.graph_notice];
     if (!branch && session.status === "running") messages.push("Refresh progress to see the latest saved results.");
@@ -723,7 +728,8 @@ function showView() {
   const isImports = importsEnabled && location.hash === "#imports";
   const isLibrary = mode === "live" && location.hash === "#library";
   const savedId = location.hash.match(/^#history\/([a-f0-9]{32})(?:\/record|\/branches\/[a-f0-9]{32})?$/)?.[1];
-  const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId));
+  const peerRoute = location.hash.match(/^#history\/(shared|review)\/([a-f0-9]{32})$/);
+  const isHistory = mode === "live" && (location.hash === "#history" || Boolean(savedId || peerRoute));
   const enteringHistory = isHistory && (byId("history-view").hidden || byId("history-index").hidden);
   const view = isAccess ? "access" : isGraph ? "graph" : isImports ? "imports" : isHistory ? "history" : isLibrary ? "library" : "ask";
   byId("source-section").hidden = view !== "ask";
@@ -755,9 +761,11 @@ function showView() {
     needsSources = true;
     refreshImports();
   } else if (isHistory) {
-    byId("history-index").hidden = Boolean(savedId);
+    byId("history-index").hidden = Boolean(savedId || peerRoute);
+    byId("peer-page").hidden = !peerRoute;
     byId("saved-view").hidden = !savedId;
-    if (savedId && (enteringHistory || byId("saved-view").dataset.session !== savedId)) {
+    if (peerRoute) peerPage(peerRoute[1], peerRoute[2]);
+    else if (savedId && (enteringHistory || byId("saved-view").dataset.session !== savedId)) {
       byId("saved-view").dataset.session = savedId;
       openEvidence(savedId);
     } else if (enteringHistory) loadHistory();

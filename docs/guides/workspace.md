@@ -49,6 +49,9 @@ You can practice permanent deletion here without affecting your research.
 | Pinning evidence across branches | 3 min | Follow one quotation through two paths, exclude it locally, prune a branch and unpin it. |
 | Synthesizing research findings | 4 min | Compare two branch versions, omit a pin for one run and inspect a citation and batch record. |
 | Revisiting and preserving findings | 4 min | Review a change, generate a successor, compare findings and inspect what survives permanent deletion. |
+| Sharing a private selection | 3 min | Choose a branch, inspect the reader’s view and withdraw an invitation. |
+| Forking and comparing updates | 3 min | Check lineage, inspect a pinned quotation and resolve competing commentary. |
+| Reviewing a contribution | 3 min | Request evidence on a paragraph, respond and compare submissions. |
 
 ### Verify D076
 
@@ -102,7 +105,7 @@ Chromium kept the citation and Run Delve targets clear of the bubble
 when zooming from 100% to 250% and back during steps 6 and 9. The
 browser suite also covers phone widths down to 320 CSS pixels and a
 landscape viewport of 760 by 360. On 15 December 2026, all four
-notebook lessons passed the direct-action and **Show me** checks. The
+notebook lessons and three sharing lessons passed the direct-action and **Show me** checks. The
 browser verified focus, accessible step names and descriptions. These
 new lessons still need a manual screen reader check.
 
@@ -1358,6 +1361,131 @@ deletion case and the authorization checks, from the repository root.
 ```bash
 .venv/bin/python -m pytest -q tests/test_synthesis.py
 PONDER_BROWSER_TESTS=1 .venv/bin/python -m pytest -q tests/test_synthesis_browser.py
+```
+
+## Sharing and peer review
+
+In **Help & Tutorials**, choose **Jump to sharing and peer review** to
+practice with Mara and Eli’s example study. The lessons use fictional
+accounts. They cannot send invitations or change your research.
+
+Open saved work from **History**. The **Sharing and peer review** panel
+applies to the whole session, even when you open it from a child branch.
+Use a registered PONDER username. Invitations and review requests appear
+in **History** inside PONDER. Refresh History to see new arrivals.
+
+### What leaves the session
+
+**Preview selection** shows the recipient’s questions, authors, cited
+commentary, supported relationships and saved quotations. Check the wording
+for sensitive details before publishing. Each synthesis includes its own
+saved evidence, even when you leave out the branch that supplied it.
+Clearing a passage under **Choose excerpts** also withholds commentary
+paragraphs and relationships that cite it.
+
+Private notes, model run records, search candidates, surrounding text,
+graph paths and document permissions stay separate. A reader can retain
+saved quotations in a fork. If they need to consult a private document,
+its owner can grant access through **My library** separately. A grant
+active when they fork lets them start a new investigation from that
+quotation. If the grant ends, the saved wording remains.
+
+**Withdraw invitation** closes access to the original share and stops
+updates and new submissions through it. Forks, previously submitted
+proposals and their discussions remain available to their participants.
+Deleting a private branch also leaves independently shared copies intact.
+To remove the branch from a reader’s current view, publish a replacement
+selection or withdraw the invitation.
+
+### Verify D044
+
+Use two test accounts in separate browser profiles. As the author, open
+saved research with two branches, two syntheses and a private note. Choose
+**Invite a reader**, enter the other username, select one child without
+its parent and one synthesis, and inspect **Preview selection**. Choose
+**Publish selection**. As the reader, open **History → Shared research**.
+Follow a numbered citation. Verify that the omitted material is absent and
+that the author’s private History URL cannot open the session. Edit the
+original privately and check that the reader’s view stays fixed.
+
+### Verify D045
+
+Invite a second reader. Save both read-only links. For the first reader,
+choose **Update selection** and publish just a revised synthesis. For the
+second, choose **Withdraw invitation**. Both old links should stop working.
+Only the first reader should have the new link. Verify that separate
+document grants are unchanged. To test a removal, move a previously shared
+branch to the Recycle Bin and use **Disclose deletion** on an update.
+Leaving the box clear simply omits it.
+
+### Verify D046
+
+As a reader, choose **Fork this version**. Expand **Research lineage** in
+the new session. Its tree contains the selected work under a new heading.
+Revise one branch. Share it with a third account and fork again. Check
+both authors and both generations of lineage. Withdraw the original
+invitation. Both forks should still open and accept independent edits.
+
+### Verify D047
+
+Before withdrawing an invitation, pin a quotation in the fork. Change
+commentary in both sessions and omit the pinned passage from the author’s
+update. Omit another branch and explicitly disclose a different deletion.
+In the fork choose **Compare shared update**. Look for the shared
+baseline, incoming work, local work, competing interpretations, pin warning
+and explicit removal. The omitted branch should have no removal decision.
+Close the comparison without saving and verify neither session changed.
+
+### Verify D048
+
+Publish an update containing a new branch. Accept the new branch, keep a
+local interpretation and decline a deletion. **Keep both as separate
+copies** preserves a local version alongside an incoming version. Accepting
+a deletion moves the indicated subtree to the Recycle Bin, including local
+descendants. Review the affected list first. Pins stay in the notebook.
+Choose **Save decisions**, open **Decision history** and compare **Before**
+and **After**. Publish the same branch again and verify it is not duplicated.
+
+### Verify D049
+
+In an active fork choose **Propose selected work**. Select two branches
+and a synthesis, leave out a third branch and use **Choose excerpts** to
+narrow one branch. Review the preview and choose **Submit for review**.
+Open **History → Contribution reviews** as the original author and verify
+the selection. Changes made later to the fork should stay private.
+
+### Verify D050
+
+As the author, choose **Compare with my research**. Check the proposal
+against the shared starting point and your current work. Accept one
+branch, decline the other branch and synthesis, then **Save decisions**.
+Reopen the review and verify the recorded choices and credit. Reopening
+should never apply changes a second time. Inspect your **Decision history**
+and verify that the contributor’s fork remains unchanged.
+
+### Verify D051
+
+Use an undecided proposal. Expand **Discuss** under a passage, synthesis
+claim, relationship or paragraph. Choose **New comment**, enter feedback,
+check **Request revision before acceptance** and choose **Post comment**.
+Check the author and date. Acceptance waits for a successor. As the
+contributor choose **Reply** and **Send reply**. A different invitee
+should have no access to this discussion even with its URL.
+
+### Verify D052
+
+Revise the fork, add evidence and remove the disputed passage. Return to
+the latest submission, choose **Prepare revision**, select the updated
+work and submit it. As reviewer, choose **Compare submissions**. Use the
+earlier submission link and **Show passage** to find the original wording
+and discussion. Return to the latest submission to accept the revision.
+
+Run the isolated API, browser and walkthrough checks from the repository
+root with Chromium installed.
+
+```bash
+.venv/bin/python -m pytest -q tests/test_peer.py
+PONDER_BROWSER_TESTS=1 .venv/bin/python -m pytest -q tests/test_peer_browser.py tests/test_tutorial_browser.py
 ```
 
 ## Load sources

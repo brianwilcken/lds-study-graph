@@ -135,15 +135,15 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 
 ### Sharing and peer review
 
-- [ ] [D044 Share a selected read-only snapshot](collaboration.md#d044-share-a-selected-read-only-snapshot)
-- [ ] [D045 Update or revoke one invitation](collaboration.md#d045-update-or-revoke-one-invitation)
-- [ ] [D046 Fork a shared version](collaboration.md#d046-fork-a-shared-version)
-- [ ] [D047 Compare an update against my fork](collaboration.md#d047-compare-an-update-against-my-fork)
-- [ ] [D048 Merge selected changes into my fork](collaboration.md#d048-merge-selected-changes-into-my-fork)
-- [ ] [D049 Submit selected work to the original author](collaboration.md#d049-submit-selected-work-to-the-original-author)
-- [ ] [D050 Accept individual contributions](collaboration.md#d050-accept-individual-contributions)
-- [ ] [D051 Request a revision on a specific item](collaboration.md#d051-request-a-revision-on-a-specific-item)
-- [ ] [D052 Resubmit with additional evidence](collaboration.md#d052-resubmit-with-additional-evidence)
+- [x] [D044 Share a selected read-only snapshot](collaboration.md#d044-share-a-selected-read-only-snapshot) · [Test it](../../guides/workspace.md#verify-d044)
+- [x] [D045 Update or revoke one invitation](collaboration.md#d045-update-or-revoke-one-invitation) · [Test it](../../guides/workspace.md#verify-d045)
+- [x] [D046 Fork a shared version](collaboration.md#d046-fork-a-shared-version) · [Test it](../../guides/workspace.md#verify-d046)
+- [x] [D047 Compare an update against my fork](collaboration.md#d047-compare-an-update-against-my-fork) · [Test it](../../guides/workspace.md#verify-d047)
+- [x] [D048 Merge selected changes into my fork](collaboration.md#d048-merge-selected-changes-into-my-fork) · [Test it](../../guides/workspace.md#verify-d048)
+- [x] [D049 Submit selected work to the original author](collaboration.md#d049-submit-selected-work-to-the-original-author) · [Test it](../../guides/workspace.md#verify-d049)
+- [x] [D050 Accept individual contributions](collaboration.md#d050-accept-individual-contributions) · [Test it](../../guides/workspace.md#verify-d050)
+- [x] [D051 Request a revision on a specific item](collaboration.md#d051-request-a-revision-on-a-specific-item) · [Test it](../../guides/workspace.md#verify-d051)
+- [x] [D052 Resubmit with additional evidence](collaboration.md#d052-resubmit-with-additional-evidence) · [Test it](../../guides/workspace.md#verify-d052)
 
 ### Historical provenance and authority
 

@@ -1,0 +1,27 @@
+.peer { margin-bottom: 16px; padding: 14px 18px; overflow-wrap: anywhere; }
+.peer :is(p, h3, summary, label, button) { font-size: 14px; }
+.peer :is(h1,h2,h3,p) { margin: 8px 0; }
+.peer summary { cursor: pointer; color: var(--green); padding: 8px 0; }
+.peer details { border-top: 1px solid var(--line); margin-top: 7px; }
+.peer details details { padding-left: 10px; }
+.peer label { display: block; margin-block: 8px; }
+.peer :is(input[type=text], textarea, select) {
+  max-width: 100%; min-height: 38px; color: var(--ink); padding: 7px; background: white;
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.peer textarea { width: 100%; min-height: 90px; }
+.peer .button { margin: 3px 4px 3px 0; white-space: normal; }
+.peer-change, .peer-item, .peer-choice {
+  margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px;
+}
+.peer :is(.peer-thread-body,blockquote) { border-left: 3px solid var(--line); padding-left: 12px; margin: 10px 0; white-space: pre-wrap; }
+.peer-paragraph, .peer-edge { margin: 12px 0; }
+.peer-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block: 14px; }
+.peer-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.peer-columns .peer-item { background: #fafbf8; }
+.peer :focus { scroll-margin-block: 20px; }
+@media (max-width: 900px) {
+  .peer-columns { grid-template-columns: minmax(0, 1fr); }
+  .peer, .peer-change, .peer-item { padding: 10px; }
+  .peer button { min-height: 44px; }
+}

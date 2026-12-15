@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from scraper.study_ui import (
     access_requests, audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library,
-    notebook, research, retrieval, review, source_catalog, synthesis, tutorials,
+    notebook, peer, research, retrieval, review, source_catalog, synthesis, tutorials,
 )
 from scraper.study_ui.ask_workers import AskWorkerUnavailable
 from scraper.study_ui.exploration import Effort, Exploration
@@ -63,6 +63,7 @@ app.include_router(library.router)
 app.include_router(research.router)
 app.include_router(review.router)
 app.include_router(notebook.router)
+app.include_router(peer.router)
 app.include_router(synthesis.router)
 app.include_router(tutorials.router)
 

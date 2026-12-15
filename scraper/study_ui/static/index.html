@@ -8,15 +8,17 @@
   <title>PONDER Restoration Studies</title>
   <link rel="stylesheet" href="/assets/styles.css?v=notebook1">
   <link rel="stylesheet" href="/assets/tutorials.css?v=tour3">
+  <link rel="stylesheet" href="/assets/peer.css?v=peer1">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js?v=sources1"></script>
-  <script defer src="/assets/delve.js?v=notebook2"></script>
+  <script defer src="/assets/delve.js?v=peer1"></script>
   <script defer src="/assets/combined.js?v=tour2"></script>
   <script defer src="/assets/revision.js?v=notebook1"></script>
-  <script defer src="/assets/notebook.js?v=notebook2"></script>
+  <script defer src="/assets/notebook.js?v=peer1"></script>
   <script defer src="/assets/access-requests.js"></script>
-  <script defer src="/assets/tutorials.js?v=tour3"></script>
-  <script defer src="/assets/workspace.js?v=notebook1"></script>
+  <script defer src="/assets/tutorials.js?v=peer1"></script>
+  <script defer src="/assets/peer.js?v=peer1"></script>
+  <script defer src="/assets/workspace.js?v=peer1"></script>
 </head>
 <body>
   <div class="shell">
@@ -85,11 +87,13 @@
         </section>
 
         <div id="history-view" hidden>
+        <section id="peer-page" class="peer card" hidden></section>
         <section id="history-index" aria-labelledby="history-heading">
           <header class="page-heading">
             <h1 id="history-heading">Ask history</h1>
-            <p>Only you can see these questions. Expand a question for settings or open its saved answer and evidence.</p>
+            <p>Research stays private until you share a selection. Expand a question for settings or open its saved answer and evidence.</p>
           </header>
+          <section id="peer-inbox" class="peer card" hidden></section>
           <div class="card">
             <div class="card-heading">
               <h2>Saved questions</h2>
@@ -112,6 +116,7 @@
             </header>
             <nav class="card" id="research-tree" aria-label="Research tree" hidden></nav>
             <section class="card" id="notebook" aria-label="Research notebook" hidden></section>
+            <section class="card peer" id="peer-panel" aria-label="Sharing and peer review" hidden></section>
             <article class="card" id="branch-start" hidden></article>
             <section class="card" id="revision-panel" aria-label="Evidence review" hidden></section>
             <details class="card" id="run-record">

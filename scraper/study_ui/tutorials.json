@@ -788,5 +788,257 @@
         "text": "This unpinned passage from Alma 32:15–21 still opens in the original synthesis. Its saved quotation survives independently. New syntheses use active selections and pins."
       }
     ]
+  },
+  {
+    "id": "share",
+    "title": "Sharing a private selection",
+    "minutes": 3,
+    "goal": "Invite one reader, inspect the quotations and control what they can reopen.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "share-start",
+        "target": "#peer-panel > .book-tools button:first-child",
+        "title": "Choose a reader",
+        "text": "Open saved research in History. In Sharing and peer review, choose Invite a reader. This exercise uses two fictional accounts.",
+        "action": "button"
+      },
+      {
+        "id": "choose",
+        "view": "history",
+        "state": "share-choose",
+        "target": "#peer-panel .peer-choice:first-of-type",
+        "title": "Share one branch",
+        "text": "Mara entered Eli’s username. Select the question about what the listener knows. Leave the other branch private.",
+        "action": "input"
+      },
+      {
+        "id": "preview",
+        "view": "history",
+        "state": "share-preview",
+        "target": "#peer-panel .peer-show",
+        "title": "Inspect the selection",
+        "text": "Each version has a date and identifier. Choose excerpts can narrow a branch further. Select Preview selection to check what Eli will receive.",
+        "action": "button"
+      },
+      {
+        "id": "check",
+        "view": "history",
+        "state": "share-check",
+        "target": "#peer-panel .peer-paragraph",
+        "title": "Check a citation",
+        "text": "Choose [1] to follow the claim to its saved quotation. Document access and private notes are separate.",
+        "action": "button"
+      },
+      {
+        "id": "quote",
+        "view": "history",
+        "state": "share-quote",
+        "target": "#peer-panel .peer-item details[open]",
+        "title": "Read what Eli receives",
+        "text": "This saved quotation opens at Alma 32:34–38. Compare “perfect in that thing” with the paragraph. If the selection contains too much, change it and preview again."
+      },
+      {
+        "id": "send",
+        "view": "history",
+        "state": "share-send",
+        "target": "#peer-panel .peer-send",
+        "title": "Publish once",
+        "text": "Verify the recipient and wording first. Choose Publish selection to simulate sending a fixed version. Later edits stay private.",
+        "action": "button"
+      },
+      {
+        "id": "update",
+        "view": "history",
+        "state": "share-update",
+        "target": "#peer-panel .peer-invite",
+        "title": "Replace a reader’s view",
+        "text": "Update selection publishes a new view for Eli alone. An omitted branch stays in existing forks. Use Disclose deletion only when you intend to report a removal."
+      },
+      {
+        "id": "end",
+        "view": "history",
+        "state": "share-end",
+        "target": "#peer-panel .peer-invite button:last-child",
+        "title": "Withdraw future access",
+        "text": "Practice withdrawing Eli’s invitation. This closes the shared link. Independent forks, existing proposals and document grants remain.",
+        "action": "button"
+      },
+      {
+        "id": "closed",
+        "view": "history",
+        "state": "share-closed",
+        "target": "#peer-panel .peer-invite",
+        "title": "Check the invitation record",
+        "text": "Mara sees that Eli’s invitation has been withdrawn. Eli’s old link no longer opens the shared version."
+      }
+    ],
+    "section": "Sharing and peer review"
+  },
+  {
+    "id": "merge",
+    "title": "Forking and comparing updates",
+    "minutes": 3,
+    "goal": "Make an independent copy and decide how to handle competing interpretations.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "fork",
+        "view": "history",
+        "state": "merge-fork",
+        "target": "#peer-panel .primary",
+        "title": "Start from a shared version",
+        "text": "From History, open Shared research and choose Fork this version. You can edit this copy independently.",
+        "action": "button"
+      },
+      {
+        "id": "lineage",
+        "view": "history",
+        "state": "merge-lineage",
+        "target": "#peer-panel > details",
+        "title": "Follow the attribution",
+        "text": "The lineage records the author, session and shared version. Knowing the identifiers grants no access to withheld material."
+      },
+      {
+        "id": "open",
+        "view": "history",
+        "state": "merge-open",
+        "target": "#peer-panel > .book-tools .primary",
+        "title": "Inspect an update",
+        "text": "Mara shared a second version. Choose Compare shared update in Eli’s fork to see what changed.",
+        "action": "button"
+      },
+      {
+        "id": "pins",
+        "view": "history",
+        "state": "merge-pins",
+        "target": "#peer-panel .peer-change .manual-status:nth-of-type(2)",
+        "title": "Protect pinned evidence",
+        "text": "Mara’s update leaves out Alma 32:38–42. The warning identifies the quotation that Eli pinned. Accepting an update retains the pin."
+      },
+      {
+        "id": "text",
+        "view": "history",
+        "state": "merge-text",
+        "target": "#peer-panel .peer-columns",
+        "title": "Compare three readings",
+        "text": "Read the baseline, Mara’s narrower interpretation and Eli’s local reading. On a phone, scroll down within the highlight to see all three."
+      },
+      {
+        "id": "keep",
+        "view": "history",
+        "state": "merge-keep",
+        "target": "#peer-panel .peer-change select",
+        "title": "Decide item by item",
+        "text": "Eli prefers the local reading. Keep my work declines this change. You can also accept an item or keep both copies. Review subtree size before accepting a deletion."
+      },
+      {
+        "id": "save",
+        "view": "history",
+        "state": "merge-save",
+        "target": "#peer-panel .peer-apply",
+        "title": "Record a decision",
+        "text": "Choose Save decisions. To check the earlier version later, expand Decision history and open Before. Mara’s original stays unchanged.",
+        "action": "button"
+      },
+      {
+        "id": "log",
+        "view": "history",
+        "state": "merge-log",
+        "target": "#peer-panel .peer-work > details",
+        "title": "Reopen a decision",
+        "text": "Eli kept the local interpretation. Before and After both point to edition3. When you accept a change, these buttons let you revisit the different versions."
+      }
+    ]
+  },
+  {
+    "id": "proposal",
+    "title": "Reviewing a contribution",
+    "minutes": 3,
+    "goal": "Submit a proposal, request evidence on a paragraph and compare revisions.",
+    "version": 1,
+    "steps": [
+      {
+        "id": "start",
+        "view": "history",
+        "state": "proposal-start",
+        "target": "#peer-panel > .book-tools button:nth-child(2)",
+        "title": "Contribute from a fork",
+        "text": "Choose Propose selected work to send discoveries back to the original author. You choose the branches, excerpts and synthesis versions.",
+        "action": "button"
+      },
+      {
+        "id": "submit",
+        "view": "history",
+        "state": "proposal-submit",
+        "target": "#peer-panel .peer-send",
+        "title": "Send a fixed version",
+        "text": "Review the selected evidence and choose Submit for review. Mara can see this submission without opening the rest of Eli’s fork.",
+        "action": "button"
+      },
+      {
+        "id": "request",
+        "view": "history",
+        "state": "proposal-request",
+        "target": "#peer-panel .peer-thread .primary",
+        "title": "Request a revision",
+        "text": "As Mara, open Discuss on a passage, paragraph, relationship or synthesis claim. The example asks for support on paragraph 1. Choose Post comment to require a revision.",
+        "action": "button"
+      },
+      {
+        "id": "reply",
+        "view": "history",
+        "state": "proposal-reply",
+        "target": "#peer-panel .peer-thread-body button:last-child",
+        "title": "Reply on the original text",
+        "text": "As Eli, choose Reply. The discussion stays attached to this paragraph, even if you remove it in the revision.",
+        "action": "button"
+      },
+      {
+        "id": "revise",
+        "view": "history",
+        "state": "proposal-revise",
+        "target": "#peer-panel > .book-tools .primary",
+        "title": "Resubmit evidence",
+        "text": "In live research, revise your fork first. Then choose Prepare revision on the latest submission and select the updated work, including verse 38.",
+        "action": "button"
+      },
+      {
+        "id": "compare",
+        "view": "history",
+        "state": "proposal-compare",
+        "target": "#peer-panel > .book-tools button:first-of-type",
+        "title": "Compare submissions",
+        "text": "Choose Compare submissions to check the extra evidence. Submission 1 still opens the earlier discussion.",
+        "action": "button"
+      },
+      {
+        "id": "pair",
+        "view": "history",
+        "state": "proposal-pair",
+        "target": "#peer-panel .peer-pair",
+        "title": "Check the extra evidence",
+        "text": "Eli added Alma 32:38–42. Compare the second citation in the current submission with the earlier paragraph, then use Compare with my research to decide."
+      },
+      {
+        "id": "decide",
+        "view": "history",
+        "state": "proposal-decide",
+        "target": "#peer-panel .peer-apply",
+        "title": "Credit the contributor",
+        "text": "After comparing with her own research, Mara chose to keep both copies. Choose Save decisions. The accepted work credits Eli and the original remains available.",
+        "action": "button"
+      },
+      {
+        "id": "result",
+        "view": "history",
+        "state": "proposal-result",
+        "target": "#peer-panel .peer-item > strong",
+        "title": "Check the review outcome",
+        "text": "Both participants see that Mara accepted a separate copy. Open Decision history in Mara’s research to check the credit and the accepted version."
+      }
+    ]
   }
 ]
