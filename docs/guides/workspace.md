@@ -9,9 +9,9 @@ remain in use.
 
 ## Start live search
 
-### Jupiter
+### Hosted workspace
 
-Jupiter runs the workspace as a user service. After updating Python code,
+The coordinator runs the workspace as a user service. After updating Python code,
 wait for active Ask and Delve searches to finish, then restart the existing web service.
 The browser can load new controls while the server still runs older code.
 
@@ -21,7 +21,7 @@ systemctl --user is-active lds-study-graph-web.service
 ~/.local/bin/lds-study-compose ps
 ```
 
-The last command checks Jupiter’s dedicated Docker engine. Refresh the
+The last command checks the dedicated Docker engine. Refresh the
 browser after the restart. If History reports **Not Found**, check that
 the web service has restarted since the update. Searches handled before
 the server loaded D001 cannot appear in history retroactively.
@@ -51,10 +51,10 @@ docker compose up -d --wait neo4j qdrant
 ## Search and follow connections
 
 Open [the study workspace](http://127.0.0.1:8080), sign in, choose your sources,
-and ask a question. The workspace uses [NEPTUNE](../operations/embeddings.md#serve-embeddings-on-neptune) for
-dense BGE-M3 and sparse SPLADE++ embeddings. Jupiter serves dense embeddings
-if NEPTUNE's Ollama request fails and Jupiter has the same BGE-M3 model
-digest as the Qdrant index. Qdrant combines the two
+and ask a question. The workspace uses [embedding services](../operations/embeddings.md)
+for dense BGE-M3 and sparse SPLADE++ embeddings. If the primary service
+fails, a fallback can supply dense embeddings when its model digest
+matches the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. The workspace displays those matches
 before looking up connections in Neo4j.
 
@@ -77,7 +77,7 @@ to, even when unchecked. The initial search always uses just the checked
 sources. An elevated account can also explore central **Imported files**.
 The same document permissions apply to both account roles.
 
-Ask shows the current hop, completed batches, active workers and new evidence.
+Ask shows the current hop, completed and active batches, and new evidence.
 With an elevated account, choose **Explore** in the sidebar or on the
 **Connections** card. Select a connection to inspect its supporting passages.
 **Stop exploration** keeps the results so far, including completed batches in
@@ -157,16 +157,16 @@ no saved paragraph cites it. The model may have received only part of a
 long passage. A prompt record cannot establish the influence of an input.
 For an interrupted answer, the trace covers only the saved paragraphs.
 
-Expand an entry under **Operations** for timestamps, settings, worker
+Expand an entry under **Operations** for timestamps, settings,
 attempts, identifiers and outcomes. SHA-256 fingerprints identify the
 versions of inputs and outputs. A graph hop takes the previous evidence
 snapshot as input. Its ranking batches have separate fingerprints for
 their candidate inputs and validated selections. The commentary operation
 links the final evidence to the prompt and saved answer. Expand
-**Commentary** to see actual input and output tokens and the worker's stop
+**Commentary** to see input and output token counts and the stop
 reason for each attempt, when reported. A continuation has its own counts
-because the worker receives the evidence again. Earlier records retain
-their original fields.
+because the model receives the evidence again. The workspace omits
+machine identifiers when displaying earlier records.
 
 For Medium and High, expand a graph hop and a batch to see which
 relationships and supporting spans the model selected. A score belongs
@@ -1121,7 +1121,7 @@ original publications. The live graph inspector is read-only.
 Use the workspace’s **Imports** page with an elevated account to drop files and track text
 preparation, graph extraction, Qdrant, and Neo4j. The desktop drop folder
 feeds the same pipeline. See the [import runbook](../operations/pipelines.md#import-files-from-the-drop-folder).
-On Jupiter, use the [worker launcher](../operations/pipelines.md#import-files-from-the-drop-folder)
+On the coordinator, use the [worker launcher](../operations/pipelines.md#import-files-from-the-drop-folder)
 with the dedicated Docker engine. The web service runs separately.
 The historical conference reports resume through this queue.
 
@@ -1182,8 +1182,8 @@ the desired elevated username for `reviewer` below.
 Sessions last up to 24 hours.
 Changing a password or role, or removing an account, revokes its sessions.
 Restart Uvicorn after updating the checkout so the API and browser UI use the same version.
-For Jupiter, keep Uvicorn bound to `127.0.0.1` and use HTTPS at Cloudflare.
-Create the first elevated account on Jupiter using the same command above.
+For the hosted workspace, keep Uvicorn bound to `127.0.0.1` and use HTTPS at Cloudflare.
+Create the first elevated account on the coordinator using the command above.
 
 ## Service configuration
 
@@ -1202,8 +1202,8 @@ Create the first elevated account on Jupiter using the same command above.
 | `LDS_STUDY_NEO4J_AUTH_FILE` | `data/neo4j/auth.txt` in the repository |
 | `LDS_STUDY_AUTH_DB` | `data/study-auth.sqlite3` in the repository |
 
-Dense and sparse query encoding default to Neptune, Callisto, Saturn, Jupiter,
-Venus, then Pluto. Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to override the dense
+Dense and sparse query encoding try the primary embedding services
+before the fallback pool. Set `LDS_STUDY_OLLAMA_FALLBACK_URL` to override the dense
 fallback or to an empty value to use only the primary Ollama endpoint.
 To open the sample session with its removal preview without connecting to any
 services, start Uvicorn with `LDS_STUDY_MODE=sample`.
@@ -1212,8 +1212,8 @@ services, start Uvicorn with `LDS_STUDY_MODE=sample`.
 
 Install the models offered by Ask on each worker with `ollama pull gemma4:e4b`,
 `ollama pull gemma4:12b`, and `ollama pull gemma4:26b`. Ask sizes each
-commentary request against the model and worker. Jupiter, Saturn, Venus
-and Pluto are configured for up to 32,768 tokens on all three models.
+commentary request against the model and worker. The inference pool
+is configured for up to 32,768 tokens on all three models.
 Small requests start at 16,384 tokens on E4B and 12B and
 8,192 on 26B. Unmeasured endpoints retain those smaller ceilings. Graph
 ranking has its own budget.
@@ -1237,5 +1237,5 @@ record. To exercise this path in tests, run
 .venv/bin/python -m pytest -q tests/test_study_ui.py tests/test_research_evidence.py -k 'commentary or continuation'
 ```
 
-Run `ollama ps` on the worker shown in Ask to check its loaded models.
+To check loaded models, run `ollama ps` on each inference host.
 [Ollama model loading](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests)

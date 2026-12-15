@@ -16,7 +16,7 @@ from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from scraper.corpus_queue import requeue_stage, stage_progress, stage_status
-from scraper.import_store import FORMATS, clean_title, import_root
+from scraper.import_store import FORMATS, clean_title, import_root, public_message
 from scraper.library_store import processing_state, root
 from scraper.pipeline_control import PAUSED_FILE
 from scraper.study_ui import auth, deletion, document_access, imports_api
@@ -79,7 +79,7 @@ def _status(row) -> dict:
     directory = root() / row["id"]
     record = processing_state(directory)
     state = record["state"]
-    notice = record.get("progress") or ""
+    notice = public_message(record.get("progress") or "", "Preparing the document…")
     searchable = False
     if state == "prepared":
         state = "ready"

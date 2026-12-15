@@ -5,14 +5,14 @@
 The [five design questions](agentic-retrieval.md#evaluation) ran against
 19 published collections, excluding private imports. The inventory remained
 at 95,783 Qdrant points, 462,151 Neo4j nodes and 1,807,549 relationships.
-Extraction stayed idle. Saturn served BGE-M3 and SPLADE++ because the two
+Extraction stayed idle. A fallback host served BGE-M3 and SPLADE++ because the two
 primary embedding hosts were unreachable. Times are server-side wall seconds
 from the start of hybrid lookup, excluding catalog checks and browser rendering.
 The first result is ready after Qdrant. Final time includes commentary.
 
 ## Effort comparison
 
-Gemma 4 E4B on Jupiter, one run per question and effort. Times are medians.
+Gemma 4 E4B on the coordinator, one run per question and effort. Times are medians.
 Counts are totals over five questions. Added passages come from the graph.
 Cited additions count distinct graph passage IDs per answer.
 
@@ -63,7 +63,7 @@ This gives a narrow measure of new relevant evidence.
 
 ## Worker and model pilots
 
-For the first question on Pluto, Gemma 4 26B Low produced two added passages
+For the first question, Gemma 4 26B Low produced two added passages
 in 2.15 seconds of graph work and finished in 153.47 seconds. The first
 Medium trial hit its first-hop deadline with zero completed batches. A
 shorter ranking prompt and a larger first-hop share of the same 45-second
@@ -72,7 +72,7 @@ and eternal-law excerpts, cited both, and took 42.88 seconds to explore and
 174.80 seconds overall. Commentary dominated latency. An earlier cold
 commentary attempt exceeded the old 90-second read timeout.
 
-A preliminary 12B Medium pilot on Venus added eight passages and cited one
+A preliminary 12B Medium pilot on a different host added eight passages and cited one
 on question 1. First results took 0.46 seconds and the final answer took
 24.33 seconds. These pilots informed prompt and deadline tuning. They used
 different hardware and model load states, so they do not isolate model speed.
@@ -85,11 +85,11 @@ rotated the order of the configurations. Every trial completed all four
 batches. Results include scheduling and scoring, excluding database lookups
 and commentary.
 
-| Hosts | Seconds per trial | Median | Speedup over Pluto |
+| Hosts | Seconds per trial | Median | Speedup over baseline |
 | --- | --- | ---: | ---: |
-| Pluto | 5.944, 3.206, 3.222 | 3.222 | 1.00× |
-| Pluto and Jupiter | 1.692, 1.418, 1.683 | 1.683 | 1.91× |
-| All four, adding Saturn and Venus | 1.825, 1.410, 1.409 | 1.410 | 2.29× |
+| One worker | 5.944, 3.206, 3.222 | 3.222 | 1.00× |
+| Two workers | 1.692, 1.418, 1.683 | 1.683 | 1.91× |
+| Four workers | 1.825, 1.410, 1.409 | 1.410 | 2.29× |
 
 Two workers delivered most of the gain for this workload. Replaying a
 prompt may benefit from model caching. Worker hardware also differs.
@@ -97,16 +97,17 @@ prompt may benefit from model caching. Worker hardware also differs.
 ## Reproduce
 
 Keep background extraction idle. Use the same published sources and the
-same embedding endpoints across trials. The following commands select
-Saturn for the pilot process only.
+same embedding endpoints across trials. Set the shell variables `BASELINE`, `COORDINATOR`,
+`EMBEDDING`, and `OTHER` to the corresponding host names from
+`scripts/cluster_hosts.py`. The baseline ran 26B and the other host ran 12B.
 
 ```bash
 export LDS_STUDY_OLLAMA_URL=http://192.168.68.68:11434
 export LDS_STUDY_FASTEMBED_URL=http://192.168.68.68:8001
-.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:26b --hosts Pluto --questions 1 --efforts low medium
-.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:12b --hosts Venus --questions 1 --efforts medium
-.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts Jupiter
-.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts Pluto Jupiter Saturn Venus --questions 1 --compare-workers
+.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:26b --hosts "$BASELINE" --questions 1 --efforts low medium
+.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:12b --hosts "$OTHER" --questions 1 --efforts medium
+.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts "$COORDINATOR"
+.venv/bin/python -m scripts.evaluate_retrieval --model gemma4:e4b --hosts "$BASELINE" "$COORDINATOR" "$EMBEDDING" "$OTHER" --questions 1 --compare-workers
 ```
 
 The script saves evidence, paragraph citations, progress and timings under

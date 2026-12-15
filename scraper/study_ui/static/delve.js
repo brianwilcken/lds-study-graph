@@ -268,7 +268,7 @@ function searchButton(session, edit) {
         status.textContent = [
           info.phase, info.hop && "Hop " + info.hop,
           info.batches && info.completed + "/" + info.batches + " batches",
-          info.workers && info.workers + " workers",
+          Number.isInteger(info.workers) && info.workers > 0 && info.workers + " in progress",
         ].filter(Boolean).join(" · ");
       } else if (reopened) {
         const latest = await request(path);
@@ -332,9 +332,9 @@ function renderReview(session, numbers) {
   body.append(element("p", record.model + " · " + items.filter(i => i.score).length +
     " scored · " + record.exploration_reason.replaceAll("_", " ")));
   for (const batch of record.batches) {
-    const workers = batch.attempts.map(a => a.worker).join(", ");
+    const attempts = batch.attempts.length;
     body.append(element("p", "Hop " + batch.hop + " · " + batch.ids.length + " candidates · " +
-      batch.outcome + (workers ? " · " + workers : "")));
+      batch.outcome + (attempts > 1 ? " · " + attempts + " attempts" : "")));
   }
   const list = element("ol");
   for (const item of items.sort((a, b) => (b.score || 0) - (a.score || 0))) {

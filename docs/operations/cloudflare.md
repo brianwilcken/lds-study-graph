@@ -1,20 +1,19 @@
 # Demonstrate PONDER through Cloudflare
 
-[Operations](../README.md#operations) · [Workspace](../guides/workspace.md#jupiter)
+[Operations](../README.md#operations) · [Workspace](../guides/workspace.md#hosted-workspace)
 
-Jupiter runs the live PONDER workspace at `http://127.0.0.1:8080`.
+The coordinator runs the live PONDER workspace at `http://127.0.0.1:8080`.
 The tunnel publishes that web service. Keep the origin on loopback.
 Leave router port forwarding, the databases and worker addresses alone.
 
 The sign-in page is publicly reachable on a published hostname. Use your own
 PONDER account to present. Anyone you give a [normal account](../guides/workspace.md#accounts-and-roles)
 can perform real research, use the home cluster and add personal documents.
-Never share your elevated password. This deployment depends on Jupiter and
-the cluster and is intended for [demonstrations](infrastructure.md#development-today).
+Never share your elevated password. This deployment depends on the home cluster and is intended for [demonstrations](infrastructure.md#development-today).
 
 ## Temporary link
 
-On Jupiter, run the following from the project root to print the current URL.
+On the coordinator, run the following from the project root to print the current URL.
 
 ```bash
 scripts/ponder-demo.sh link
@@ -33,7 +32,7 @@ URL expires when the process stops and changes at the next start. Check the
 current link before signing in. Do not put a temporary URL in invitations
 for future demonstrations.
 
-## Permanent hostname on the existing Jupiter tunnel
+## Permanent hostname on the existing tunnel
 
 The intended address is `https://ponder-research.org`. If the domain
 is in the same Cloudflare account as the existing tunnel,
@@ -73,7 +72,7 @@ test. Adding another route for the same hostname will not speed up DNS.
 
 PONDER redirects plain HTTP browser visits forwarded by Cloudflare to HTTPS
 and rejects insecure writes. Local access to `http://127.0.0.1:8080` still
-works. To redirect at Cloudflare before requests reach Jupiter, enable
+works. To redirect at Cloudflare before requests reach the coordinator, enable
 [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/)
 once all hostnames in the zone support HTTPS.
 

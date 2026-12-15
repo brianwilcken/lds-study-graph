@@ -162,7 +162,7 @@ class Exploration:
 
     def progress(self, hop, total=0, done=0, workers=(), found=0):
         self.report({"type": "exploration_progress", "hop": hop, "max_hops": self.depth,
-                     "completed_batches": done, "total_batches": total, "active_workers": list(workers),
+                     "completed_batches": done, "total_batches": total, "active_workers": len(workers),
                      "evidence_found": len(self.graph.passages) - len(self.graph.result["passages"]) + found})
 
     def start_hop(self, hop, frontier):
@@ -250,7 +250,7 @@ class Exploration:
         remaining_hops = self.depth - state["hop"] + 1
         now = monotonic()
         share = (self.deadline - now) / remaining_hops
-        # On Pluto a 26B prompt can take most of Medium's 45 seconds.
+        # A cold 26B prompt can take most of Medium's 45 seconds.
         first_share = 2.85 if self.model == "gemma4:26b" else 2
         limit = min(self.deadline, now + share * (first_share if state["hop"] == 1 else 1.25))
         audit.report("budget", seconds=round(max(0, limit - now), 3))
@@ -348,7 +348,7 @@ class Exploration:
             result = self.graph.snapshot()
         reason = self.finished() or ("deadline" if self.partial_hop else "complete")
         notice = {
-            "unavailable": f"No available worker could rank connections with {self.model}.",
+            "unavailable": f"Connection ranking with {self.model} is currently unavailable.",
             "error": "Graph exploration was interrupted. Showing the passages found so far.",
             "deadline": "Exploration reached its time limit.",
             "stopped": "Exploration stopped.",

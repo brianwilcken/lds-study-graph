@@ -127,7 +127,7 @@ def observe(record, event):
         op["model"] = event["model"]
         batch = op["batches"][event["index"]]
         batch.update(model=event["model"], outcome="running")
-        batch["attempts"].append({"started_at": at, "worker": event["worker"], "outcome": "running"})
+        batch["attempts"].append({"started_at": at, "outcome": "running"})
     elif action == "batch_end":
         batch = op["batches"][event["index"]]
         batch["attempts"][-1].update(ended_at=at, outcome=event["outcome"])
@@ -157,7 +157,7 @@ def observe(record, event):
         operations.append(op)
     elif action == "prompt":
         op["settings"].update(event["settings"])
-        op["attempts"].append({"started_at": at, "model": event["model"], "worker": event["worker"],
+        op["attempts"].append({"started_at": at, "model": event["model"],
                                "outcome": "running", "continuation": event.get("continuation", False),
                                "settings": event["settings"],
                                "prompt_version": event["prompt_version"], "received": False})

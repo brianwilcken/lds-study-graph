@@ -430,7 +430,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--worker", action="append", nargs=2, metavar=("OLLAMA_URL", "FASTEMBED_URL"),
                         help="Repeat to distribute embedding batches across endpoint pairs")
     parser.add_argument("--cluster-workers", action="store_true",
-                        help="Use Neptune and Callisto with a Saturn-first Big-4 fallback")
+                        help="Use the primary embedding services, then the configured fallback pool")
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--limit-per-source", type=int, help="Index only the first N chunks of each supplied input")
     parser.add_argument("--progress-file", type=Path, help="Write the number of indexed passages to this file")

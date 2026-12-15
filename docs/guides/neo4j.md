@@ -99,7 +99,7 @@ LIMIT 25;
 
 ## Update Neo4j from the latest corpus extraction
 
-Run this from the repository root on Jupiter after setting up Neo4j above. It
+Run this from the repository root on the coordinator after setting up Neo4j above. It
 loads nodes, relationships, and source evidence from the prepared corpus,
 including the standard works, *Jesus the Christ*, and the other books and
 resources. The extractor publishes a cumulative

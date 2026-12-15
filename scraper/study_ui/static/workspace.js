@@ -794,7 +794,7 @@ function renderImports() {
       name.rel = "noopener noreferrer";
       if (item.kind === "html") name.title = "Download original HTML";
     }
-    const details = [item.title && item.name, item.kind, item.passages && `${item.passages} ${item.passages === 1 ? "passage" : "passages"}`, item.worker]
+    const details = [item.title && item.name, item.kind, item.passages && `${item.passages} ${item.passages === 1 ? "passage" : "passages"}`]
       .filter(Boolean).join(" · ");
     title.append(name, element("p", details, "import-detail"));
     if (item.source_url) {
@@ -1376,7 +1376,9 @@ async function submitSearch(event) {
         const parts = [`Hop ${update.hop} of ${update.max_hops}`];
         if (update.total_batches) {
           parts.push(`${update.completed_batches}/${update.total_batches} batches complete`);
-          parts.push(update.active_workers.length ? update.active_workers.join(", ") : "No active workers");
+          if (Number.isInteger(update.active_workers) && update.active_workers > 0) {
+            parts.push(`${update.active_workers} in progress`);
+          }
         } else {
           parts.push("Finding connections…");
         }

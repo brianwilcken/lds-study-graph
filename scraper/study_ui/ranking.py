@@ -91,7 +91,7 @@ async def score(batches, hosts, model, deadline, stop, report, *, evaluate=None)
                     if lease and not lease[1]:
                         url = lease[0]
                         active.add(url)
-                        audit.report("dispatch", index=index, worker=ask_workers.worker_name(url), model=model)
+                        audit.report("dispatch", index=index, model=model)
                         progress()
                         try:
                             await asyncio.to_thread(document_access.check)

@@ -35,14 +35,13 @@ handles both steps for central uploads. Personal files in **My library** stay pr
   imports, transcription, graph extraction, and indexing.
 - [Transcribe historical scans](operations/historical-scans.md) covers
   Docling, the multi-GPU queue, and vLLM deployment.
-- [Serve embeddings](operations/embeddings.md) covers local FastEmbed,
-  NEPTUNE, and Saturn.
-- [Set up SSH access to Pluto](operations/pluto-ssh.txt) from Jupiter.
-- [Migrate from Ceres to Jupiter](operations/jupiter-migration.md) covers
+- [Serve embeddings](operations/embeddings.md) covers FastEmbed and fallback services.
+- [Set up SSH access to a worker](operations/pluto-ssh.txt) from the coordinator.
+- [Migrate the coordinator](operations/jupiter-migration.md) covers
   backup, restoration, and cutover.
 
 For historical context, see the [December 2026 cluster snapshot](operations/cluster-status-2026-12.md)
-and [Jupiter vLLM diagnosis](operations/jupiter-vllm.md).
+and [coordinator vLLM diagnosis](operations/jupiter-vllm.md).
 
 ## Retrieval
 

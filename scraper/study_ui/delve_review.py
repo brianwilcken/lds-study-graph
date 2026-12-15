@@ -257,7 +257,7 @@ class Review:
         def observe(event):
             batch = log[event["index"]]
             if event["action"] == "dispatch":
-                batch["attempts"].append({"worker": event["worker"], "started_at": event["time"]})
+                batch["attempts"].append({"started_at": event["time"]})
                 batch["outcome"] = "running"
             elif event["action"] == "batch_end":
                 batch["outcome"] = event["outcome"]
@@ -273,7 +273,7 @@ class Review:
 
         def progress(done, workers, scores):
             self.control.report("Reviewing evidence", hop=hop, batches=len(batches), completed=done,
-                                workers=workers, evaluated=self.used + len(scores))
+                                workers=len(workers), evaluated=self.used + len(scores))
 
         with audit.capture(observe):
             await ranking.score(batches, self.hosts, self.model, self.deadline,

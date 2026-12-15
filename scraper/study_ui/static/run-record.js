@@ -147,12 +147,12 @@ function renderRunRecord(session, numbers) {
     if (op.batches?.length) rows.push(["Planned ranking context", passageList(op.known_ids)]);
     if (op.evidence_ids) rows.push(["Commentary inputs", passageList(op.evidence_ids) || "None confirmed"]);
     if (op.relationship_ids) rows.push(["Relationships supplied", op.relationship_ids.join(", ")]);
-    for (const attempt of op.attempts || []) {
+    for (const [index, attempt] of (op.attempts || []).entries()) {
       const state = attempt.outcome ? outcome(attempt.outcome) : attempt.received ? "Response received" : "Unconfirmed";
-      rows.push([attempt.continuation ? "Continuation" : "Worker", [attempt.worker, date(attempt.started_at), state].join(" · ")],
+      rows.push([attempt.continuation ? "Continuation" : "Attempt " + (index + 1), [date(attempt.started_at), state].join(" · ")],
         ["Requested context", attempt.settings?.num_ctx],
         ["Input tokens", attempt.input_tokens], ["Output tokens", attempt.output_tokens],
-        ["Worker stop reason", attempt.done_reason],
+        ["Stop reason", attempt.done_reason],
         ["Prompt SHA-256", attempt.prompt_version]);
     }
     fields(details, rows);
@@ -161,7 +161,7 @@ function renderRunRecord(session, numbers) {
     for (const batch of op.batches || []) {
       const child = operation(batch, "Batch " + batch.number);
       if (batch.outcome !== "complete") {
-        child.append(element("p", batch.attempts.length ? "No completed scoring response." : "Never sent to a worker."));
+        child.append(element("p", batch.attempts.length ? "No completed scoring response." : "Scoring did not start."));
       }
       for (const candidate of batch.candidates) {
         const item = element("div", "", "run-candidate");

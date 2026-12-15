@@ -2,7 +2,7 @@
 
 [Documentation](../README.md#retrieval)
 
-Start the Gemma 4 26B pilot on Pluto at `http://192.168.68.58:11434`.
+Start the Gemma 4 26B pilot on a single inference host.
 Run the E4B and 12B pilots on workers with those models installed. Keep
 background node and edge extraction idle during the initial measurements.
 
@@ -56,7 +56,7 @@ across searches.
 ## Live results and commentary
 
 Show the initial Qdrant passages immediately. Stream the current hop and its
-ceiling, completed batches, active workers, and evidence found as exploration
+ceiling, completed batches, active batch count, and evidence found as exploration
 progresses. Add verified passages and graph connections as each hop finishes.
 [LangGraph streaming](https://docs.langchain.com/oss/python/langgraph/streaming)
 
@@ -72,7 +72,7 @@ Compare Low, Medium, and High on the same corpus snapshot. Measure time to
 the first results and final answer, additional relevant evidence found, and
 whether the cited excerpts support the answer. Check that answers distinguish
 direct source claims from interpretations and inferences. Establish the
-single-worker baseline on Pluto. Once the other hosts are available, compare
+single-worker baseline. Once the other hosts are available, compare
 one, two, and four workers under the same exploration budget to measure the
 latency benefit of parallel scoring.
 

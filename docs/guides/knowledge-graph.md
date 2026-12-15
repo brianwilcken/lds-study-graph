@@ -15,10 +15,10 @@ single conference to check the extracted entities and relationships.
 
 ```bash
 .venv/bin/python -m scraper.knowledge_graph data/all-talks.json \
-  --ollama-url http://jupiter:11434 --conference 2026/04 --limit-chunks 5
+  --ollama-url http://localhost:11434 --conference 2026/04 --limit-chunks 5
 ```
 
-Replace `jupiter` with the Ollama host's reachable address. Omit
+For a remote service, replace `localhost` with the Ollama host's reachable address. Omit
 `--conference` and `--limit-chunks` to process the full corpus. The extractor
 removes shared conference navigation, splits talks into overlapping chunks,
 and requests typed entities and directed relationships as structured JSON.
@@ -36,7 +36,7 @@ many were in the selected conference or corpus.
 
 ## Backfill from the newest conference
 
-Run this from the repository root on Jupiter to resume or retry the backfill.
+Run this from the repository root on the coordinator to resume or retry the backfill.
 The command lists the four configured Gemma 4 26B hosts and reuses the chunks
 previously extracted with Gemma 4 31B. The lock is shared with the earlier 2026 run.
 
@@ -89,7 +89,7 @@ Run from the repository root. This uses the prepared passages in `corpus.json`,
 including the standard works, *Jesus the Christ*, and the additional collections
 below. The extraction uses the same passage IDs as Qdrant, keeps a separate
 checkpoint, and publishes its graph under `data/knowledge-graph/corpus` after
-each collection. Pluto is handling extraction during the vision run. The
+each collection. The
 command retains all four Ollama endpoints so workers can rejoin when their
 Ollama services are available again.
 

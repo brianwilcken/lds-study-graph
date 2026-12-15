@@ -258,8 +258,19 @@ def _deleted_sources(settings: dict) -> set[str]:
             (json.dumps(list(ids)),))}
 
 
+def _hide_legacy_workers(record):
+    """Omit host metadata from older Ask and Delve responses without altering stored evidence."""
+    if not record:
+        return
+    for operation in [record, *record.get("operations", [])]:
+        for step in [operation, *operation.get("batches", [])]:
+            for attempt in step.get("attempts", []):
+                attempt.pop("worker", None)
+
+
 def _saved_record(raw, deleted):
     record = json.loads(raw) if isinstance(raw, str) else raw
+    _hide_legacy_workers(record)
     if record and deleted:
         # Preserve the audit decision and stable IDs. Candidate labels and
         # locators are not part of the saved excerpts.
@@ -497,6 +508,7 @@ def branch(session_id: str, branch_id: str, request: Request):
     with auth.connection() as db:
         snapshot, entry = branches.load(db, session_id, branch_id, owner, historical=True)
     saved = _visible(snapshot, owner)
+    _hide_legacy_workers(entry.get("search"))
     decisions = entry.get("search", {}).get("decisions", {})
     if decisions:
         deleted = _deleted_sources(saved["settings"])

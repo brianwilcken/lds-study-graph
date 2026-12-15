@@ -6,7 +6,7 @@ Use [conference talks](conference-talks.md) or the [prepared corpus](knowledge-g
 as input. Check that the [embedding services](../operations/embeddings.md)
 are available before starting the indexer.
 
-Run the indexer from the repository root on Jupiter. The pilot indexes four
+Run the indexer from the repository root on the coordinator. The pilot indexes four
 conference chunks and four prepared corpus chunks in `lds_passages`.
 
 ```bash

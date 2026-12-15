@@ -451,7 +451,7 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
                 accept(entry)
 
         document_access.check()
-        audit.report("prompt", model=model, worker=ask_workers.worker_name(url),
+        audit.report("prompt", model=model,
                      prompt_version=audit.version([system, request]), settings=options,
                      continuation=request is not prompt)
         reply = {}
@@ -531,11 +531,11 @@ def answer(result: dict, *, model: AskModel | None = None, report, cancelled, em
     preferred = preferred_worker()
     selected_model = model or default_model()
     deadline = monotonic() + float(os.getenv("LDS_STUDY_ASK_WAIT_SECONDS", "180"))
-    report("Finding a commentary worker…")
+    report("Preparing commentary…")
     models = ask_workers.commentary_models(preferred, selected_model, None)
     if not models:
         name = MODEL_OPTIONS.get(selected_model, selected_model).split(" · ", 1)[0]
-        raise ask_workers.AskWorkerUnavailable(f"No online worker has {name}.")
+        raise ask_workers.AskWorkerUnavailable(f"{name} is currently unavailable.")
     last_error = None
     while models and not cancelled.is_set():
         with ask_workers.reserve(models, task="Writing commentary", deadline=deadline,
@@ -549,4 +549,4 @@ def answer(result: dict, *, model: AskModel | None = None, report, cancelled, em
                 last_error = exc
         if monotonic() >= deadline:
             break
-    raise ask_workers.AskWorkerUnavailable("No commentary worker could complete the request.") from last_error
+    raise ask_workers.AskWorkerUnavailable("Commentary could not be completed.") from last_error

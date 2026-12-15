@@ -66,15 +66,14 @@ def reserve(endpoints, *, task: str, deadline: float, report=None, cancelled: Ev
             reservation = controls.reserve_for_ask(task)
             if reservation:
                 url, busy, assigned = reservation
-                name = worker_name(url)
                 if not busy:
                     if report:
-                        report(f"{task} on {name}…")
+                        report(f"{task}…")
                     yield url, assigned
                     return
-                status = f"Waiting for {name} to finish its current assignment…"
+                status = "Waiting for the current task to finish…"
             else:
-                status = "Waiting for an inference worker…"
+                status = "Waiting for available capacity…"
             if report and status != previous:
                 report(status)
                 previous = status

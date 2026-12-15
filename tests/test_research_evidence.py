@@ -260,6 +260,9 @@ def test_trace_query_through_ranking_prompt_and_citation(sources, monkeypatch):
             "question": QUESTION, "collections": [BOOK], "effort": "medium", "model": model})
         events = [json.loads(line) for line in response.iter_lines()]
         assert all(e["type"] != "audit" for e in events)
+        counts = [event["active_workers"] for event in events if event["type"] == "exploration_progress"]
+        assert 1 in counts and all(isinstance(count, int) for count in counts)
+        assert ask_workers.worker_name(worker) not in response.text
         url = "/api/research/" + events[0]["session_id"]
         saved = browser.get(url + "/evidence").json()
         trace = saved["run_record"]
@@ -268,6 +271,16 @@ def test_trace_query_through_ranking_prompt_and_citation(sources, monkeypatch):
         search, hop, last, answer = trace["operations"]
         assert [op["kind"] for op in trace["operations"]] == ["search", "graph", "graph", "commentary"]
         batch, = hop["batches"]
+        assert all("worker" not in attempt for op in (batch, answer) for attempt in op["attempts"])
+        # Records saved by earlier releases must also be safe to reopen or inherit.
+        legacy = json.loads(json.dumps(trace))
+        for step in (legacy["operations"][1]["batches"][0], legacy["operations"][-1]):
+            step["attempts"][0]["worker"] = ask_workers.worker_name(worker)
+        with auth.connection() as db:
+            db.execute("UPDATE research_runs SET record=? WHERE revision_id=?",
+                       (json.dumps(legacy), saved["revision_id"]))
+        for endpoint in ("/record", "/evidence"):
+            assert browser.get(url + endpoint).json()["run_record"] == trace
         assert len({op["operation_id"] for op in [*trace["operations"], batch]}) == 5
         for op in [*trace["operations"], batch]:
             assert op["outcome"] == "complete" and op["started_at"] <= op["ended_at"]
@@ -1153,6 +1166,12 @@ def test_delve_dense_hops_budget_routes_and_replay(investigation, preset):
     assert browser.post(path + "/run", headers=HEADERS, json=data).status_code == 409
     assert browser.get(path).json() == saved
     assert len(state["prompts"]) == 1
+    assert all("worker" not in attempt for batch in search["batches"] for attempt in batch["attempts"])
+    with auth.connection() as db:
+        db.execute("""UPDATE research_branch_searches
+                      SET record=json_set(record, '$.batches[0].attempts[0].worker', 'old-host')
+                      WHERE revision_id=?""", (data["revision_id"],))
+    assert browser.get(path).json() == saved
 
 
 def test_delve_counterarguments_require_explicit_opt_in(investigation):
@@ -1248,6 +1267,7 @@ def test_delve_stops_keep_completed_batches_and_release_workers(investigation, m
         assert blocked.wait(3)
         progress = browser.get(path + "/progress").json()
         assert progress["running"] and progress["completed"] == 1
+        assert progress["workers"] == 1
         if stop:
             assert browser.post(path + "/stop", headers=HEADERS, json={"revision_id": "a"*32}).status_code == 404
             assert browser.post(path + "/stop", headers=HEADERS, json=data).is_success

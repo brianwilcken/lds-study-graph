@@ -15,6 +15,20 @@ from scraper.pipeline_control import PAUSED_FILE, RESUME_FILE, set_paused
 from scraper.study_ui import imports_api, retrieval
 from scraper.web_import import WebPage
 from scripts import worker_pools
+from scripts.cluster_hosts import WORKERS
+
+
+def test_import_status_hides_machine_details_without_changing_titles_or_local_diagnostics(tmp_path):
+    host, address = WORKERS[0]
+    record = {"id": "a" * 64, "name": host + ".md", "state": "waiting_vision", "created": 1,
+              "worker": host, "progress": f"Waiting on {host.upper()}", "error": f"Timeout at {address}"}
+    path = tmp_path / "records" / record["id"] / "state.json"
+    path.parent.mkdir(parents=True)
+    import_store.save_json(path, record)
+    item, = import_store.public_status(tmp_path, tmp_path / "queue")
+    assert item["name"] == record["name"] and "worker" not in item
+    assert host.upper() not in item["progress"] and address not in item["error"]
+    assert json.loads(path.read_text()) == record
 
 
 def test_neo4j_export_failure_is_written_to_the_publication_log(tmp_path, monkeypatch):

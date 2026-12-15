@@ -4,7 +4,7 @@
 
 ## Development today
 
-Keep Jupiter and the home cluster. Continue [Delve](../delve/stories/README.md)
+Keep the existing home cluster. Continue [Delve](../delve/stories/README.md)
 with one processing pipeline. When adding a new inference task, keep model
 selection and worker addresses out of the research logic. Cloud deployment
 can wait.

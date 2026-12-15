@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from scraper.corpus_queue import DEFAULT_QUEUE, STAGES, graph_export, graph_export_version, jobs_in_order, stage_progress, stage_status
 from scraper.pipeline_control import PAUSED_FILE, job_paused, paused_by_queue
+from scripts.cluster_hosts import WORKERS
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT = ROOT / "data/retrieval/imports"
@@ -29,6 +30,12 @@ FORMATS = {
     **dict.fromkeys((".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"), "audio"),
 }
 ID_PATTERN = re.compile(r"[0-9a-f]{64}")
+_HOST_REFERENCE = re.compile("|".join(re.escape(value) for host in WORKERS for value in host), re.IGNORECASE)
+
+
+def public_message(message: str, fallback: str) -> str:
+    """Keep machine diagnostics in local state, including for preexisting imports."""
+    return fallback if message and _HOST_REFERENCE.search(message) else message
 
 
 def import_root() -> Path:
@@ -262,8 +269,12 @@ def public_status(root: Path, queue: Path = DEFAULT_QUEUE) -> list[dict]:
         elif ready_to_publish and stages["neo4j"] in {"pending", "paused"}:
             stages["neo4j"] = "manual"
         resumable = bool(job_id and record["state"] != "complete" and any(state != "done" for state in stages.values()))
+        if record.get("error"):
+            record["error"] = public_message(record["error"], "Processing issue. See the import logs for details.")
+        if record.get("progress"):
+            record["progress"] = public_message(record["progress"], "Preparing the document…")
         active.append({key: record[key] for key in (
-            "id", "name", "kind", "created", "state", "updated", "worker", "error", "progress", "passages",
+            "id", "name", "kind", "created", "state", "updated", "error", "progress", "passages",
             "html_review", "source_url",
         ) if key in record} | {"title": titles.get(record["id"]), "stages": stages,
                               "completed_passages": counts, "has_original": "original" in record,
