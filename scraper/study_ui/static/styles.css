@@ -146,6 +146,7 @@ h1 {
 #saved-view .passage > details { margin-left: 25px; font-size: 12px; color: var(--muted); }
 #saved-inspector { padding-top: 16px; border-top: 1px solid var(--line); }
 #saved-support { max-height: 42vh; overflow: auto; padding: 3px; margin-bottom: 0; }
+#saved-support:has(.source-location[open]) { max-height: none; overflow: visible; }
 #saved-support blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 13px; }
 #saved-support h3:not(:first-child) { margin-top: 16px; }
 .history-row summary {
@@ -271,6 +272,14 @@ button.citation { padding: 0; vertical-align: middle; }
 .source-location > div { padding: 10px; margin-top: 6px; background: #f2f6f2; border-radius: 6px; }
 .source-location blockquote { margin: 10px 0; white-space: pre-wrap; }
 .source-location mark { color: inherit; background: #ffedb5; }
+.context-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--ink); }
+.source-location .context-control select { width: auto; padding: 4px 8px; background: white; color: var(--ink); border: 1px solid var(--line); border-radius: 5px; }
+.context-reader { margin-top: 6px; max-height: 42vh; overflow: auto; background: white; padding: 0 12px; border-radius: 5px; }
+.context-reader:focus-visible { outline: 2px solid var(--focus); }
+.context-passage { padding: 6px 0; }
+.context-passage + .context-passage { border-top: 1px solid var(--line); }
+.context-label { font-size: 12px; font-weight: 600; color: var(--green); }
+.context-reader blockquote { color: var(--ink); }
 .origin { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #eef2ed; color: #4b5d52; font-size: 10px; font-weight: 650; }
 .origin.graph-origin { background: #f6edd8; color: #735729; }
 

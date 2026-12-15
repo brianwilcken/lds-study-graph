@@ -369,3 +369,132 @@ def test_locate_passage_and_graph_spans_after_restart(sources, monkeypatch):
         assert browser.get(url, params={"passage_id": "z"}).status_code == 404
         lookup.return_value = payload | {"text": "faith but different wording"}
         assert browser.get(url, params={"passage_id": "z"}).status_code == 404
+
+
+def test_context_in_unsorted_ten_passage_document_from_search_and_graph(sources, monkeypatch):
+    from scraper.study_ui import locations
+
+    points, _ = sources
+    anchor = points[0]["payload"]
+    anchor.update(passage_order=2, section_type="unknown")
+    rows = [anchor if i == 2 else anchor | {"passage_order": i, "text": f"Paragraph {i}", "chunk_id": str(i)}
+            for i in range(10, 0, -1)]
+
+    def read(path, query):
+        if path == "/points":
+            assert query["ids"] == [anchor["chunk_id"]]
+            return [{"id": anchor["chunk_id"], "payload": anchor}]
+        assert path == "/points/scroll"
+        must = query["filter"]["must"]
+        assert {"is_empty": {"key": "section_id"}} in must
+        assert {"key": "document_id", "match": {"value": "doc"}} in must
+        assert {"key": "source_revision", "match": {"value": "edition-A"}} in must
+        bounds = next(c["range"] for c in must if c.get("key") == "passage_order")
+        assert bounds["gte"] == 1 and query["limit"] == 2 * (bounds["lte"] - 2) + 1
+        return {"points": [{"payload": r} for r in rows if r["passage_order"] <= bounds["lte"]]}
+
+    lookup = Mock(side_effect=read)
+    monkeypatch.setattr(locations, "_read", lookup)
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        result = browser.post("/api/search", headers=HEADERS,
+                              json={"question": QUESTION, "collections": [BOOK]}).json()
+        url = "/api/research/" + result["session_id"]
+    with TestClient(app.app, base_url="https://testserver") as browser:
+        sign_in(browser)
+        for n in (-1, 11):
+            assert browser.get(url + f"/passage?passage_id=z&window={n}").status_code == 422
+        lookup.assert_not_called()
+        direct = browser.get(url + "/passage?passage_id=z&window=0").json()
+        assert direct["before"] == direct["after"] == [] and lookup.call_count == 1
+        edges = [e["id"] for e in result["graph"]["edges"] if "z" in e["evidence"]]
+        assert len(edges) == 2
+        for edge in [None, *edges]:
+            params = {"passage_id": "z", "window": 3}
+            if edge:
+                params["edge_id"] = edge
+            hit = browser.get(url + "/passage", params=params).json()
+            assert [r["text"] for r in hit["before"]] == ["Paragraph 1"]
+            assert [r["passage_order"] for r in hit["after"]] == [3, 4, 5]
+            assert hit["text"][hit["start"]:hit["end"]] == ("faith" if edge else anchor["text"])
+        assert "Paragraph 1" not in browser.get(url + "/evidence").text
+
+
+@pytest.mark.parametrize("barrier", [
+    {"section_id": "other"}, {"section_id": None}, {"source_revision": "other"},
+    {"document_id": "other"}, {"collection": "personal"}, {"section_archived": True},
+])
+def test_context_stops_at_boundaries_even_if_more_distant_passages_match(monkeypatch, barrier):
+    from scraper.study_ui import locations
+
+    anchor = dict(document_id="doc", collection=BOOK, source_revision="A", section_id="chapter",
+                  chunk_id="page5", passage_order=5, text="Chosen")
+    rows = [anchor | {"passage_order": i, "chunk_id": f"page{i}"} for i in (6, 3, 5, 2, 7, 4)]
+    rows[0].update(barrier)
+    read = Mock(return_value={"points": [{"payload": row} for row in rows]})
+    monkeypatch.setattr(locations, "_read", read)
+    before, after = locations._neighbors(anchor, 3)
+    assert [p["passage_order"] for p in before] == [2, 3, 4]
+    assert after == []
+    query = read.call_args.args[1]["filter"]
+    assert {"key": "section_id", "match": {"value": "chapter"}} in query["must"]
+    assert {"key": "section_archived", "match": {"value": True}} in query["must_not"]
+    read.return_value["points"].append({"payload": rows[-1].copy()})
+    assert locations._neighbors(anchor, 3) == ([], [])
+    read.reset_mock()
+    assert locations._neighbors(anchor | {"section_archived": True}, 3) == ([], [])
+    read.assert_not_called()
+
+
+def test_context_trims_only_verified_conference_overlap(monkeypatch):
+    from scraper.study_ui import locations
+
+    body = "Beginning 🌿 faith and hope repeated faith end"
+    base = dict(collection="general-conference", source_revision="A", talk_id="talk", section_id="speech")
+    rows = [base | dict(chunk_id=str(i), passage_order=i, text=body[a:b], start=a, end=b)
+            for i, (a, b) in enumerate([(0, 17), (10, 30), (22, len(body))], 1)]
+    read = Mock(return_value={"points": [{"payload": row} for row in rows]})
+    monkeypatch.setattr(locations, "_read", read)
+    before, after = locations._neighbors(rows[1], 3)
+    assert before[0]["text"] + rows[1]["text"] + after[0]["text"] == body
+    assert {"key": "talk_id", "match": {"value": "talk"}} in read.call_args.args[1]["filter"]["must"]
+    rows[2]["talk_id"] = "another"
+    rows[0]["text"] = "unexpected wording"
+    assert locations._neighbors(rows[1], 3) == ([], [])
+
+
+def test_graph_span_in_conference_overlap_uses_the_cited_search_window(monkeypatch):
+    from scraper.study_ui import locations
+
+    base = dict(collection="general-conference", source_revision="talk", talk_id="talk",
+                section_id="speech", kind="conference_talk")
+    first = base | dict(chunk_id="a", passage_order=1, text="Intro 🌿 faith", start=0, end=13)
+    second = base | dict(chunk_id="b", passage_order=2, text="faith and hope", start=8, end=22)
+    selected = retrieval._passage("search", first, "search")
+    evidence = retrieval._source(second | dict(text="faith", start=8, end=13))
+    edge = dict(id="relationship", spans=[dict(passage_id="search", text="faith", source=evidence)])
+    saved = {"passages": [selected], "graph": {"edges": [edge]}}
+    monkeypatch.setattr(locations, "_point", Mock(return_value=first))
+    monkeypatch.setattr(locations, "_read", Mock(return_value={"points": [{"payload": first}, {"payload": second}]}))
+    hit = locations.resolve(saved, {"role": "normal"}, "search", window=3)
+    span = locations.resolve(saved, {"role": "normal"}, "search", "relationship", window=3)
+    assert hit["passage_id"] == span["passage_id"]
+    assert hit["after"] == span["after"] and hit["after"][0]["text"] == " and hope"
+    assert span["text"][span["start"]:span["end"]] == "faith"
+    assert evidence["chunk_id"] == "b"
+
+
+def test_context_lists_overlapping_verses_once_and_preserves_selected_reference(monkeypatch):
+    from scraper.study_ui import locations
+
+    base = dict(collection=BOOK, kind="scripture", document_id="doc", section_id="chapter",
+                source_revision="A", chapter=32)
+    rows = [base | dict(chunk_id=str(i), passage_order=i, verse_start=a, verse_end=b,
+                        text="\n".join(f"{n} Verse text." for n in range(a, b + 1)),
+                        reference=f"Alma 32:{a}–{b}") for i, (a, b) in enumerate([(1, 3), (3, 5), (5, 6)], 1)]
+    monkeypatch.setattr(locations, "_read", Mock(return_value={"points": [{"payload": r} for r in rows]}))
+    before, after = locations._neighbors(rows[1], 3)
+    assert before[0]["reference"] == "Alma 32:1–2" and after[0]["reference"] == "Alma 32:6"
+    assert rows[1]["reference"] == "Alma 32:3–5"
+    assert "\n".join([before[0]["text"], rows[1]["text"], after[0]["text"]]) == "\n".join(
+        f"{n} Verse text." for n in range(1, 7))

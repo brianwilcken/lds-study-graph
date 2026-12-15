@@ -596,6 +596,40 @@ modifying your indexes, run
 .venv/bin/python -m pytest -q tests/test_section_backfill.py tests/test_research_evidence.py
 ```
 
+### Verify D014
+
+1. In **Ask**, select **Book of Mormon** and enable **Follow graph
+   connections**. Ask “What does Alma 32 teach about planting a seed?”
+   Expand **Locate passage** on a match in Alma 32.
+2. The reader opens at the highlighted quotation. Scroll up and down
+   inside the reader. By default it shows up to three passages on each
+   side, in reading order. Change **Passages on each side** to **0** to
+   see just the selected passage, then to **10** to check that the reader
+   stays within Alma 32. Results near the ends of a chapter can have fewer
+   neighbors. The reader removes overlapping verses and conference text
+   from the surrounding passages so the selected quotation stays intact.
+3. Open the entry in **History**, select a graph connection and expand
+   **Locate graph excerpt**. Only the quoted words should be highlighted.
+   Choose **Go to passage**, expand **Locate passage** and compare the
+   neighboring passages at the same setting.
+4. Try an unstructured document. With the setting at **3**, passage 2
+   of a ten-passage document shows passages 1–5. The reader stops at a
+   known section boundary, a missing passage, a revision change or the
+   end of the document. An archived passage from before a split opens
+   by itself.
+
+The setting applies to the open reader. Surrounding text is fetched
+on demand and stays out of saved evidence and commentary. After a grant
+is withdrawn, reopening the entry preserves the saved quotation and
+removes access to the reader for that document.
+
+For repeatable checks of the ten-passage example, conference overlap,
+boundaries and revocation during a lookup, run
+
+```bash
+.venv/bin/python -m pytest -q tests/test_research_evidence.py tests/test_library.py -k 'context or overlap'
+```
+
 ## Load sources
 
 The source picker lists central collections after their passages are indexed in Qdrant

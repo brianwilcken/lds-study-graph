@@ -192,39 +192,74 @@ function renderExplanation(paragraphs, numbers, notice = "", metadata = "") {
   showCommentaryNotice(notice);
 }
 
+function contextPassage(row, selected = false) {
+  const item = element("div", "", "context-passage");
+  const label = [selected && "Selected", row.passage_order && "Passage " + row.passage_order, row.reference];
+  item.append(element("p", label.filter(Boolean).join(" · "), "context-label"));
+  if (!selected) item.append(element("blockquote", row.text));
+  return item;
+}
+
 function passageLocation(session, passage, edgeId) {
   const details = element("details", "", "full-passage source-location");
   details.append(element("summary", edgeId ? "Locate graph excerpt" : "Locate passage"));
   const body = element("div");
+  const control = element("label", "Passages on each side", "context-control");
+  const count = element("select");
+  for (let i = 0; i <= 10; i++) count.add(new Option(String(i), String(i)));
+  count.value = "3";
+  control.append(count);
+  const status = element("p");
+  status.setAttribute("role", "status");
+  const content = element("div");
+  body.append(control, status, content);
   details.append(body);
-  details.addEventListener("toggle", async () => {
-    if (!details.open || details.dataset.loading) return;
-    details.dataset.loading = "true";
-    body.textContent = "Locating original passage…";
+  let version = 0;
+  async function load() {
+    const current = ++version;
+    content.replaceChildren();
+    if (!details.open) return;
+    status.textContent = "Locating original passage…";
     try {
-      const params = new URLSearchParams({ passage_id: passage.id });
+      const params = new URLSearchParams({ passage_id: passage.id, window: count.value });
       if (edgeId) params.set("edge_id", edgeId);
       const hit = await request("/api/research/" + session + "/passage?" + params);
+      if (current !== version || !details.open) return;
       const s = hit.source;
       const heading = s.inferred_heading ? "Inferred heading · " + s.inferred_heading
         : s.heading_path?.join(" › ") || s.section_label;
       const label = hit.archived ? "Original passage before splitting" : heading || "Unknown section";
-      body.replaceChildren(element("strong", label),
-        element("p", [s.reference || s.title, s.passage_order && "Passage " + s.passage_order].filter(Boolean).join(" · ")));
+      control.hidden = hit.archived || !s.passage_order;
+      status.textContent = "";
+      if (!control.hidden && count.value !== "0") {
+        status.textContent = hit.before.length + " before · " + hit.after.length + " after";
+      }
+      content.append(element("strong", label));
+      const reader = element("div", "", "context-reader");
+      reader.tabIndex = 0;
+      reader.setAttribute("role", "region");
+      reader.setAttribute("aria-label", "Passage in context");
+      for (const row of hit.before) reader.append(contextPassage(row));
+      const selected = contextPassage({ ...s, reference: s.reference || s.title }, true);
       const text = element("blockquote");
       // The index counts Unicode code points, while JS string indices count UTF-16 units.
       const chars = Array.from(hit.text);
-      text.append(chars.slice(0, hit.start).join(""), element("mark", chars.slice(hit.start, hit.end).join("")),
-        chars.slice(hit.end).join(""));
-      body.append(text);
-      if (s.section_id) body.append(element("p", "Section ID · " + s.section_id));
-      body.append(element("p", "Source revision · " + s.source_revision));
+      const mark = element("mark", chars.slice(hit.start, hit.end).join(""));
+      text.append(chars.slice(0, hit.start).join(""), mark, chars.slice(hit.end).join(""));
+      selected.append(text);
+      reader.append(selected);
+      for (const row of hit.after) reader.append(contextPassage(row));
+      content.append(reader);
+      if (s.section_id) content.append(element("p", "Section ID · " + s.section_id));
+      content.append(element("p", "Source revision · " + s.source_revision));
+      // Bring the start of the quotation into view without scrolling the workspace.
+      reader.scrollTop = mark.getBoundingClientRect().top - reader.getBoundingClientRect().top - reader.clientHeight / 3;
     } catch (error) {
-      body.textContent = error.message;
-    } finally {
-      delete details.dataset.loading;
+      if (current === version) status.textContent = error.message;
     }
-  });
+  }
+  details.addEventListener("toggle", load);
+  count.addEventListener("change", load);
   return details;
 }
 

@@ -75,7 +75,7 @@ The [provenance plan](../historical-provenance-plan.md) supplies additional test
 - [x] [D011 Identify sections and passage order at import](sources.md#d011-identify-sections-and-passage-order-at-import) · [Test it](../../guides/workspace.md#verify-d011)
 - [x] [D012 Recover unclear structure automatically](sources.md#d012-recover-unclear-structure-automatically) · [Test it](../../guides/workspace.md#verify-d012)
 - [x] [D013 Resolve the same section from search and graph hits](sources.md#d013-resolve-the-same-section-from-search-and-graph-hits) · [Test it](../../guides/workspace.md#verify-d013)
-- [ ] [D014 Read an excerpt in context](sources.md#d014-read-an-excerpt-in-context)
+- [x] [D014 Read an excerpt in context](sources.md#d014-read-an-excerpt-in-context) · [Test it](../../guides/workspace.md#verify-d014)
 
 ### Starting a Delve
 

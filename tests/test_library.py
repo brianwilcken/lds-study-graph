@@ -1169,3 +1169,42 @@ def test_passage_location_rechecks_original_grant_during_read(workspace, monkeyp
         owner.post(grants, headers=WRITE, json={"recipient": "admin"}).raise_for_status()
         assert recipient.get(url).status_code == 404
         assert lookup.call_count == 2
+
+
+def test_revoked_context_never_enters_saved_research(workspace, monkeypatch):
+    from scraper.study_ui import locations
+
+    with browser() as owner, browser() as recipient:
+        points = shared_fixture(owner, "A")
+        identifier, = points
+        payload = points[identifier]["payload"]
+        payload["passage_order"] = 1
+        sign_in(recipient, "admin")
+        grants = f"{BASE}/{identifier}/grants"
+        grant = owner.post(grants, headers=WRITE, json={"recipient": "admin"}).json()
+        monkeypatch.setattr(retrieval, "_retrieve", Mock(return_value=list(points.values())))
+        result = recipient.post("/api/search", headers=WRITE, json={
+            "question": "Find manuscript", "collections": [], "document_ids": [identifier], "expand": False,
+        }).json()
+        url = f'/api/research/{result["session_id"]}'
+        point = Mock(return_value=payload)
+        monkeypatch.setattr(locations, "_point", point)
+        neighbor = payload | {"passage_order": 2, "chunk_id": "B", "text": "Unquoted words"}
+        response = {"points": [{"payload": p} for p in (payload, neighbor)]}
+        scroll = Mock(return_value=response)
+        monkeypatch.setattr(locations, "_read", scroll)
+        location = url + "/passage?passage_id=A&window=3"
+        assert recipient.get(location).json()["after"][0]["text"] == "Unquoted words"
+
+        def revoke(*args):
+            owner.post(grants + "/" + grant["grant_id"] + "/revoke", headers=WRITE, json={}).raise_for_status()
+            return response
+
+        scroll.side_effect = revoke
+        assert recipient.get(location).status_code == 404
+        assert recipient.get(location).status_code == 404
+        saved = recipient.get(url + "/evidence")
+        assert "Unquoted words" not in saved.text
+        passage, = saved.json()["result"]["passages"]
+        assert passage["access_revoked"] and passage["quote"] == "A manuscript"
+        assert point.call_count == scroll.call_count == 2
