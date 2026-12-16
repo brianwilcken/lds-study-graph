@@ -225,8 +225,18 @@ _ROOT = """
 """
 
 
-def _record(row) -> dict:
-    return dict(row) | {"settings": json.loads(row["settings"]), "has_evidence": bool(row["has_evidence"]),
+def _visible_settings(db, settings, owner):
+    # A separate Ask survives deletion of the session it was launched from.
+    origin = settings.get("origin")
+    if origin and not db.execute("SELECT 1 FROM research_sessions WHERE session_id=? AND owner=?",
+                                 (origin["session_id"], owner)).fetchone():
+        settings.pop("origin")
+    return settings
+
+
+def _record(db, row, owner) -> dict:
+    settings = _visible_settings(db, json.loads(row["settings"]), owner)
+    return dict(row) | {"settings": settings, "has_evidence": bool(row["has_evidence"]),
                         "has_answer": bool(row["has_answer"]), "has_record": bool(row["has_record"])}
 
 
@@ -245,17 +255,17 @@ def history(request: Request, before: str | None = None, limit: int = Query(25, 
     with auth.connection() as db:
         rows = db.execute(query + " ORDER BY s.created_at DESC, s.session_id DESC LIMIT ?",
                           (*params, limit + 1)).fetchall()
-    return {"sessions": [_record(row) for row in rows[:limit]], "has_more": len(rows) > limit}
+        return {"sessions": [_record(db, row, owner) for row in rows[:limit]], "has_more": len(rows) > limit}
 
 
 @router.get("/{session_id}")
 def session(session_id: str, request: Request) -> dict:
+    owner = request.state.user["username"]
     with auth.connection() as db:
-        row = db.execute(_ROOT + " AND s.session_id = ?",
-                         (request.state.user["username"], session_id)).fetchone()
-    if row is None:
-        raise HTTPException(404, "Research session not found.")
-    return _record(row)
+        row = db.execute(_ROOT + " AND s.session_id = ?", (owner, session_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Research session not found.")
+        return _record(db, row, owner)
 
 
 def _deleted_sources(settings: dict) -> set[str]:
@@ -336,6 +346,9 @@ def _root_evidence(db, session_id, owner):
 def _visible(saved, owner):
     # Apply today's access state to a fresh copy, never to the stored snapshot.
     settings, result = saved["settings"], saved["result"]
+    if settings.get("origin"):
+        with auth.connection() as db:
+            _visible_settings(db, settings, owner)
     deleted = _deleted_sources(settings)
     active = None
     for passage in result["passages"]:
@@ -583,16 +596,17 @@ def branch(session_id: str, branch_id: str, request: Request):
 @router.get("/{session_id}/record")
 def record(session_id: str, request: Request) -> dict:
     """A lookup failure may have a record but no evidence snapshot."""
+    owner = request.state.user["username"]
     with auth.connection() as db:
         row = db.execute("""
             SELECT s.session_id, r.revision_id, r.question, r.status, r.settings, a.record
             FROM research_sessions s JOIN research_revisions r USING (session_id)
             JOIN research_runs a USING (revision_id)
             WHERE s.owner = ? AND s.session_id = ? AND r.revision_number = 1
-        """, (request.state.user["username"], session_id)).fetchone()
-    if row is None:
-        raise HTTPException(404, "Run record not found.")
-    settings = json.loads(row["settings"])
+        """, (owner, session_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Run record not found.")
+        settings = _visible_settings(db, json.loads(row["settings"]), owner)
     return {"session_id": session_id, "revision_id": row["revision_id"], "question": row["question"],
             "status": row["status"], "settings": settings,
             "run_record": _saved_record(row["record"], _deleted_sources(settings))}

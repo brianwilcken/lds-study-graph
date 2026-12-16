@@ -165,6 +165,11 @@ def test_entity_selects_exact_identity_then_maps_excerpts(study, effort):
     assert study.graph.candidates.call_args_list[0].args[1] == ["one"]
     assert study.batches[0]["investigation"]["research_path"][0]["question"] == "Earlier question"
     assert study.prompts[0]["investigation"]["entity"]["id"] == "entity-one"
+    assert study.prompts[0]["question"] == "How was Jacob taught?"
+    assert study.prompts[0]["investigation"]["research_path"] == [{"start": "Teaching"}]
+    assert "Earlier question" not in str(study.prompts)
+    assert saved["original_question"] not in str(study.prompts)
+    assert saved["search"]["focus"]["research_path"][0]["question"] == "Earlier question"
     assert "Second speaker" not in str(study.batches)
     assert [call.args[1] for call in retrieval.encode_query.call_args_list] == [study.first["text"]]
     record = saved["search"]

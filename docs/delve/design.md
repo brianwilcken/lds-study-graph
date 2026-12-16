@@ -70,6 +70,10 @@ restores the researcher's workspace.
   the results, graph, commentary, and branches.
 - The owner chooses which sessions to share and whom to invite. Invitees can
   read the shared work and fork it. They cannot change the original.
+- The owner can permanently delete an entire Ask session from History after
+  previewing its contents. Deletion includes the Recycle Bin, pins, syntheses,
+  publication records and associated sharing and review exchanges. Preserve
+  independent forks, accepted contributions, attribution and library documents.
 - A **branch** is a line of inquiry inside a session. A **fork** is an
   independently editable copy of shared research. Changes to either session
   leave the other intact.
@@ -211,8 +215,12 @@ created forks untouched.
 When the follow-up is blank, copy the immediate parent’s active question
 into the new branch. At the root this is the original Ask. A new follow-up
 becomes the active question for that branch and the default for its children.
-Keep the original Ask visible and supply it as background for commentary.
-Reopening a branch preserves the question saved at creation.
+Keep the original Ask visible in the research tree. Send only the active
+question to the commentary model for the initial answer, continuations,
+revisions and re-exploration. Graph paths retain their starting points
+and an explicitly selected prior interpretation supplies its paragraphs.
+Neither carries earlier questions into the writing prompt. Reopening a
+branch preserves the question saved at creation.
 
 | Starting point | Retrieval behavior |
 | --- | --- |

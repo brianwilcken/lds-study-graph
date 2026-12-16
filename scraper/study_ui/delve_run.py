@@ -159,7 +159,7 @@ def _surroundings(context, selected):
 def write_answer(snapshot, branch, record, context, control):
     indexed = {p["id"]: p for p in snapshot["result"]["passages"] + record["passages"]}
     selected = [indexed[pid] for pid in record["included"]]
-    metadata = {"original_question": snapshot["original_question"], "counterarguments": branch["counterarguments"]}
+    metadata = {"counterarguments": branch["counterarguments"]}
     if record.get("focus"):
         metadata.update(focus=record["focus"], context=context)
     else:

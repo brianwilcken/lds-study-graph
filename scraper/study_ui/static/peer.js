@@ -421,8 +421,9 @@ function peerHistory(box, sid, records) {
   for (const record of records) {
     const h = record.history;
     const entry = reviewSection(log, [peerDate(record.created), record.actor, "from " + h.author, record.id.slice(0, 8)].join(" · "));
-    entry.append(element("p", "Shared baseline " + h.baseline + " · incoming " + record.packet));
-    if (h.proposal) entry.append(peerLink("Reopen submission", "/review/" + record.packet));
+    entry.append(element("p", "Shared baseline " + h.baseline +
+      (record.packet ? " · incoming " + record.packet : " · shared version deleted")));
+    if (h.proposal && record.packet) entry.append(peerLink("Reopen submission", "/review/" + record.packet));
     for (const d of h.decisions) {
       const row = element("div");
       row.append(element("p", [peerDecision(d.action), d.key, d.authors?.join(", "), d.incoming].filter(Boolean).join(" · ")));

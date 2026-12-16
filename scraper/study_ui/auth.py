@@ -211,6 +211,7 @@ async def authorize(request: Request, call_next):
         or ((read or request.method == "POST") and re.fullmatch(
             r"/api/research/[0-9a-f]{32}/(?:review|notebook|synthesis|authority|publication)(?:/[a-z-]+)?", path))
         or (read and re.fullmatch(r"/api/research(?:/[0-9a-f]{32}(?:/(?:evidence|record|passage|graph))?)?", path))
+        or (request.method == "POST" and re.fullmatch(r"/api/research/[0-9a-f]{32}/delete(?:-preview)?", path))
         or (read and re.fullmatch(r"/api/research/[0-9a-f]{32}/branches(?:/[0-9a-f]{32}(?:/progress)?)?", path))
         or (request.method == "POST" and re.fullmatch(
             r"/api/research/[0-9a-f]{32}/branches(?:/[0-9a-f]{32}/(?:settings|search|run|stop|prune|restore))?", path))

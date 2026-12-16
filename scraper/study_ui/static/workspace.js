@@ -502,7 +502,7 @@ function historyRow(session) {
   summary.append(title, badge);
   const fields = element("dl");
   const settings = session.settings;
-  const names = (ids) => ids.map((id) => settings.import_titles?.[id] || collectionNames[id] || id).join(", ");
+  const names = (ids = []) => ids.map((id) => settings.import_titles?.[id] || collectionNames[id] || id).join(", ");
   const graph = !settings.expand ? "Off" : settings.follow_other_sources
     ? "Other permitted sources included" : "Selected sources only";
   for (const [label, value] of [
@@ -520,17 +520,111 @@ function historyRow(session) {
     fields.append(element("dt", label), element("dd", value));
   }
   row.append(summary, fields);
-  entry.append(row);
+  const actions = element("div", "", "history-actions");
+  entry.append(row, actions);
   if (session.has_evidence || (session.has_record && session.status !== "running")) {
     const label = session.has_answer ? "Open answer" : session.has_evidence ? "Open evidence" : "Open run record";
     const open = element("a", label, "button quiet compact");
     open.href = "#history/" + session.session_id + (session.has_evidence ? "" : "/record");
-    entry.append(open);
+    actions.append(open);
   } else {
     const message = session.status === "running" ? "Retrieving evidence…" : "No saved evidence";
-    entry.append(element("span", message, "count"));
+    actions.append(element("span", message, "count"));
+  }
+  if (session.status !== "running") {
+    const remove = element("button", "Delete", "button compact outline-danger");
+    remove.type = "button";
+    remove.setAttribute("aria-label", "Delete question · " + session.question);
+    remove.onclick = () => confirmQuestionDeletion(session);
+    actions.append(remove);
   }
   return entry;
+}
+
+function clearDeletedQuestion(session) {
+  if (askOrigin?.session_id === session.session_id) setAskOrigin(null);
+  if (liveSession !== session.session_id) return;
+  const question = byId("question");
+  if (question.value === session.question) question.value = "";
+  liveSession = editorResult = selectedId = null;
+  renderExplanation([], new Map());
+  for (const id of ["passages", "live-result-count", "graph-count", "graph-selection", "inspector-detail",
+                    "search-status", "exploration-notice"]) byId(id).replaceChildren();
+  for (const view of ["ask", "editor"]) {
+    renderGraph(view, {nodes:[]});
+    const empty = byId(view + "-graph-empty");
+    empty.hidden = false;
+    empty.textContent = "Search for a passage to see its connections.";
+  }
+  byId("passages-empty").hidden = false;
+  byId("passages-empty").textContent = "Enter a question to find supporting passages.";
+}
+
+let deletionPreview = 0;
+
+async function confirmQuestionDeletion(session) {
+  const preview = ++deletionPreview;
+  const dialog = byId("delete-question-dialog");
+  const confirm = byId("delete-question-confirm");
+  const cancel = byId("delete-question-cancel");
+  const impact = byId("delete-question-impact");
+  const path = "/api/research/" + session.session_id + "/delete";
+  const selection = {revision_id:session.revision_id};
+  byId("delete-question-title").textContent = session.question;
+  impact.textContent = "Checking this research session…";
+  showError("delete-question-error");
+  confirm.disabled = true;
+  cancel.disabled = false;
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+  const current = () => dialog.open && preview === deletionPreview;
+  dialog.showModal();
+  try {
+    const plan = await request(path + "-preview", selection);
+    if (!current()) return;
+    impact.replaceChildren();
+    const list = element("ul");
+    for (const [key, label] of Object.entries({
+      branches:"Delve branches", recycled:"Branches in the Recycle Bin", versions:"Saved versions",
+      notes:"Private notes", pins:"Pinned passages", syntheses:"Synthesis versions",
+      assessments:"Authority assessments", publications:"Publication records",
+      invitations:"Active invitations", shared_versions:"Shared versions and proposals",
+      comments:"Review comments", decisions:"Review decisions"
+    })) {
+      if (plan.counts[key]) list.append(element("li", label + " · " + plan.counts[key]));
+    }
+    if (list.childElementCount) impact.append(list);
+    if (plan.counts.shared_versions) {
+      impact.append(element("p", "This also closes invitations from this session and removes its shared versions, proposals and review discussions."));
+    }
+    confirm.disabled = false;
+    confirm.onclick = async () => {
+      cancel.disabled = confirm.disabled = true;
+      try {
+        await request(path, {...selection, confirmation:plan.confirmation});
+      } catch (error) {
+        cancel.disabled = false;
+        showError("delete-question-error", error.message);
+        cancel.focus();
+        return;
+      }
+      dialog.close();
+      clearDeletedQuestion(session);
+      if (location.hash === "#history") {
+        const entry = byId("history-list").querySelector('[data-session="' + session.session_id + '"]');
+        const next = entry?.nextElementSibling || entry?.previousElementSibling;
+        entry?.remove();
+        if (!next) await loadHistory();
+        else peerInbox();
+        highlightMessage("Question and research session permanently deleted.");
+        (next?.querySelector("summary") || byId("history-refresh")).focus({preventScroll:true});
+      }
+    };
+  } catch (error) {
+    if (!current()) return;
+    impact.replaceChildren();
+    showError("delete-question-error", error.message);
+  }
 }
 
 async function loadHistory(older = false) {

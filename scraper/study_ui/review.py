@@ -244,7 +244,7 @@ def prior(db, sid, state, user, version_id):
                               "paragraphs": [n for n, row in enumerate(answer["paragraphs"], 1)
                                              if p["id"] in row["citations"]]}
                              for p in passages(parent, answer["evidence_ids"])],
-            "text": {"question": answer["question"], "paragraphs": [p["text"] for p in answer["paragraphs"]]}}
+            "text": {"paragraphs": [p["text"] for p in answer["paragraphs"]]}}
 
 
 def answer_inputs(state, user, interpretation):
@@ -268,7 +268,7 @@ def answer_inputs(state, user, interpretation):
         passage, _, _ = locations.selection(state["result"], user, pid)
         selected.append(passage)
     metadata = {"must_discuss": [state["included"].index(pid) + 1 for pid in required(state)],
-                "original_question": state.get("original_question", state["question"]), "context": context,
+                "context": context,
                 "counterarguments_requested": state.get("counterarguments", False)}
     if search.get("focus"):
         metadata["investigation"] = search["focus"]

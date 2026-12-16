@@ -75,6 +75,7 @@ def test_branch_review_no_retrieval(study, prompts, monkeypatch):
     edit(study, child | changed, "revise", model="gemma4:12b")
     assert prompts[-1]["must_discuss"] == [1] and "Teach with patience." not in json.dumps(prompts[-1])
     assert prompts[-1]["question"] == "Which approach?"
+    assert "original_question" not in prompts[-1] and "How did the teachers teach?" not in str(prompts[-1])
     assert calls == (retrieval.encode_query.call_count, len(study.batches))
     assert read(study, child)["coverage"][0]["passage_id"] == pid
 
@@ -82,13 +83,15 @@ def test_branch_review_no_retrieval(study, prompts, monkeypatch):
 def test_prior_impact_sync(study, prompts):
     root = edit(study, read(study), "revise", model="gemma4:12b")
     study.root = root["revision_id"]
-    child = study.create(passage_id="first")
+    child = study.create(passage_id="first", follow_up="What did they teach about patience?")
     sibling = study.create(passage_id="second")
     study.action(child, "run")
     study.action(sibling, "run")
     assert all("prior_interpretation" not in p for p in prompts)
     updated = edit(study, child, "revise", model="gemma4:12b", prior_version=study.root)
-    assert "prior_interpretation" in prompts[-1]
+    assert prompts[-1]["prior_interpretation"]["paragraphs"]
+    assert prompts[-1]["question"] == "What did they teach about patience?"
+    assert "How did the teachers teach?" not in str(prompts[-1])
     changed = edit(study, root, "evidence", changes={"first": False})
     info = read(study, child)
     assert {"prior", "semantic", "expansion", "cited"} <= {w["kind"] for w in info["warnings"]}
@@ -344,13 +347,17 @@ def test_uncited_exposure_and_omission(study, prompts, monkeypatch):
 
 @pytest.mark.parametrize("target", [{"entity_id": "entity-one"}, {"edge_id": "relationship-one"}])
 def test_repeat_graph_start_and_restore_tree(study, prompts, target):
-    child = study.create(**target)
+    parent = study.create(passage_id="first", follow_up="Summarize this selection.")
+    child = study.create(parent, follow_up="Why teach with patience?", **target)
     study.action(child, "run")
     before = study.branch(child)
     repeated = edit(study, child, "re-explore")["results"][0]
     assert repeated["status"] == "complete", repeated
     assert len(prompts) == 2
     assert prompts[0]["investigation"] == prompts[1]["investigation"]
+    assert all(p["question"] == before["question"] for p in prompts)
+    assert before["parent_question"] not in str(prompts)
+    assert before["original_question"] not in str(prompts)
     updated = study.branch(child)
     assert updated["revision_id"] != child["revision_id"] and updated["start"] == before["start"]
     study.action(updated, "prune")

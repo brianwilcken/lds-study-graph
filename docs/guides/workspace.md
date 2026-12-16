@@ -235,7 +235,9 @@ to dismiss it. Selecting text alone makes no request.
 - **Delve** opens a preview. For a passage, check the exact quotation. For a
   commentary claim, check the citation leads from the entire paragraph.
   Delve searches the selected wording and evaluates eligible leads alongside
-  new results. A blank follow-up continues the parent question.
+  new results. A blank follow-up continues the parent question. A new follow-up
+  becomes the only question the commentary model receives, including when you
+  revise commentary. The original Ask stays visible in History.
 - **Add note** saves your private observation with the selected words.
 - **Pin selection** saves just the selected source wording as evidence.
   This option is unavailable on generated commentary and synthesis findings.
@@ -251,6 +253,23 @@ Open **History** to see your questions, newest first. Expand a row to check
 the time, selected sources, graph settings, effort, model used, and session ID.
 Use **Refresh** to check an ongoing search or **Show older questions** to page
 back. A dash in the model field means no model use was recorded.
+
+### Delete a question permanently
+
+In **History**, choose **Delete** next to the question. Check the wording
+and the counts in the confirmation dialog. **Cancel** or **Escape** leaves
+the session unchanged. **Delete permanently** removes the entire session,
+including its evidence, answers, run records, active and recycled branches,
+notes, pins, syntheses, authority assessments and publication records.
+There is no restore option. If the session changes while the dialog is
+open, review a fresh preview before confirming.
+
+This closes the session’s invitations and removes associated shared versions,
+proposals and review discussions. Independent forks, accepted work in other
+sessions, downloaded files and library documents remain. To remove just one
+Delve branch, use **Remove branch** in the research tree instead.
+
+### Open saved research
 
 Choose **Open answer** to read the saved commentary alongside its evidence.
 The card shows the model that wrote the answer and any notice that accompanied

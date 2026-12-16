@@ -109,8 +109,8 @@ def dashboard(request: Request, session_id: str | None = None):
             info["invitations"] = invites
             fork = fork_info(db, session_id)
             if fork:
-                inv = invitation(db, fork["invitation"])
-                fork["incoming"] = None if inv["revoked"] else inv["current"]
+                inv = invitation(db, fork["invitation"]) if fork["invitation"] else None
+                fork["incoming"] = inv["current"] if inv and not inv["revoked"] else None
                 info["fork"] = fork
             info["history"] = [dict(r) | {"history": json.loads(r["history"])} for r in db.execute(
                 "SELECT * FROM peer_decisions WHERE session_id=? ORDER BY rowid DESC", (session_id,))]

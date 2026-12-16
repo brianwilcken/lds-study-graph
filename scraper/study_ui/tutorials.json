@@ -777,7 +777,7 @@
         "state": "preserve-retained",
         "target": "#book-pins .pin-paths",
         "title": "Check what the pin retains",
-        "text": "The removed route now shows a deleted branch ID and discovery date alongside the saved citation. The surviving route still has its detail."
+        "text": "The citation survives branch deletion. In live History, deleting the entire question also removes its pins, syntheses and recycled branches. Check the preview before confirming."
       },
       {
         "id": "archive",

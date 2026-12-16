@@ -131,8 +131,8 @@ _DELVE_INSTRUCTIONS = (
 
 _GRAPH_INSTRUCTIONS = (
     "Focus on the selected graph item, the current question and its research path. Even when "
-    "inconclusive, explain what the provided excerpts can and cannot establish. Use the original "
-    "question as context. Consider qualifications and alternative readings. Seek counterarguments only "
+    "inconclusive, explain what the provided excerpts can and cannot establish. "
+    "Consider qualifications and alternative readings. Seek counterarguments only "
     "when counterarguments_requested is true. Only cite supplied numbered excerpts."
 )
 _CLAIM_INSTRUCTIONS = (
@@ -238,6 +238,14 @@ def _priority(result):
     return [p["id"] for p in result["passages"] if p.get("explicit_reference")]
 
 
+def _investigation(focus):
+    # Saved graph paths include earlier questions for evidence ranking and history.
+    # Keep the starting points without introducing another task into commentary.
+    if "research_path" not in focus:
+        return focus
+    return focus | {"research_path": [{"start": step["start"]} for step in focus["research_path"]]}
+
+
 def _prompt(result: dict, context: int = 32768) -> dict:
     numbers = {p["id"]: i for i, p in enumerate(result["passages"], 1)}
     priority = _priority(result)
@@ -257,10 +265,16 @@ def _prompt(result: dict, context: int = 32768) -> dict:
     detail = min(180, context // (2 * max(1, len(numbers))))
     edges = relationships[:12]
     if "revision" in result:
-        prompt = result["revision"] | {
+        revision = result["revision"]
+        prompt = {
             "question": result["question"], "related_graph_edges": edges,
             "excerpts": [{"number": i, "title": p["title"], "source_detail": p.get("detail", "")[:180],
                           "text": p["quote"]} for i, p in enumerate(result["passages"], 1)]}
+        for key in ("must_discuss", "context", "counterarguments_requested", "prior_interpretation", "researcher_notes"):
+            if key in revision:
+                prompt[key] = revision[key]
+        if focus := revision.get("investigation"):
+            prompt["investigation"] = _investigation(focus)
         if _estimated_tokens(prompt) + 256 > available:
             raise ValueError("The full selection exceeds the model context.")
         return prompt
@@ -301,7 +315,7 @@ def _delve_prompt(result, edges, available, priority):
     fixed = focus.get("support_count", 0) if focus else 1
     required, others = result["passages"][:fixed], result["passages"][fixed:]
     context = metadata["context"]
-    prompt = {"question": result["question"], "original_question": metadata["original_question"],
+    prompt = {"question": result["question"],
               "counterarguments_requested": metadata["counterarguments"],
               "excerpts": [{"number": i, "title": p["title"], "source_detail": p.get("detail", "")[:180],
                             "text": p["quote"]} for i, p in enumerate(required, 1)]}
@@ -310,7 +324,7 @@ def _delve_prompt(result, edges, available, priority):
     if result.get("prior_interpretation"):
         prompt["prior_interpretation"] = result["prior_interpretation"]
     if focus:
-        prompt["investigation"] = focus
+        prompt["investigation"] = _investigation(focus)
     terms = set(_WORDS.findall(result["question"].casefold())) - _STOP_WORDS
     room = _TOTAL_CHARS - sum(len(p["quote"]) for p in required)
     limit = min(_EXCERPT_CHARS, max(256, room // max(1, len(others))))
@@ -463,9 +477,8 @@ def generate(result: dict, *, url: str | None = None, model: str | None = None,
     claim = focus and focus["kind"] == "relationship"
     instructions = "" if focus else _NO_SUPPORT
     revision = "revision" in result
-    if prompt.get("original_question") and prompt["original_question"] != prompt["question"]:
-        instructions += (" Answer only the current question. The original_question is background. "
-                         "Do not repeat its task. For a request to break down a selection, analyze its "
+    if delve or revision:
+        instructions += (" Answer only the current question. For a request to break down a selection, analyze its "
                          "wording and structure closely, drawing on other passages to clarify it.")
     if prompt.get("researcher_notes"):
         instructions += (" Researcher notes are private writing by the named authors. Treat them as fallible ideas, "

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#16372d">
   <meta name="description" content="PONDER Restoration Studies is an independent research workspace for Latter-day Saint scripture, general conference talks, and Church history.">
   <title>PONDER Restoration Studies</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=highlights1">
+  <link rel="stylesheet" href="/assets/styles.css?v=historydelete1">
   <link rel="stylesheet" href="/assets/tutorials.css?v=tour3">
   <link rel="stylesheet" href="/assets/peer.css?v=peer1">
   <link rel="stylesheet" href="/assets/authority.css?v=hp2">
@@ -19,11 +19,11 @@
   <script defer src="/assets/notebook.js?v=highlights2"></script>
   <script defer src="/assets/access-requests.js"></script>
   <script defer src="/assets/tutorials.js?v=pub1"></script>
-  <script defer src="/assets/peer.js?v=highlights1"></script>
+  <script defer src="/assets/peer.js?v=historydelete1"></script>
   <script defer src="/assets/authority.js?v=citations1"></script>
   <script defer src="/assets/publication.js?v=citations1"></script>
   <script defer src="/assets/highlights.js?v=2"></script>
-  <script defer src="/assets/workspace.js?v=highlights1"></script>
+  <script defer src="/assets/workspace.js?v=historydelete1"></script>
 </head>
 <body>
   <div class="shell">
@@ -498,6 +498,19 @@
         <button id="delve-run" class="button primary" type="submit">Run Delve</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="delete-question-dialog" aria-labelledby="delete-question-heading" aria-describedby="delete-question-warning">
+    <h2 id="delete-question-heading">Delete this question permanently?</h2>
+    <blockquote id="delete-question-title"></blockquote>
+    <div id="delete-question-impact" role="status"></div>
+    <p id="delete-question-warning">This removes the entire research session, including its evidence, commentary,
+      run records and all branches. It cannot be undone.</p>
+    <p class="dialog-note">Library documents, independent forks and downloaded files will remain.</p>
+    <p id="delete-question-error" class="notice notice-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="button quiet" id="delete-question-cancel" type="button" autofocus>Cancel</button>
+      <button class="button danger" id="delete-question-confirm" type="button" disabled>Delete permanently</button>
+    </div>
   </dialog>
   <dialog id="delete-document-dialog" aria-labelledby="delete-document-heading" aria-describedby="delete-document-warning">
     <h2 id="delete-document-heading">Permanently delete this document?</h2>

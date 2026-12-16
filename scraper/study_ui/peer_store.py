@@ -11,7 +11,7 @@ from scraper.study_ui import (
 
 
 def initialize(db):
-    db.executescript("""
+    schema = """
         CREATE TABLE IF NOT EXISTS peer_invites(
             id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES research_sessions,
             reader TEXT REFERENCES users ON DELETE SET NULL, current TEXT NOT NULL, revoked TEXT);
@@ -23,15 +23,16 @@ def initialize(db):
         CREATE INDEX IF NOT EXISTS peer_versions ON peer_packets(invitation,proposal);
         CREATE INDEX IF NOT EXISTS peer_submissions ON peer_packets(proposal);
         CREATE TABLE IF NOT EXISTS peer_forks(
-            session_id TEXT PRIMARY KEY REFERENCES research_sessions, invitation TEXT NOT NULL REFERENCES peer_invites,
-            initial TEXT NOT NULL REFERENCES peer_packets, latest TEXT NOT NULL REFERENCES peer_packets, lineage TEXT NOT NULL);
+            session_id TEXT PRIMARY KEY REFERENCES research_sessions, invitation TEXT REFERENCES peer_invites ON DELETE SET NULL,
+            initial TEXT REFERENCES peer_packets ON DELETE SET NULL, latest TEXT REFERENCES peer_packets ON DELETE SET NULL,
+            lineage TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS peer_links(
             fork TEXT NOT NULL REFERENCES peer_forks, upstream TEXT NOT NULL, local TEXT NOT NULL,
             baseline TEXT REFERENCES peer_packets, PRIMARY KEY(fork,upstream), UNIQUE(fork,local));
         CREATE TABLE IF NOT EXISTS peer_credits(
-            revision TEXT PRIMARY KEY, authors TEXT NOT NULL, packet TEXT NOT NULL REFERENCES peer_packets);
+            revision TEXT PRIMARY KEY, authors TEXT NOT NULL, packet TEXT REFERENCES peer_packets ON DELETE SET NULL);
         CREATE TABLE IF NOT EXISTS peer_decisions(
-            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES research_sessions, packet TEXT NOT NULL REFERENCES peer_packets,
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES research_sessions, packet TEXT REFERENCES peer_packets ON DELETE SET NULL,
             actor TEXT NOT NULL, created TEXT NOT NULL, history TEXT NOT NULL, UNIQUE(session_id,packet));
         CREATE TABLE IF NOT EXISTS peer_comments(
             id TEXT PRIMARY KEY, packet TEXT NOT NULL REFERENCES peer_packets, thread TEXT NOT NULL,
@@ -41,7 +42,16 @@ def initialize(db):
             UPDATE peer_invites SET revoked=CURRENT_TIMESTAMP WHERE revoked IS NULL AND
                 (reader=OLD.username OR source IN (SELECT session_id FROM research_sessions WHERE owner=OLD.username));
         END;
-    """)
+    """
+    # Older databases require live invitations and packets for every fork.
+    # Rebuild the referencing tables together so independent copies can outlive them.
+    if any(c["name"] == "invitation" and c["notnull"] for c in db.execute("PRAGMA table_info(peer_forks)")):
+        tables = ("peer_forks", "peer_links", "peer_credits", "peer_decisions")
+        rename = "".join(f"ALTER TABLE {t} RENAME TO old_{t};" for t in tables)
+        copy = "".join(f"INSERT INTO {t} SELECT * FROM old_{t} ORDER BY rowid;" for t in tables)
+        drop = "".join(f"DROP TABLE old_{t};" for t in reversed(tables))
+        schema = "BEGIN IMMEDIATE;" + rename + schema + copy + drop + "COMMIT;"
+    db.executescript(schema)
 
 
 def uid():

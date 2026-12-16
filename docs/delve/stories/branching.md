@@ -96,7 +96,8 @@ even when it scores poorly.
 **Acceptance criteria**
 
 - Complete **Delve** from a passage in one flow. Supply the starting span exactly once,
-  context, selected evidence, and questions. Keep prior interpretations out by default.
+  context, selected evidence and only the active branch question. Keep the original Ask
+  visible in History. Keep prior interpretations out by default.
   Persist the answer, supporting graph, and citations against the launching revision.
 - Test a below-threshold seed and an inconclusive seed. Require a discussion of relevance or
   limitations. Flag missing discussion even when there is a citation. A failed answer leaves

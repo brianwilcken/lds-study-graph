@@ -1220,7 +1220,9 @@ def test_delve_exact_graph_span_context_and_citation_alone(investigation, discus
     assert [p["text"] for p in prompt["excerpts"]].count("faith") == 1
     assert "Nearby teaching." in prompt["context"]["before"]
     assert prompt["context"]["after"] == "."
-    assert prompt["original_question"] == state["question"] and prompt["question"] == follow
+    assert saved["original_question"] == state["question"]
+    assert prompt["question"] == follow
+    assert "original_question" not in prompt and state["question"] not in str(prompt)
     hit = state["graph"].seeds.call_args.args[0][0]
     assert (hit["span_start"], hit["span_end"]) == (30, 35)
     # A nested branch gets source text, never the parent's interpretation.
@@ -1228,7 +1230,8 @@ def test_delve_exact_graph_span_context_and_citation_alone(investigation, discus
                                       passage_id=seed)
     assert browser.post(child + "/run", headers=HEADERS, json=revision).is_success
     assert state["prompts"][-1]["question"] == follow
-    assert state["prompts"][-1]["original_question"] == state["question"]
+    assert "original_question" not in state["prompts"][-1]
+    assert state["question"] not in str(state["prompts"][-1])
     assert "Other passages qualify" not in str(state["prompts"][-1])
     assert browser.get(path).json() == saved
 

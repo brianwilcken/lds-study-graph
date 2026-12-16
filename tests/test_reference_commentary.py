@@ -78,7 +78,7 @@ def draft(question="What is Zechariah chapter 8 about?"):
             "passages": [{"id": pid, "title": pid, "quote": "Selected passage.", "detail": ""}
                          for pid in ("guide", "chapter", "other")],
             "priority_ids": ["chapter", "other"],
-            "delve": {"original_question": question, "counterarguments": False, "context": {}}}
+            "delve": {"counterarguments": False, "context": {}}}
 
 
 def simulate(monkeypatch, result, *answers):
@@ -146,6 +146,9 @@ def test_coverage_pass_cannot_append_a_second_chapter_summary(monkeypatch, finis
     answer = commentary.generate(result, emit=lambda p, m: streamed.append(p))
     original, supplement = sent
     before, after = [json.loads(p["messages"][1]["content"]) for p in sent]
+    assert before["question"] == after["question"] == result["question"]
+    assert "original_question" not in str(sent)
+    assert result["delve"]["original_question"] not in str(sent)
     assert before["must_discuss"] == [2, 3] and after["must_discuss"] == [3]
     assert after["excerpts"] == before["excerpts"]
     assert "starting_excerpt" in original["format"]["properties"]

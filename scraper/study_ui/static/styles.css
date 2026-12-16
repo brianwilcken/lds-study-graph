@@ -140,7 +140,15 @@ h1 {
 .history-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .history-entry + .history-entry { border-top: 1px solid var(--line); }
 .history-entry > :last-child { margin-right: 20px; }
-.history-entry > a { text-decoration: none; }
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.history-actions a { text-decoration: none; }
+#delete-question-dialog { width: min(480px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+#delete-question-title {
+  margin: 14px 0; padding: 10px 14px; background: var(--green-soft); border-radius: 6px;
+  max-height: 18vh; overflow: auto; white-space: pre-wrap; font: 17px/1.4 var(--serif);
+}
+#delete-question-impact ul { margin: 0; padding-left: 22px; }
+#delete-question-dialog .dialog-actions { gap: 8px; flex-wrap: wrap; }
 .saved-back { display: inline-block; margin-bottom: 16px; color: var(--green); }
 #saved-message { margin-bottom: 16px; color: var(--muted); }
 #saved-heading { font-size: clamp(28px, 3vw, 42px); outline: none; }
