@@ -62,6 +62,12 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .brand-mark::after { transform: rotate(28deg); }
 
 .navigation { margin: 35px 0 33px; display: grid; gap: 5px; }
+#new-ask {
+  display: flex; align-items: center; gap: 11px; padding: 6px 12px; min-height: 38px;
+  background: transparent; color: #eef6ef; border: 1px solid #729688; border-radius: 7px; font-weight: 600;
+}
+#new-ask span { width: 16px; font-size: 20px; line-height: 1; }
+#new-ask:hover { background: #214538; border-color: #dcead7; }
 .nav-link {
   display: flex; align-items: center; gap: 11px; padding: 10px 13px;
   min-height: 43px; border-radius: 7px; color: #c9d9d0; text-decoration: none; font-weight: 600;

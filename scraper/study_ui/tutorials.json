@@ -110,7 +110,7 @@
         "state": "index",
         "target": "#history-list [data-session=\"alma\"]",
         "title": "Return to your research",
-        "text": "In your own workspace, Ask saves your question and results here. Open an answer to revisit its citations and branches."
+        "text": "Open a saved answer to revisit its citations and branches. Choose New Ask in the navigation to start fresh with the same search settings. Your earlier questions stay in History."
       },
       {
         "id": "library",

@@ -7,8 +7,83 @@ from threading import Event
 
 import pytest
 
-from scraper.study_ui import delve_run, research, tutorials
+from scraper.study_ui import commentary, delve_run, research, retrieval, tutorials
 from test_study_auth import PASSWORD, workspace
+
+
+@pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")
+def test_new_ask_keeps_running_answer_in_history(workspace, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    finish_first = Event()
+
+    def lookup(question, collections, expand):
+        passage = {"id": "one", "title": "Alma", "quote": question, "origin": "search"}
+        graph = {"nodes": [{"id": "alma", "label": "Alma", "kind": "entity"}], "edges": []}
+        return {"question": question, "graph_expanded": expand, "graph": graph,
+                "passages": [passage], "explanation": []}, []
+
+    def answer(result, model, **kwargs):
+        if result["question"] == "First question":
+            assert finish_first.wait(20)
+        return {"model": model, "explanation": [{"text": result["question"], "citations": ["one"]}]}
+
+    monkeypatch.setattr(retrieval, "lookup", lookup)
+    monkeypatch.setattr(commentary, "answer", answer)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv("PONDER_CHROMIUM"))
+        page = browser.new_page(viewport={"width": 355, "height": 780})
+        page.set_default_timeout(6000)
+        errors, loads = [], []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(workspace + "/login")
+            page.fill("#username", "reader")
+            page.fill("#password", PASSWORD)
+            page.click("#sign-in-form button")
+            page.click('button:has-text("Explore on my own")')
+            page.on("load", lambda: loads.append(page.url))
+            field = page.locator("#question")
+            fresh = page.get_by_role("button", name="New Ask", exact=True)
+            page.select_option("#ask-effort", "medium")
+            page.locator("#follow-other-sources").check(force=True)
+            model = page.input_value("#ask-model")
+            field.fill("First question")
+            page.click("#ask-button")
+            expect(page.locator("#ask-label")).to_have_text("Writing…")
+            fresh.click()
+            expect(field).to_be_focused()
+            expect(field).to_have_value("")
+            expect(page.locator("#explanation-card")).to_be_hidden()
+            expect(page.locator("#passages")).to_be_empty()
+            expect(page.locator("#ask-graph")).to_be_empty()
+            expect(page.locator("#ask-graph-empty")).to_be_visible()
+            expect(page.locator("#ask-effort")).to_have_value("medium")
+            expect(page.locator("#ask-model")).to_have_value(model)
+            expect(page.locator("#follow-other-sources")).to_be_checked()
+            field.fill("Second question")
+            page.click("#ask-button")
+            expect(page.locator("#explanation")).to_contain_text("Second question")
+            page.click("#history-nav")
+            statuses = page.locator("#history-list .history-status")
+            expect(statuses).to_have_text(["Complete", "In progress"])
+            finish_first.set()
+            expect(statuses).to_have_text(["Complete", "Complete"])
+            page.click('[data-view="ask"]')
+            page.click("#explanation a.citation")
+            assert page.url.endswith("#passage-one")
+            expect(page.locator("#explanation")).not_to_contain_text("First question")
+            fresh.click()
+            expect(field).to_be_focused()
+            assert page.url.endswith("#ask")
+            page.click("#history-nav")
+            expect(statuses).to_have_text(["Complete", "Complete"])
+            fresh.click()
+            expect(field).to_be_focused()
+            assert not loads and not errors
+        finally:
+            finish_first.set()
+            browser.close()
 
 
 @pytest.mark.skipif(os.getenv("PONDER_BROWSER_TESTS") != "1", reason="Opt-in Chromium test")

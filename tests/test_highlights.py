@@ -132,6 +132,10 @@ def test_selection_menu(workspace):
         expect(page.locator("#question")).to_have_value("patience")
         expect(page.locator("#ask-origin")).to_be_visible()
         page.fill("#question", "What is patience?")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.click("#new-ask")
+        expect(page.locator("#question")).to_have_value("What is patience?")
+        expect(page.locator("#ask-origin")).to_be_visible()
         with page.expect_request("**/api/search/stream") as submitted:
             page.click("#ask-button")
         payload = submitted.value.post_data_json
@@ -158,6 +162,15 @@ def test_selection_menu(workspace):
         page.click('#selection-actions [data-action="delve"]')
         expect(page.locator("#delve-quote")).to_have_text("patience")
         expect(page.locator("#delve-leads")).to_be_hidden()
+        page.keyboard.press("Escape")
+        select("#passage-first blockquote", "patience")
+        page.click('#selection-actions [data-action="ask"]')
+        expect(page.locator("#ask-origin")).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.click("#new-ask")
+        expect(page.locator("#question")).to_have_value("")
+        expect(page.locator("#ask-origin")).to_be_hidden()
+        expect(page.locator("#source-filters input[value='book-of-mormon']")).to_be_checked()
         assert not errors
         browser.close()
 

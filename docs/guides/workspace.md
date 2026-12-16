@@ -182,6 +182,14 @@ matches the Qdrant index. Qdrant combines the two
 rankings with reciprocal rank fusion. The workspace displays those matches
 before looking up connections in Neo4j.
 
+Choose **+ New Ask** from any workspace page to clear the question, highlighted
+text link, commentary, passages and graph. Your selected sources, graph options,
+effort and model stay in place. If you have an unsent draft, PONDER asks before
+discarding it. Choose **Ask** in the navigation to return to your draft.
+
+Earlier questions stay in **History**. If an Ask is still running when you
+start a new one, keep the tab open so it can finish saving its answer.
+
 For a specific scripture passage, use the book and chapter, for example
 **Zechariah chapter 8**, **3 Nephi 11:1–8** or **D&C 107:22–24**. Ask and
 Delve look up references in the current question within your checked sources.

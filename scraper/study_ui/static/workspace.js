@@ -7,6 +7,7 @@ let needsSources = false;
 let mode;
 let editorResult;
 let liveSession;
+let activeAsk;
 let selectedId;
 let explorationId;
 let collectionNames = {};
@@ -546,10 +547,17 @@ function clearDeletedQuestion(session) {
   if (liveSession !== session.session_id) return;
   const question = byId("question");
   if (question.value === session.question) question.value = "";
+  clearAskResults();
+}
+
+function clearAskResults() {
   liveSession = editorResult = selectedId = null;
   renderExplanation([], new Map());
-  for (const id of ["passages", "live-result-count", "graph-count", "graph-selection", "inspector-detail",
-                    "search-status", "exploration-notice"]) byId(id).replaceChildren();
+  for (const id of ["passages", "live-result-count", "graph-count", "editor-graph-count", "graph-selection",
+                    "search-status"]) byId(id).replaceChildren();
+  renderInspector();
+  showError("search-error");
+  showError("exploration-notice");
   for (const view of ["ask", "editor"]) {
     renderGraph(view, {nodes:[]});
     const empty = byId(view + "-graph-empty");
@@ -558,6 +566,31 @@ function clearDeletedQuestion(session) {
   }
   byId("passages-empty").hidden = false;
   byId("passages-empty").textContent = "Enter a question to find supporting passages.";
+}
+
+function newAsk() {
+  const field = byId("question");
+  const submitted = activeAsk?.question ?? editorResult?.question;
+  if (field.value.trim() && field.value.trim() !== submitted?.trim() &&
+      !window.confirm("Discard your unsent question and start a new Ask?")) return;
+  if (activeAsk) {
+    resetAskProgress();
+    highlightMessage("Your previous Ask is still running. Keep this tab open and check History for results.");
+  }
+  clearAskResults();
+  field.value = "";
+  field.dispatchEvent(new Event("input"));
+  function focusQuestion() {
+    field.focus({preventScroll:true});
+    field.scrollIntoView({block:"center"});
+  }
+  if (byId("ask-view").hidden) {
+    window.addEventListener("hashchange", focusQuestion, {once:true});
+    location.hash = "ask";
+  } else {
+    history.replaceState(history.state, "", "#ask");
+    focusQuestion();
+  }
 }
 
 let deletionPreview = 0;
@@ -1476,8 +1509,19 @@ async function stopExploration() {
   }
 }
 
+function resetAskProgress() {
+  activeAsk = explorationId = null;
+  byId("ask-worker-status").hidden = true;
+  byId("ask-worker-status").textContent = "";
+  byId("stop-exploration").hidden = true;
+  if (mode === "live") byId("explanation-title").textContent = "Commentary";
+  byId("ask-label").textContent = "Ask";
+  byId("ask-button").disabled = byId("source-filters").hidden;
+}
+
 async function submitSearch(event) {
   event.preventDefault();
+  if (activeAsk) return;
   showError("search-error");
   const selected = [...document.querySelectorAll("#source-filters input:checked")];
   const collections = selected.filter((input) => input.name === "collection").map((input) => input.value);
@@ -1487,6 +1531,8 @@ async function submitSearch(event) {
     return;
   }
   const button = byId("ask-button");
+  const ask = {question: byId("question").value};
+  activeAsk = ask;
   const workerStatus = byId("ask-worker-status");
   const stop = byId("stop-exploration");
   const graphNotice = byId("exploration-notice");
@@ -1502,7 +1548,7 @@ async function submitSearch(event) {
   let streamedParagraphs = 0;
   try {
     for await (const update of searchUpdates({
-      question: byId("question").value,
+      question: ask.question,
       origin: askOrigin || undefined,
       collections,
       document_ids,
@@ -1511,6 +1557,8 @@ async function submitSearch(event) {
       follow_other_sources: byId("expand-graph").checked && byId("follow-other-sources").checked,
       ...(byId("ask-model").value ? { model: byId("ask-model").value } : {}),
     })) {
+      // Keep reading a previous Ask so the server can finish saving it to History.
+      if (activeAsk !== ask) continue;
       if (update.type === "access_changed") {
         showError("search-error", update.notice);
         byId("search-status").textContent = update.notice;
@@ -1582,9 +1630,11 @@ async function submitSearch(event) {
         byId("search-status").textContent = update.notice || "Cited commentary ready.";
       }
     }
-    if (waitingForCommentary || !numbers) throw new Error("The search connection was interrupted.");
+    if (activeAsk === ask && (waitingForCommentary || !numbers)) throw new Error("The search connection was interrupted.");
   } catch (error) {
+    if (activeAsk !== ask) return;
     if (mode === "live" && [404, 409].includes(error.status)) await loadLiveSources();
+    if (activeAsk !== ask) return;
     if (waitingForCommentary) {
       const notice = "The connection was interrupted. Open History to review the saved results.";
       if (explorationId) showGraphEmpty("ask", editorResult);
@@ -1595,12 +1645,7 @@ async function submitSearch(event) {
       byId("search-status").textContent = "";
     }
   } finally {
-    workerStatus.hidden = true;
-    stop.hidden = true;
-    explorationId = null;
-    if (mode === "live") byId("explanation-title").textContent = "Commentary";
-    byId("ask-label").textContent = "Ask";
-    button.disabled = false;
+    if (activeAsk === ask) resetAskProgress();
     if (location.hash === "#history") loadHistory();
   }
 }
@@ -1652,7 +1697,7 @@ function renderSources(workspace) {
   const previous = new Map([...filters.querySelectorAll("input")].map((input) => [input.value, input.checked]));
   filters.replaceChildren();
   filters.hidden = !sources.length && !documents.length;
-  byId("ask-button").disabled = filters.hidden || byId("ask-label").textContent === "Searching…";
+  byId("ask-button").disabled = filters.hidden || Boolean(activeAsk);
   const notice = byId("source-notice");
   notice.textContent = workspace.collections_notice || (filters.hidden ? "No sources are ready to search yet." : "");
   notice.hidden = !notice.textContent;
@@ -1778,6 +1823,8 @@ async function start() {
     byId("library-nav").hidden = isSample;
     byId("rename-import-form").addEventListener("submit", saveImportTitle);
     if (!isSample) {
+      byId("new-ask").hidden = false;
+      byId("new-ask").addEventListener("click", newAsk);
       byId("library-files").accept = byId("import-files").accept;
       bindFileDrop("library", uploadPersonal);
       byId("library-url-form").addEventListener("submit", submitImportUrl);
@@ -1822,4 +1869,5 @@ async function start() {
   }
 }
 
-if (!demonstration) start();
+if (demonstration) byId("new-ask").hidden = false;
+else start();
