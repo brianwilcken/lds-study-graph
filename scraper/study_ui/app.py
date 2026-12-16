@@ -139,6 +139,11 @@ def workspace() -> FileResponse:
     return FileResponse(_STATIC / "index.html")
 
 
+@app.api_route("/about", methods=["GET", "HEAD"], include_in_schema=False)
+def about_page() -> FileResponse:
+    return FileResponse(_STATIC / "about.html")
+
+
 @app.get("/login", include_in_schema=False)
 def login_page(request: Request) -> Response:
     if request.state.user:

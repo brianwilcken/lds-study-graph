@@ -9,7 +9,7 @@ Latter-day Saint scripture, general conference talks, and Church history.
 Search across collections, read passages in context, and trace a claim
 back to the evidence behind it.
 
-[Documentation](docs/README.md) · [Workspace](docs/guides/workspace.md) ·
+[About PONDER](https://ponder-research.org/about) · [Documentation](docs/README.md) · [Workspace](docs/guides/workspace.md) ·
 [Operations](docs/README.md#operations) · [Delve research](docs/README.md#delve)
 
 ## The PONDER research method
@@ -83,3 +83,5 @@ and analyze talks from the command line, start with the
 - `scripts/` — Cluster management and evaluation tools
 - `tests/` — Unit tests
 - [`docs/`](docs/README.md) — Guides, runbooks, retrieval evaluations, and research
+
+PONDER Restoration Studies © 2026 Brian M. Wilcken. Rights to source materials remain with their respective owners.

@@ -60,6 +60,36 @@ def login(client, base, username, password=PASSWORD, headers=WRITE):
                        headers=headers, timeout=3)
 
 
+def test_public_about_and_attribution(workspace):
+    with requests.Session() as browser:
+        def page(path):
+            response = browser.get(workspace + path, allow_redirects=False, timeout=3)
+            assert response.status_code == 200
+            assert "© 2026 Brian M. Wilcken" in response.text
+            return response.text
+
+        for path in ("/login", "/register"):
+            content = page(path)
+            assert 'href="/about"' in content
+            assert "An independent, noncommercial research initiative dedicated to advancing Restoration scholarship." in content
+        about = page("/about")
+        assert "Research Purpose and Independence" in about
+        assert "noncommercial research initiative developed exclusively" in about
+        assert "neither affiliated with nor endorsed by" in about
+        assert "copyrights, licensing agreements" in about
+        assert 'href="mailto:bmwinutah@gmail.com"' in about
+        assert 'src="/assets/brian-wilcken.jpg"' in about
+        photo = browser.get(workspace + "/assets/brian-wilcken.jpg", timeout=3)
+        assert photo.status_code == 200 and photo.headers["Content-Type"] == "image/jpeg"
+        assert photo.content.startswith(b"\xff\xd8")
+        assert browser.head(workspace + "/about", timeout=3).status_code == 200
+        for path in ("/assets/index.html", "/assets/workspace.js", "/api/research"):
+            assert browser.get(workspace + path, timeout=3).status_code == 401
+        assert login(browser, workspace, "Reader").status_code == 204
+        assert 'href="/about"' in page("/")
+        assert page("/about") == about
+
+
 def test_http_permissions_for_anonymous_normal_and_elevated(workspace):
     with requests.Session() as browser:
         landing = browser.get(workspace, allow_redirects=False, timeout=3)

@@ -33,7 +33,7 @@ LOGIN_WINDOW = 300
 LOGIN_LIMITS = (8, 100)
 LOGIN_SLOTS = BoundedSemaphore(2)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
-LOGIN_ASSETS = {"/assets/login.js", "/assets/register.js", "/assets/styles.css"}
+PUBLIC_ASSETS = {"/assets/login.js", "/assets/register.js", "/assets/styles.css", "/assets/brian-wilcken.jpg"}
 NORMAL_PATHS = {"/", "/api/workspace", "/api/search", "/api/search/stream", "/api/search/stop", "/api/auth/logout",
                 "/api/tutorials"}
 
@@ -189,10 +189,10 @@ async def authorize(request: Request, call_next):
         if not read or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host):
             return JSONResponse({"detail": "Use HTTPS to access PONDER."}, status_code=403)
         return RedirectResponse(str(request.url.replace(scheme="https", netloc=host)), status_code=308)
-    if read and path in LOGIN_ASSETS:
+    if read and path in PUBLIC_ASSETS:
         return await call_next(request)
 
-    login_page = read and path in ("/login", "/register")
+    public_page = read and path in ("/login", "/register", "/about")
     login_api = request.method == "POST" and path in ("/api/auth/login", "/api/auth/register")
     secure = secure_cookie(request)
     cookie = SECURE_COOKIE if secure else COOKIE
@@ -200,11 +200,11 @@ async def authorize(request: Request, call_next):
     request.state.secure_cookie = secure
     user = await run_in_threadpool(session_user, request.cookies.get(cookie))
     request.state.user = user
-    if not user and not (login_page or login_api):
+    if not user and not (public_page or login_api):
         response = (RedirectResponse("/login", status_code=303) if read and path == "/"
                     else JSONResponse({"detail": "Sign in to continue."}, status_code=401))
     elif user and user["role"] != "elevated" and not (
-        path in NORMAL_PATHS or path.startswith("/assets/") or login_page or login_api
+        path in NORMAL_PATHS or path.startswith("/assets/") or public_page or login_api
         or ((read or request.method == "POST") and re.fullmatch(r"/api/peer(?:/[a-z-]+)?", path))
         or (read and re.fullmatch(r"/api/library(?:/[0-9a-f]{32}(?:/(?:source|grants))?)?", path))
         or (request.method == "POST" and re.fullmatch(r"/api/library(?:/url|/[0-9a-f]{32}/(?:title|retry|delete|grants(?:/[0-9a-f]{32}/revoke)?))?", path))
