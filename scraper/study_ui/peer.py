@@ -267,7 +267,7 @@ def ordered(items):
 
 
 @router.post("/fork")
-def fork(data: Version, request: Request):
+def fork(data: Version, request: Request, include_items: bool = False):
     user = request.state.user
     with auth.connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -284,7 +284,7 @@ def fork(data: Version, request: Request):
             key, _ = store.install(db, sid, user, row, item, parent=parent)
             local[item["key"]] = key
             db.execute("INSERT INTO peer_links VALUES(?,?,?,?)", (sid, item["key"], key, row["id"]))
-        return {"session_id": sid}
+        return {"session_id": sid, "items": local} if include_items else {"session_id": sid}
 
 
 class Target(Input):

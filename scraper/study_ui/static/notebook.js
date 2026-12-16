@@ -117,6 +117,7 @@ function renderNotes(view) {
     link.href = branchLink(session.session_id, t.branch_id);
     item.append(link, element("p", [note.author, t.item_id, "Target version " + t.revision_id].filter(Boolean).join(" · "),
       "passage-meta"), bookAction("Edit note", () => editNote(view, t.label, undefined, note.versions[0])));
+    if (t.highlight) item.append(element("blockquote", t.highlight.text));
     for (const version of note.versions) {
       const row = reviewCheck("Supply this version once · " + new Date(version.created).toLocaleString() +
         " · " + version.version_id.slice(0, 8), selected.has(version.version_id));
@@ -159,7 +160,10 @@ function renderPins(view) {
     "Choose Pin passage on a saved quotation to keep it here across branches."));
   for (const entry of data.pins) {
     const box = wording(entry.passage);
-    if (entry.available) box.append(sourceLink(entry.passage));
+    if (entry.available) {
+      selectable(box.querySelector("blockquote"), view.session, {kind:"pin", pin_id:entry.pin_id});
+      box.append(sourceLink(entry.passage));
+    }
     else box.append(element("strong", "Saved quotation only · unavailable for new model use"));
     const paths = element("div", "", "pin-paths");
     renderPaths(paths, entry.paths, view.session.session_id);
@@ -174,7 +178,7 @@ function renderPins(view) {
   }
 }
 
-function renderEvidence(box, inputs) {
+function renderEvidence(box, inputs, owner, synthesisId) {
   const refs = new Map();
   const count = inputs.evidence.length;
   box.append(element("h3", "Evidence · " + count + (count === 1 ? " distinct passage" : " distinct passages")));
@@ -182,12 +186,16 @@ function renderEvidence(box, inputs) {
     box.append(element("p", (index + 1) + ". " + (s.branch_id ? "Branch " + s.branch_id.slice(0, 8) : "Original Ask") +
       " · version " + s.revision_id + (s.head !== s.revision_id ? " · earlier version" : ""), "passage-meta"));
   }
-  for (const row of inputs.evidence) {
+  for (const [index, row] of inputs.evidence.entries()) {
     const p = row.passage;
     const detail = reviewSection(box, "[" + row.number + "] " + p.title + (row.pin_id ? " · Pinned" : "") +
       " · " + row.paths.length + (row.paths.length === 1 ? " path" : " paths"));
     detail.dataset.evidence = row.number;
-    detail.append(wording(p));
+    const quote = wording(p);
+    if (!p.access_revoked && !p.source_deleted) {
+      selectable(quote.querySelector("blockquote"), owner, {kind:"evidence", index, synthesis_id:synthesisId});
+    }
+    detail.append(quote);
     if (p.url) detail.append(sourceLink(p));
     renderPaths(detail, row.paths);
     refs.set(row.number, {detail, title: p.title});
@@ -297,9 +305,10 @@ function composeSynthesis(view, previous) {
   return {branches, checks, question, showPreview};
 }
 
-function showFindings(box, findings, refs) {
-  for (const f of findings) {
+function showFindings(box, findings, refs, owner, synthesisId) {
+  for (const [index, f] of findings.entries()) {
     const line = element("p", f.text + " ", "book-finding");
+    selectable(line, owner, {kind:"finding", index, synthesis_id:synthesisId}, f.text);
     box.append(element("strong", f.kind[0].toUpperCase() + f.kind.slice(1)), line);
     for (const n of f.citations) {
       const ref = refs.get(n);
@@ -337,8 +346,9 @@ function renderSynthesis(view, box, saved) {
     box.append(element("p", "Batch " + b.batch + " · " + b.error, "manual-status"));
   }
   const evidence = element("div");
-  const refs = renderEvidence(evidence, inputs);
-  showFindings(box, output.findings, refs);
+  const owner = ["complete", "partial"].includes(status) && view.session;
+  const refs = renderEvidence(evidence, inputs, owner, saved.version_id);
+  showFindings(box, output.findings, refs, owner, saved.version_id);
   const decisions = element("div", "", "pin-review");
   if (output.pins.length) {
     decisions.append(element("h3", "Pin review"));

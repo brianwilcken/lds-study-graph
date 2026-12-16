@@ -6,23 +6,24 @@
   <meta name="theme-color" content="#16372d">
   <meta name="description" content="PONDER Restoration Studies is an independent research workspace for Latter-day Saint scripture, general conference talks, and Church history.">
   <title>PONDER Restoration Studies</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=notebook1">
+  <link rel="stylesheet" href="/assets/styles.css?v=highlights1">
   <link rel="stylesheet" href="/assets/tutorials.css?v=tour3">
   <link rel="stylesheet" href="/assets/peer.css?v=peer1">
   <link rel="stylesheet" href="/assets/authority.css?v=hp2">
   <link rel="stylesheet" href="/assets/publication.css?v=pub1">
   <script defer src="/assets/vendor/cytoscape.min.js"></script>
   <script defer src="/assets/run-record.js?v=citations1"></script>
-  <script defer src="/assets/delve.js?v=citations1"></script>
-  <script defer src="/assets/combined.js?v=tour2"></script>
-  <script defer src="/assets/revision.js?v=citations1"></script>
-  <script defer src="/assets/notebook.js?v=citations1"></script>
+  <script defer src="/assets/delve.js?v=highlights1"></script>
+  <script defer src="/assets/combined.js?v=highlights2"></script>
+  <script defer src="/assets/revision.js?v=highlights1"></script>
+  <script defer src="/assets/notebook.js?v=highlights2"></script>
   <script defer src="/assets/access-requests.js"></script>
   <script defer src="/assets/tutorials.js?v=pub1"></script>
-  <script defer src="/assets/peer.js?v=citations1"></script>
+  <script defer src="/assets/peer.js?v=highlights1"></script>
   <script defer src="/assets/authority.js?v=citations1"></script>
   <script defer src="/assets/publication.js?v=citations1"></script>
-  <script defer src="/assets/workspace.js?v=citations1"></script>
+  <script defer src="/assets/highlights.js?v=2"></script>
+  <script defer src="/assets/workspace.js?v=highlights1"></script>
 </head>
 <body>
   <div class="shell">
@@ -114,6 +115,7 @@
           <div id="saved-content" hidden>
             <header class="page-heading">
               <h1 id="saved-heading" tabindex="-1"></h1>
+              <div id="saved-origin" hidden></div>
               <p id="saved-meta"></p>
               <button id="saved-refresh" type="button" class="button quiet compact" hidden>Refresh progress</button>
               <button id="saved-jump" type="button" class="button quiet compact">Jump to saved connections ↓</button>
@@ -206,6 +208,7 @@
 
           <form id="ask-form" class="composer">
             <label for="question" class="sr-only">Your question</label>
+            <div id="ask-origin" class="dialog-note" hidden></div>
             <textarea id="question" name="question" rows="2" maxlength="1200" required
               placeholder="Ask about a passage, a teaching, or a connection"></textarea>
             <div class="composer-options">
@@ -433,6 +436,25 @@
       </div>
     </section>
   </dialog>
+  <div id="selection-actions" role="group" aria-label="Selected text" hidden>
+    <button type="button" data-action="ask">Ask</button>
+    <button type="button" data-action="delve">Delve</button>
+    <button type="button" data-action="note">Add note</button>
+    <button type="button" data-action="pin">Pin selection</button>
+  </div>
+  <div id="selection-message" role="status" hidden></div>
+  <dialog id="highlight-note" aria-labelledby="highlight-note-title">
+    <form>
+      <h2 id="highlight-note-title">Add a private note</h2>
+      <blockquote></blockquote>
+      <label>Your note<textarea required maxlength="20000" rows="5"></textarea></label>
+      <p role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button quiet">Cancel</button>
+        <button type="submit" class="button primary">Save note</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="delve-dialog" aria-labelledby="delve-heading">
     <div class="dialog-heading">
       <h2 id="delve-heading">Start a Delve</h2>
@@ -440,6 +462,7 @@
     </div>
     <p class="dialog-note" id="delve-title"></p>
     <blockquote id="delve-quote"></blockquote>
+    <div id="delve-leads" hidden></div>
     <div id="delve-inherited"></div>
     <form id="delve-form">
       <div id="delve-follow-up">

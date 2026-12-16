@@ -62,8 +62,9 @@ async def investigate(snapshot, branch, user, scope, control, checkpoint, *, wri
         ready = set()
         if scope.collections or scope.graph_collections or start.get("collection", "personal") != "personal":
             ready = await control.lookup(asyncio.to_thread(retrieval.ready_collections), deadline, set())
-        if start.get("kind") in ("entity", "relationship"):
-            review = delve_graph.GraphReview(snapshot, branch, scope, ready, control, deadline)
+        if start.get("kind") in ("entity", "relationship", "commentary"):
+            cls = delve_graph.CommentaryReview if start["kind"] == "commentary" else delve_graph.GraphReview
+            review = cls(snapshot, branch, scope, ready, control, deadline)
             record = {"revision_id": branch["revision_id"], "input_version": audit.version(start),
                       "started_at": started_at, "operations": [], "context_available": True}
             models = await control.lookup(asyncio.to_thread(ask_workers.commentary_models,

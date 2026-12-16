@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from scraper.study_ui import audit, auth, branches, combined, evidence_review, locations, review, versions
+from scraper.study_ui import audit, auth, branches, combined, evidence_review, highlights, locations, review, versions
 
 router = APIRouter(prefix="/api/research/{session_id}/notebook")
 
@@ -39,6 +39,7 @@ def initialize(db):
 
 
 class Target(review.Edit):
+    highlight: highlights.Highlight | None = None
     kind: Literal["passage", "entity", "relationship", "branch"]
     item_id: str | None = None
 
@@ -80,8 +81,14 @@ def save_note(session_id: str, request: Request, data: Note):
         db.execute("BEGIN IMMEDIATE")
         tree = branches.tree(db, session_id, user["username"])
         if t := data.target:
-            state = review.load(db, session_id, t.branch_id, user, t.revision_id)
-            target = t.model_dump() | {"label": target_label(db, state, t)}
+            state = review.load(db, session_id, t.branch_id, user, t.revision_id, displayed=bool(t.highlight))
+            target = t.model_dump(exclude={"highlight"}) | {"label": target_label(db, state, t)}
+            if t.highlight:
+                if t.kind != "branch":
+                    raise HTTPException(422, "Choose a single note target.")
+                p, _ = highlights.resolve(db, state, user, t.highlight)
+                target.update(highlight=t.highlight.model_dump(exclude_defaults=True),
+                              label=p["title"] if p else "Commentary")
             nid = uuid4().hex
             db.execute("INSERT INTO research_notes VALUES(?,?,?,?,?)",
                        (nid, session_id, t.branch_id or "", user["username"], json.dumps(target)))
@@ -211,7 +218,8 @@ def pins(db, sid, user, tree):
 
 
 class Pin(review.Edit):
-    passage_id: str
+    passage_id: str | None = None
+    highlight: highlights.Highlight | None = None
 
 
 @router.post("/pin")
@@ -221,14 +229,24 @@ def pin(session_id: str, request: Request, data: Pin):
         db.execute("BEGIN IMMEDIATE")
         tree = branches.tree(db, session_id, user["username"])
         state = review.load(db, session_id, data.branch_id, user, data.revision_id)
-        p = passage(db, state, data.passage_id)
+        if data.highlight:
+            if data.passage_id:
+                raise HTTPException(422, "Choose a single pin target.")
+            p, _ = highlights.resolve(db, state, user, data.highlight)
+            if not p:
+                raise HTTPException(422, "Only source text can be pinned as evidence.")
+        elif data.passage_id:
+            p = passage(db, state, data.passage_id)
+        else:
+            raise HTTPException(422, "Choose a passage or a selection.")
         if not p or not available(p, user):
             raise HTTPException(404, "Inspect an accessible quotation before pinning it.")
         key = combined._identity(p)
-        steps = routes(state).get(data.passage_id)
+        pid = (data.highlight.passage_id or p["id"]) if data.highlight else data.passage_id
+        steps = routes(state).get(pid)
         if not steps:
-            steps = evidence_review.candidates(state)[0].get(data.passage_id, {}).get("routes") or [{"route": "inherited"}]
-        route = path(state, data.passage_id, trails(tree)[data.branch_id], steps)
+            steps = evidence_review.candidates(state)[0].get(pid, {}).get("routes") or [{"route": "inherited"}]
+        route = path(state, pid, trails(tree)[data.branch_id], steps)
         db.execute("""INSERT INTO research_pins VALUES(?,?,?,?,?,?) ON CONFLICT(session_id,identity) DO NOTHING""",
                    (uuid4().hex, session_id, key, audit.now(), json.dumps(p), json.dumps([route])))
         return dict(db.execute("SELECT pin_id FROM research_pins WHERE session_id=? AND identity=?",

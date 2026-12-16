@@ -52,7 +52,7 @@
         "state": "results",
         "target": "#explanation p:has(a[href=\"#passage-{seed}\"])",
         "title": "Check the interpretation",
-        "text": "This paragraph is model commentary. Select the highlighted citation to see the words behind the claim, or choose Show me.",
+        "text": "Select the citation or choose Show me. In live research, highlight a claim and choose Delve to search its wording. All citations in that paragraph appear as leads.",
         "action": "a[href=\"#passage-{seed}\"]"
       },
       {
@@ -61,7 +61,7 @@
         "state": "context",
         "target": "#passage-{seed} .context-reader",
         "title": "Read in context",
-        "text": "Read verse 34 and the verses on either side. What have the listeners actually experienced? Scroll within the passage to compare them."
+        "text": "Compare verse 34 with the surrounding verses. In live research, highlight a phrase to start an editable Ask, Delve from those exact words, add a private note or pin the quotation."
       },
       {
         "id": "faith",
@@ -135,7 +135,7 @@
         "state": "results",
         "target": "#explanation p:has(a[href=\"#passage-{seed}\"])",
         "title": "Check the interpretation",
-        "text": "This paragraph is model commentary. Select the highlighted citation to see the words behind the claim, or choose Show me.",
+        "text": "Select the citation or choose Show me. In live research, highlight a claim and choose Delve to search its wording. All citations in that paragraph appear as leads.",
         "action": "a[href=\"#passage-{seed}\"]"
       },
       {
@@ -144,7 +144,7 @@
         "state": "context",
         "target": "#passage-{seed} .context-reader",
         "title": "Read in context",
-        "text": "Read verse 34 and the verses on either side. What have the listeners actually experienced? Scroll within the passage to compare them."
+        "text": "Compare verse 34 with the surrounding verses. In live research, highlight a phrase to start an editable Ask, Delve from those exact words, add a private note or pin the quotation."
       },
       {
         "id": "follow-up",

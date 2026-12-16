@@ -98,9 +98,16 @@ function versionView(version, other, current) {
     }
   }
   const compare = other && (other.commentary.selection || other.included);
+  function versionQuote(pid) {
+    const p = lookup.get(pid);
+    const item = wording(p);
+    if (p && !p.access_revoked && !p.source_deleted) selectable(item.querySelector("blockquote"), version.owner,
+      {kind:"passage", passage_id:pid, historical:true});
+    return item;
+  }
   const evidence = reviewSection(box, "Evidence used · " + ids.length);
   for (const pid of ids) {
-    const item = wording(lookup.get(pid));
+    const item = versionQuote(pid);
     if (compare && !compare.includes(pid)) item.prepend(element("strong", "Only in this selection", "manual-status"));
     evidence.append(item);
   }
@@ -109,11 +116,12 @@ function versionView(version, other, current) {
   for (const item of answer.paragraphs || []) {
     const line = element("p", item.text);
     line.tabIndex = -1;
+    selectable(line, version.owner, {kind:"commentary", index:paragraphs.length, historical:true}, item.text);
     paragraphs.push(line);
     const source = element("div");
     for (const id of item.citations) {
       const button = element("button", String(answer.evidence_ids.indexOf(id) + 1), "citation");
-      button.onclick = () => source.replaceChildren(wording(lookup.get(id)));
+      button.onclick = () => source.replaceChildren(versionQuote(id));
       line.append(citationTooltip(button, lookup.get(id)?.title));
     }
     box.append(line, source);
@@ -158,13 +166,19 @@ function reviewSelection(panel, session, data, passages, path, query, save) {
     async function inspect(window) {
       const result = await request(path + "/inspect?" + query({passage_id: pid, revision_id: session.revision_id, window}));
       input.disabled = false;
-      detail.replaceChildren(wording(result.passage));
+      const quote = wording(result.passage);
+      selectablePassage(quote.querySelector("blockquote"), session, result.passage);
+      detail.replaceChildren(quote);
       if (result.context) {
         const c = result.context;
+        const piece = row => selectable(element("blockquote", row.text), session,
+          {kind:"context", passage_id:pid, window, chunk_id:row.chunk_id});
         const text = element("blockquote");
-        text.append([...c.before.map(x => x.text), c.text.slice(0, c.start)].join("\n"),
-          element("mark", c.text.slice(c.start, c.end)), [c.text.slice(c.end), ...c.after.map(x => x.text)].join("\n"));
-        detail.replaceChildren(text);
+        const chars = Array.from(c.text);
+        text.replaceChildren(chars.slice(0, c.start).join(""), element("mark", chars.slice(c.start, c.end).join("")),
+          chars.slice(c.end).join(""));
+        selectable(text, session, {kind:"context", passage_id:pid, window, chunk_id:c.source.chunk_id});
+        detail.replaceChildren(...c.before.map(piece), text, ...c.after.map(piece));
       }
       if (!demonstration) passageTools(detail, session, result.passage);
     }
@@ -374,7 +388,11 @@ async function renderRevisions(session, current) {
   const query = (params, bid = branch) => new URLSearchParams(bid ? {...params, branch_id: bid} : params);
   const post = (action, body) => request(path + "/" + action,
     {branch_id: branch, revision_id: session.revision_id, ...body});
-  const fetchVersion = (id, bid = branch) => request(path + "/version?" + query({version_id: id}, bid));
+  async function fetchVersion(id, bid = branch) {
+    const v = await request(path + "/version?" + query({version_id: id}, bid));
+    v.owner = {...session, ...v, branch_id:bid, result:{passages:v.passages}};
+    return v;
+  }
   const message = element("p", "", "dialog-note");
   message.setAttribute("role", "status");
   message.id = "review-message";

@@ -4,8 +4,9 @@ import asyncio
 from time import monotonic
 
 import requests
+from fastapi import HTTPException
 
-from scraper.study_ui import audit, delve_review, delve_search, document_access, locations, retrieval
+from scraper.study_ui import audit, delve_review, delve_search, document_access, locations, retrieval, source_catalog
 
 
 def focus(start):
@@ -65,7 +66,9 @@ class GraphReview(delve_review.Review):
     async def search(self, snapshot, user, scope, ready, record, selected):
         """Bound the fan-out and total depth, preserving the input of each route."""
         depth = self.limits["semantic_depth"]
-        if self.claim:
+        if self.start["kind"] == "commentary":
+            queries = [("claim", "highlight", self.start["quote"], {})]
+        elif self.claim:
             queries = [("claim", self.start["edge_id"], self.start["title"], {})]
         else:
             queries = []
@@ -220,3 +223,51 @@ class GraphReview(delve_review.Review):
         record["focus"] = self.focus
         if not record["included"]:
             record.setdefault("notice", "No qualifying excerpts were found. The graph is an investigative lead.")
+
+
+class CommentaryReview(GraphReview):
+    """Investigate a claim without ever turning the generated wording into evidence."""
+
+    def initialize(self):
+        self.focus = {"kind": "commentary", "claim": self.start["quote"]}
+        self.claim = False
+        self.enabled = bool(self.graph.collections or self.graph.documents)
+        self.roots = {}
+
+    async def explore(self, snapshot, user, scope, ready, record):
+        # A cited passage competes for inclusion like any other candidate.
+        collections = scope.collections + scope.graph_collections
+        for rank, lead in enumerate(self.start["citations"], 1):
+            pid = lead["passage_id"]
+            p = self.known.get(pid)
+            if not p:
+                continue
+            if p["collection"] == "personal":
+                doc = (scope.documents | scope.graph_documents).get(p["source"].get("document_id"))
+                if not doc or doc["revision"] != p["source"].get("source_revision"):
+                    continue
+            elif source_catalog.source_key(p["collection"], p["source"].get("document_id")) not in collections:
+                if not (p["collection"] == "imported" and "imported" in collections):
+                    continue
+            try:
+                locations.selection(snapshot["result"], user, pid)
+            except HTTPException:
+                continue
+            self._add(p, {"route": "citation", "rank": rank, "via": "highlight"})
+        await self.control.lookup(self.search(snapshot, user, scope, ready, record, []), self.deadline, None)
+        if not record["operations"]:
+            self.partial = True
+            record["error"] = self.control.reason(self.deadline) or "unavailable"
+        await self.assess(1, [], self.limits["graph_hops"] > 0)
+        frontier = await self.map_matches(record)
+        for hop in range(1, self.limits["graph_hops"] + 1):
+            if not frontier or not self.active():
+                break
+            edges = await self.follow(hop, frontier, record)
+            await self.assess(hop, edges, hop < self.limits["graph_hops"])
+            frontier = self.connect()
+        if self.active():
+            await self.assess(len(self.hops) or 1, [], False)
+            self.connect()
+        if not any(item["decision"] == "retained" for item in self.decisions.values()):
+            record["notice"] = "No qualifying evidence was found for this highlighted claim."

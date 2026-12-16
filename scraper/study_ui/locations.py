@@ -72,7 +72,7 @@ def _conference_context(left, right, direction):
     return text[:-overlap] if direction < 0 else text[overlap:]
 
 
-def _neighbors(anchor, window):
+def _neighbors(anchor, window, *, include_payload=False):
     order = anchor.get("passage_order")
     owner = "talk_id" if anchor["collection"] == "general-conference" else "document_id"
     if not window or anchor.get("section_archived") or not anchor.get(owner) or type(order) is not int:
@@ -110,6 +110,8 @@ def _neighbors(anchor, window):
             row = positions.get(order + direction * distance)
             if not row or not (piece := _context_piece(row, inner, direction)):
                 break
+            if include_payload:
+                piece["_payload"] = row
             rows.append(piece)
             inner = row
         return rows
@@ -159,7 +161,7 @@ def selection(result, user, passage_id, edge_id=None):
     return passage, source, quote
 
 
-def resolve(result, user, passage_id, edge_id=None, *, window=0):
+def resolve(result, user, passage_id, edge_id=None, *, window=0, include_payload=False):
     passage, source, quote = selection(result, user, passage_id, edge_id)
     collection, chunk = passage["collection"], source["chunk_id"]
     talk = collection == "general-conference"
@@ -183,7 +185,7 @@ def resolve(result, user, passage_id, edge_id=None, *, window=0):
     start, end = start - base, end - base
     if not 0 <= start < end <= len(payload["text"]) or payload["text"][start:end] != quote:
         raise _unavailable()
-    before, after = _neighbors(payload, window)
+    before, after = _neighbors(payload, window, include_payload=include_payload)
     if window:
         _authorize(user, collection, source)
     return {"passage_id": identifier, "source": retrieval._source(payload), "text": payload["text"],

@@ -41,7 +41,7 @@ def prepare_answer(state, answer):
     answer.setdefault("revision_id", state["revision_id"])
 
 
-def load(db, sid, bid, user, vid=None):
+def load(db, sid, bid, user, vid=None, *, displayed=False):
     owner = user["username"]
     if bid:
         snapshot, branch = branches.load(db, sid, bid, owner)
@@ -56,7 +56,7 @@ def load(db, sid, bid, user, vid=None):
     if bid:
         state.pop("evidence_changed", None)
         # A pending or search-only branch is displaying its parent's answer.
-        if state.get("search", {}).get("mode") != "delve":
+        if not displayed and state.get("search", {}).get("mode") != "delve":
             state["commentary"] = None
     if answer := state.get("commentary"):
         prepare_answer(state, answer)
@@ -202,6 +202,7 @@ def version(session_id: str, request: Request, version_id: str, branch_id: str |
     extra = differences.get("lost", []) + differences.get("added", [])
     return {"revision_id": version_id, "question": state["question"], "commentary": answer,
             "diff": state.get("diff"), "status": state["status"],
+            "settings": state["settings"], "model": state["model"], "retrieval": state.get("retrieval"),
             "included": state["included"], "manual": state["manual"],
             "passages": passages(state, dict.fromkeys(state["included"] + answer.get("selection", [])
                                                       + answer.get("evidence_ids", []) + extra))}

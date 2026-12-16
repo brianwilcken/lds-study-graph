@@ -38,7 +38,10 @@ def authorized_scope(snapshot, start, user, *, graph=False):
     # Allow its own local lookup without adding graph sources to the corpus.
     settings = snapshot["settings"]
     owner = user["username"]
-    if start.get("kind") in ("entity", "relationship"):
+    if start.get("kind") == "commentary":
+        if not graph:
+            raise HTTPException(422, "Use Run Delve to investigate a highlighted claim.")
+    elif start.get("kind") in ("entity", "relationship"):
         if not graph:
             raise HTTPException(422, "Use Run Delve for a graph starting point.")
         branches.check_graph_access(snapshot["result"], user, start)

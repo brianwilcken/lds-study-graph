@@ -222,6 +222,28 @@ remain available.
 See the [design and evaluation questions](../retrieval/agentic-retrieval.md) and the
 [pilot results and reproduction commands](../retrieval/evaluation.md).
 
+## Research highlighted text
+
+In live research, select words within one commentary paragraph or one supporting
+passage. This works in Ask, History, Delve, the context reader, saved versions
+and final synthesis findings. Press **Tab** to focus the menu or **Escape**
+to dismiss it. Selecting text alone makes no request.
+
+- **Ask** copies the selection into an editable question. Review the sources
+  and effort, then submit to start a separate session. History retains a link
+  back to the original research unless you choose **Remove link** first.
+- **Delve** opens a preview. For a passage, check the exact quotation. For a
+  commentary claim, check the citation leads from the entire paragraph.
+  Delve searches the selected wording and evaluates eligible leads alongside
+  new results. A blank follow-up continues the parent question.
+- **Add note** saves your private observation with the selected words.
+- **Pin selection** saves just the selected source wording as evidence.
+  This option is unavailable on generated commentary and synthesis findings.
+
+On an invitation, confirm the private fork before continuing. The author's
+version stays unchanged. Access to a shared quotation alone does not grant
+access to additional source text.
+
 ## Private Ask history
 
 Every accepted live Ask submission saves a new private research session.

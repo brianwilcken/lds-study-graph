@@ -148,6 +148,9 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
   byId("delve-follow-up").hidden = editing;
   byId("delve-options").hidden = true;
   byId("delve-title").textContent = editing ? parent.question : passage.title;
+  const leads = byId("delve-leads");
+  leads.hidden = true;
+  leads.replaceChildren();
   byId("delve-quote").textContent = "";
   byId("delve-quote").hidden = editing || kind === "entity";
   byId("delve-inherited").textContent = "Loading the saved starting point…";
@@ -164,7 +167,23 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
     // Ask can still be streaming. Preview the server's saved evidence.
     const source = parent || await request(path + "/evidence");
     if (controller.signal.aborted) return;
-    if (kind) {
+    if (passage?.highlight) {
+      const h = passage.highlight;
+      byId("delve-quote").textContent = h.text;
+      if (["commentary", "finding"].includes(h.kind)) {
+        let citations;
+        if (h.kind === "finding") {
+          const saved = passage.saved;
+          citations = saved.output.findings[h.index].citations.map(n => saved.inputs.evidence.find(r => r.number === n)?.passage);
+        } else {
+          citations = source.commentary?.paragraphs[h.index]?.citations.map(id => source.result.passages.find(p => p.id === id));
+        }
+        if (!citations) throw new Error("Reopen this commentary in History and select the claim again.");
+        showCitationLeads(leads, citations);
+        leads.hidden = false;
+        byId("delve-note").textContent = "Delve will search for the highlighted claim and review eligible citations alongside new matches. Only source passages can serve as evidence.";
+      }
+    } else if (kind) {
       const items = kind === "entity" ? source.result.graph.nodes : source.result.graph.edges;
       const target = items.find(item => item.id === passage.id);
       if (!target) throw new Error("Reopen the saved graph to select this item.");
@@ -200,7 +219,7 @@ async function openDelve(sessionId, parent, passage, edgeId, readerWindow) {
           ? await request(path + "/branches/" + source.branch_id + "/settings",
             { revision_id: source.revision_id, ...settings })
           : await request(path + "/branches", {
-            parent_id: source.branch_id, parent_revision_id: source.revision_id,
+            highlight: passage.highlight, parent_id: source.branch_id, parent_revision_id: source.revision_id,
             entity_id: kind === "entity" ? passage.id : undefined, passage_id: kind ? undefined : passage.id,
             edge_id: kind === "relationship" ? passage.id : edgeId, follow_up: question.value.trim(), ...settings,
           });
@@ -387,7 +406,7 @@ function renderMatches(session, numbers) {
   if (!record) return matched;
   const local = record.operations.find(op => op.route === "local");
   const names = { reference: "Scripture reference", local: local?.scope?.window_chunks ? "Nearby passages" : "Same section",
-    corpus: "Selected sources", counterarguments: "Counterarguments", claim: "Claim", support: "Original wording" };
+    citation: "Citation lead", corpus: "Selected sources", counterarguments: "Counterarguments", claim: "Claim", support: "Original wording" };
   const outcomes = record.operations.map(op => {
     const result = op.outcome === "complete" ? String(op.count) : op.outcome === "partial" ? op.count + " of " + op.scope.requested : op.outcome === "timeout" ? "timed out" : "unavailable";
     const via = numbers.has(op.via) ? " from passage " + numbers.get(op.via) : "";
@@ -510,6 +529,28 @@ async function moveBranch(session, item, restore, button) {
   }
 }
 
+function showCitationLeads(box, citations, saved = false) {
+  box.append(element("strong", "Citation leads · " + citations.length));
+  if (!citations.length) return;
+  const list = element("ol");
+  for (const p of citations) {
+    const row = element("li");
+    if (saved && p.passage_id) {
+      const button = element("button", p.title, "button quiet compact");
+      button.onclick = () => {
+        const target = byId("saved-passage-" + p.passage_id);
+        if (target) {
+          target.focus();
+          target.scrollIntoView({block:"center"});
+        } else highlightMessage("This citation is unavailable.");
+      };
+      row.append(button);
+    } else row.textContent = p?.title || "Unresolved citation";
+    list.append(row);
+  }
+  box.append(list);
+}
+
 function renderBranch(session) {
   const card = byId("branch-start");
   const child = Boolean(session.branch_id);
@@ -535,20 +576,26 @@ function renderBranch(session) {
       " · source version " + session.credit.source_version.slice(0, 8)));
     return;
   }
-  if (start.kind) {
+  if (start.kind === "commentary") {
+    card.append(element("h2", "Highlighted claim"), element("blockquote", start.quote),
+      element("p", "This claim guides the search. Only source passages count as evidence.", "dialog-note"));
+    showCitationLeads(card, start.citations, true);
+  } else if (start.kind) {
     card.append(element("h2", start.kind === "entity" ? "Starting entity" : "Claim under investigation"),
       element("p", start.title));
     if (start.entity) {
       card.append(element("p", start.entity.type + " · " + start.entity.id.slice(7, 17), "count"));
     } else {
       for (const support of start.supports) {
-        card.append(element("p", support.title, "count"), element("blockquote", support.quote));
+        const p = session.result.passages.find(row => row.id === support.passage_id);
+        card.append(element("p", support.title, "count"),
+          selectablePassage(element("blockquote", support.quote), session, p, support.edge_id));
       }
       if (!start.supports.length) card.append(element("p", "No recorded support. This claim is an investigative lead."));
     }
   } else {
     card.append(element("h2", "Starting excerpt"), element("p", start.title, "count"),
-      element("blockquote", start.quote));
+      selectablePassage(element("blockquote", start.quote), session, passage, full ? null : start.edge_id));
     if (full) {
       const quote = card.querySelector("blockquote");
       quote.id = "saved-passage-" + passage.id;

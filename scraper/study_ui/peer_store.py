@@ -5,7 +5,9 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from scraper.study_ui import audit, branches, commentary, delve_settings, document_access, evidence_review, review, versions
+from scraper.study_ui import (
+    audit, branches, commentary, delve_settings, document_access, evidence_review, review, source_catalog, versions,
+)
 
 
 def initialize(db):
@@ -171,8 +173,10 @@ def materialize(db, user, item):
                 src["acquisition"] = grant | {"recipient": user["username"], "acquired_at": audit.now()}
         elif collection == "imported" and user["role"] != "elevated":
             p.update(access_revoked=True, quotation_only=True)
-        elif collection not in collections:
-            collections.append(collection)
+        else:
+            key = source_catalog.source_key(collection, src.get("document_id"))
+            if key not in collections:
+                collections.append(key)
     settings = {"model": item["model"], "effort": "low", "expand": False, "collections": collections,
                 "graph_collections": [], "documents": documents}
     return passages, settings
@@ -218,6 +222,7 @@ def install(db, sid, user, packet, item, local=None, parent=None):
         series = local[10:] if local else vid
         previous = export(db, sid, user, local)["version_id"] if local else None
         inputs = {"question": item["question"], "model": item["model"], "previous_id": previous,
+                  "source_settings": settings,
                   "evidence": [{"number": int(p["id"]), "passage": p, "paths": []} for p in passages],
                   "pins": [], "selections": [], "conflicts": [], "unavailable": [], "accepted": {}, "credit": credit}
         output = {"pins": [], "batches": [], "findings": [{"kind": p["finding"], "text": p["text"],

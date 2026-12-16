@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from scraper.study_ui import (
     access_requests, audit, auth, commentary, deletion, delve_settings, document_access, imports_api, library,
-    notebook, peer, research, retrieval, review, source_catalog, synthesis, tutorials,
+    highlights, notebook, peer, research, retrieval, review, source_catalog, synthesis, tutorials,
 )
 from scraper.study_ui.provenance import api as authority
 from scraper.study_ui.publication import api as publication
@@ -73,6 +73,7 @@ app.include_router(tutorials.router)
 
 
 class SearchRequest(BaseModel):
+    origin: highlights.Origin | None = None
     question: str = Field(min_length=1, max_length=1200)
     collections: list[str] = Field(default_factory=lambda: list(retrieval.COLLECTIONS))
     document_ids: list[str] = Field(default_factory=list)
@@ -260,7 +261,10 @@ def _submit(request: SearchRequest, user: dict, *, stream: bool):
     partial_graphs = {}
 
     def begin(selected, allowed):
-        settings = request.model_dump(exclude={"question", "document_ids"})
+        settings = request.model_dump(exclude={"question", "document_ids", "origin"})
+        if request.origin:
+            with auth.connection() as db:
+                settings["origin"] = highlights.origin(db, user, request.origin)
         settings["model"] = request.model or commentary.default_model()
         if documents:
             settings["documents"] = documents

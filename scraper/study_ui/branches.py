@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from scraper.study_ui import audit, delve_settings, locations, versions
+from scraper.study_ui import audit, delve_settings, highlights, locations, versions
 
 
 SCHEMA = """
@@ -97,6 +97,7 @@ class Search(BaseModel):
 
 
 class Start(delve_settings.Choices):
+    highlight: highlights.Highlight | None = None
     counterarguments: StrictBool = False
     parent_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     parent_revision_id: str = Field(pattern="^[0-9a-f]{32}$")
@@ -108,6 +109,10 @@ class Start(delve_settings.Choices):
 
     @model_validator(mode="after")
     def target(self):
+        if self.highlight:
+            if self.entity_id or self.passage_id or self.edge_id:
+                raise ValueError("Choose one starting point.")
+            return self
         if self.entity_id and (self.passage_id or self.edge_id):
             raise ValueError("Choose one starting point.")
         if not (self.entity_id or self.passage_id or self.edge_id):
@@ -303,6 +308,27 @@ def _graph_start(db, snapshot, user, data):
     return start
 
 
+def _highlight_start(db, snapshot, user, highlight):
+    passage, leads = highlights.resolve(db, snapshot, user, highlight)
+    passages = snapshot["result"]["passages"]
+    known = {p["id"]: p for p in passages}
+    if passage:
+        if passage["id"] not in known:
+            passages.append(passage)
+        return _excerpt(snapshot["result"], user, passage["id"], None)
+    citations = []
+    for p in leads:
+        pid = p["id"]
+        if highlight.synthesis_id and known.get(pid) != p:
+            pid = "lead-" + audit.version(p)
+            if pid not in known:
+                passages.append(p | {"id": pid})
+                known[pid] = passages[-1]
+        citations.append({"passage_id": pid, "title": p["title"]})
+    return {"kind": "commentary", "title": highlight.text[:150], "quote": highlight.text,
+            "citations": citations, "origin": highlight.kind}
+
+
 def create(db, session_id, user, data, root=None):
     if data.parent_id:
         snapshot, parent = load(db, session_id, data.parent_id, user["username"])
@@ -322,15 +348,31 @@ def create(db, session_id, user, data, root=None):
             "commentary_ref": audit.version(root["commentary"]) if root["commentary"] else None,
         }
         snapshot_id = audit.version(snapshot)
+    if (data.highlight and data.highlight.historical and parent["revision_id"] != data.parent_revision_id):
+        parent = versions.read(db, session_id, data.parent_id, data.parent_revision_id)
+        # Keep the chosen edition frozen. Branch bookkeeping belongs to the new child.
+        snapshot = {k: v for k, v in parent.items() if k in snapshot}
+        snapshot.setdefault("original_question", parent.get("original_question", parent["question"]))
+        snapshot.setdefault("root_revision_id", parent.get("root_revision_id", parent["revision_id"]))
     snapshot.pop("credit", None)
     if parent["revision_id"] != data.parent_revision_id:
         raise HTTPException(409, "The parent revision changed. Reopen it before starting a Delve.")
 
-    if data.passage_id:
+    if data.highlight:
+        if data.highlight.synthesis_id and snapshot["settings"].get("fork_container"):
+            inputs, _ = highlights.synthesis(db, snapshot, data.highlight)
+            if settings := inputs.get("source_settings"):
+                # The root of a fork is a container without an Ask or search scope.
+                snapshot.update(settings=settings, model=inputs["model"], original_question=inputs["question"])
+                parent = parent | {"question": inputs["question"]}
+        start = _highlight_start(db, snapshot | {"revision_id": data.parent_revision_id}, user, data.highlight)
+        start["highlight"] = data.highlight.model_dump(exclude_defaults=True)
+        snapshot_id = audit.version(snapshot)
+    elif data.passage_id:
         start = _excerpt(snapshot["result"], user, data.passage_id, data.edge_id)
     else:
         start = _graph_start(db, snapshot, user, data)
-    if not data.parent_id or snapshot_id != parent["snapshot_id"]:
+    if data.highlight or not data.parent_id or snapshot_id != parent["snapshot_id"]:
         db.execute("""INSERT INTO research_snapshots (session_id, snapshot_id, payload) VALUES (?, ?, ?)
                       ON CONFLICT(session_id, snapshot_id) DO NOTHING""",
                    (session_id, snapshot_id, json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))))

@@ -109,7 +109,11 @@ function renderCombined(session, graph, tree) {
     support.replaceChildren(element("h3", isPassage ? item.label : labelFor(item, graph)));
     if (isPassage) {
       if (item.revision) support.append(element("p", "Source revision · " + item.revision));
-      support.append(element("blockquote", item.quote));
+      const contributor = item.contributors.find(c => (c.branch_id || null) === (session.branch_id || null))
+        || item.contributors[0];
+      const owner = {session_id:session.session_id, contributor};
+      support.append(selectable(element("blockquote", item.quote), owner,
+        {kind:"passage", passage_id:contributor.item_id}));
     }
     support.append(element("strong", "Contributing branches"));
     contributors(item, isPassage);

@@ -118,7 +118,7 @@ function peerDiscussion(box, review, target, title) {
   box.dataset.peerTarget = JSON.stringify([target.key, target.kind, target.id]);
 }
 
-function peerItem(item, review) {
+function peerItem(item, review, owner) {
   const card = element("article", "", "peer-item");
   card.append(element("h3", item.question), element("p", [item.kind, item.authors.join(", "), peerDate(item.created),
     item.model, item.status, item.version_id.slice(0, 8)].filter(Boolean).join(" · "), "passage-meta"));
@@ -136,6 +136,8 @@ function peerItem(item, review) {
   for (const [index, passage] of item.passages.entries()) {
     const box = element("details");
     box.append(element("summary", "[" + (index + 1) + "] " + passage.title), wording(passage));
+    if (owner) selectable(box.querySelector("blockquote"), owner, item.kind === "branch" ?
+      {kind:"passage", passage_id:passage.id} : {kind:"evidence", index});
     if (review) peerDiscussion(box, review, {key: item.key, kind: "passage", id: passage.id}, "passage " + (index + 1));
     box.open = Boolean(box.querySelector(".peer-thread[open]"));
     quotes.set(passage.id, {box, number: index + 1, title: passage.title});
@@ -144,7 +146,8 @@ function peerItem(item, review) {
     const kind = item.kind === "branch" ? "paragraph" : "claim";
     const row = element("div", "", "peer-paragraph");
     if (para.finding) row.append(element("strong", para.finding));
-    row.append(element("p", para.text));
+    row.append(selectable(element("p", para.text), owner,
+      {kind:item.kind === "branch" ? "commentary" : "finding", index:i}));
     for (const id of para.citations) cite(row, id);
     if (review) peerDiscussion(row, review, {key: item.key, kind, id: String(i + 1)}, kind + " " + (i + 1));
     card.append(row);
@@ -161,12 +164,12 @@ function peerItem(item, review) {
   return card;
 }
 
-function peerPayload(box, payload) {
+function peerPayload(box, payload, shared) {
   peerLineage(box, payload.lineage);
   for (const item of payload.items) {
     const parent = payload.items.find(i => i.key === item.parent);
     if (parent) box.append(element("p", "From branch “" + parent.question + "”"));
-    box.append(peerItem(item));
+    box.append(peerItem(item, null, shared && {shared, key:item.key}));
   }
   for (const key of payload.deletions) box.append(element("p", "Disclosed removal · " + key));
 }
@@ -182,7 +185,7 @@ function peerSnapshot(box, data) {
     }, true));
   }
   if (!data.can_fork) box.append(peerLink("Return to my research", "/" + data.source));
-  peerPayload(box, data.payload);
+  peerPayload(box, data.payload, data.can_fork && data.id);
 }
 
 async function peerPage(route, id, target) {

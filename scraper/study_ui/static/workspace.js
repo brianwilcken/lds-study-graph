@@ -182,6 +182,7 @@ function renderGraph(which, data, selectSaved) {
 
 function appendExplanation(item, numbers) {
   const paragraph = element("p", item.text);
+  selectable(paragraph, liveSession, {kind:"commentary", index:byId("explanation").childElementCount}, item.text);
   for (const sourceId of item.citations) {
     if (!numbers.has(sourceId)) continue;
     const number = numbers.get(sourceId);
@@ -256,16 +257,25 @@ function passageLocation(session, passage, edgeId, parent) {
       reader.tabIndex = 0;
       reader.setAttribute("role", "region");
       reader.setAttribute("aria-label", "Passage in context");
-      for (const row of hit.before) reader.append(contextPassage(row));
+      const bindContext = (node, row) => selectable(node, parent || session, {
+        kind:"context", passage_id:passage.id, edge_id:edgeId, window:Number(count.value), chunk_id:row.chunk_id
+      });
+      function nearby(row) {
+        const block = contextPassage(row);
+        bindContext(block.querySelector("blockquote"), row);
+        reader.append(block);
+      }
+      hit.before.forEach(nearby);
       const selected = contextPassage({ ...s, reference: s.reference || s.title }, true);
       const text = element("blockquote");
       // The index counts Unicode code points, while JS string indices count UTF-16 units.
       const chars = Array.from(hit.text);
       const mark = element("mark", chars.slice(hit.start, hit.end).join(""));
       text.append(chars.slice(0, hit.start).join(""), mark, chars.slice(hit.end).join(""));
+      bindContext(text, s);
       selected.append(text);
       reader.append(selected);
-      for (const row of hit.after) reader.append(contextPassage(row));
+      hit.after.forEach(nearby);
       content.append(reader);
       if (s.section_id) content.append(element("p", "Section ID · " + s.section_id));
       content.append(element("p", "Source revision · " + s.source_revision));
@@ -315,9 +325,14 @@ function passageCard(passage, number, saved = false, session = liveSession, pare
   const excerpt = !saved && mode === "live" && passage.quote.length > 460
     ? passage.quote.slice(0, 460).replace(/\s+\S*$/, "") : passage.quote;
   const quote = element("blockquote", excerpt);
+  const owner = passage.source?.chunk_id && !passage.source_deleted && !passage.access_revoked && (parent || session);
+  const spec = {kind:"passage", passage_id:passage.id};
+  selectable(quote, owner, spec, passage.quote);
   if (excerpt.length < passage.quote.length) {
     const full = element("details", "", "full-passage");
-    full.append(element("summary", "Continue reading"), element("p", passage.quote.slice(excerpt.length).trimStart()));
+    const rest = passage.quote.slice(excerpt.length).trimStart();
+    full.append(element("summary", "Continue reading"),
+      selectable(element("p", rest), owner, spec, passage.quote, passage.quote.length - rest.length));
     quote.append(full);
   }
   card.append(quote);
@@ -572,6 +587,7 @@ function renderSavedCommentary(session, numbers) {
   if (!answer) return;
   for (const item of answer.paragraphs) {
     const paragraph = element("p", item.text);
+    selectable(paragraph, session, {kind:"commentary", index:answer.paragraphs.indexOf(item)}, item.text);
     paragraph.tabIndex = -1;
     paragraph.id = "saved-paragraph-" + (answer.paragraphs.indexOf(item) + 1);
     if (item.finding) {
@@ -587,7 +603,7 @@ function renderSavedCommentary(session, numbers) {
       for (const pid of item.citations) {
         const source = session.result.passages.find(p => p.id === pid);
         if (source) words.append(element("strong", [source.title, source.detail].filter(Boolean).join(" · ")),
-          element("blockquote", source.quote));
+          selectablePassage(element("blockquote", source.quote), session, source));
       }
       paragraphs.append(words);
     }
@@ -641,8 +657,8 @@ function renderSavedConnections(result, numbers, session) {
       }
       for (const pid of edge.evidence) {
         const span = edge.spans?.find((s) => s.passage_id === pid);
-        if (span?.text) support.append(element("blockquote", span.text));
         const passage = result.passages.find(p => p.id === pid);
+        if (span?.text) support.append(selectablePassage(element("blockquote", span.text), session, passage, edge.id));
         if (span && passage?.source?.chunk_id && !passage.access_revoked && !passage.source_deleted) {
           support.append(passageLocation(session.session_id, passage, edge.id, session));
         }
@@ -680,6 +696,7 @@ async function openEvidence(id) {
     if (current !== historyRequest || location.hash !== hash) return;
     const { result } = session;
     byId("saved-heading").textContent = session.question;
+    displayAskOrigin(!branch && session.settings?.origin);
     byId("revision-panel").hidden = true;
     byId("notebook").hidden = true;
     byId("peer-panel").hidden = true;
@@ -1392,6 +1409,7 @@ async function submitSearch(event) {
   try {
     for await (const update of searchUpdates({
       question: byId("question").value,
+      origin: askOrigin || undefined,
       collections,
       document_ids,
       expand: byId("expand-graph").checked,
@@ -1410,6 +1428,7 @@ async function submitSearch(event) {
         return;
       }
       if (update.type === "retrieval") {
+        setAskOrigin(null);
         liveSession = update.session_id;
         numbers = renderResult(update.result);
         waitingForCommentary = mode === "live" && numbers.size > 0;
@@ -1607,6 +1626,7 @@ async function loadLiveSources() {
 }
 
 async function start() {
+  bindHighlights();
   byId("ask-form").addEventListener("submit", submitSearch);
   byId("history-refresh").addEventListener("click", () => loadHistory());
   byId("history-more").addEventListener("click", () => loadHistory(true));

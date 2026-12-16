@@ -217,6 +217,8 @@ Reopening a branch preserves the question saved at creation.
 | Starting point | Retrieval behavior |
 | --- | --- |
 | Search match or graph-derived passage | Show the selected span and retrieve neighboring text for the reader and commentary model. In parallel, search the originating section, search Qdrant across the selected corpus with the passage, and traverse Neo4j from its associated entities. Merge and deduplicate all three result sets. |
+| Highlighted source text | Verify the exact span against the saved wording and access rights. Use the selected words as the starting excerpt, preserving the source revision and offsets. |
+| Highlighted commentary or synthesis finding | Search the selected claim. List every citation of its paragraph or finding as a lead. Assess eligible passages alongside new results, without giving citations automatic inclusion or treating generated wording as evidence. |
 | Entity | Start from that specific node. Fetch relationships and excerpts. Have the selected model identify the excerpts relevant to the question and research path. Use those excerpts to search Qdrant, map new matches to entities, then evaluate further graph connections. |
 | Relationship | Preserve the subject, predicate, object, and supporting excerpts. Investigate that particular claim. Look for direct support, qualifications, alternative readings, and potentially conflicting evidence. Check the relationship against the original wording. |
 

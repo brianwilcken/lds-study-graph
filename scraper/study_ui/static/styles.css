@@ -619,3 +619,23 @@ dialog::backdrop { background: #10271f70; }
   #notebook > .book-tools .button { flex: 1 1 45%; min-height: 44px; }
   .book-choice select { width: 100%; }
 }
+
+#selection-actions, #selection-message {
+  position: fixed; z-index: 1050; padding: 4px; border-radius: 9px; max-width: calc(100vw - 12px);
+  color: white; background: var(--green-dark); box-shadow: 0 3px 14px #142f2738;
+}
+#selection-actions { display: flex; flex-wrap: wrap; }
+#selection-actions button {
+  padding: 9px 8px; border: 0; border-radius: 6px; color: inherit;
+  background: transparent; font: 600 13px var(--sans);
+}
+#selection-actions button:is(:hover, :focus-visible) { background: var(--green-soft); color: var(--green-dark); }
+#selection-message { bottom: 16px; left: 50%; transform: translateX(-50%); padding: 10px 16px; width: max-content; }
+#highlight-note { max-width: min(520px, 95vw); width: 100%; }
+#highlight-note textarea { display: block; width: 100%; }
+#highlight-note blockquote, #saved-origin blockquote, #delve-leads {
+  margin: 8px 0 14px; padding: 8px 12px; background: var(--green-soft); border-radius: 6px;
+  overflow: auto; max-height: 24vh; overflow-wrap: anywhere;
+}
+#delve-leads ol { margin: 4px 0; padding-left: 22px; }
+#ask-origin button { margin-left: 8px; }
